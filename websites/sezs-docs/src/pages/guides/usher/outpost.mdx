@@ -1,0 +1,27 @@
+---
+title: Bluetooth outpost
+description: The door-side process that usher phones pair with. It can run without an internet connection.
+---
+
+# Bluetooth outpost
+
+The outpost is the process at the door that usher phones talk to. It receives scanned ticket frames from the [Zigner usher app](/guides/usher/zigner-usher), checks the device and the usher, and forwards the consume that the usher signed. Ushers do not need the web app to take a payment or admit a guest.
+
+## Built for the room you have
+
+A session can be self-hosted, and the door should keep working when the venue has no cellular signal or public internet. The outpost and the usher phones can talk over Bluetooth, a mesh, or another local network, and the transport is swappable so operators can pick what works in their room ([SEZS-0020](/specs/sezs-0020-zigner-usher-bluetooth)).
+
+## What it does
+
+- **Pairs with usher devices.** The outpost is the Bluetooth central; the phone is the peripheral. Connect, receive a ticket frame, disconnect.
+- **Checks every frame in a fixed order.** Valid grant, granted device key, usher in the on-chain usher group, matching session and guest-list root, and a consume signed by that usher.
+- **Shows payment status.** It can show an invoice and whether a ticket is on the guest list, so the usher does not open the web app for those steps.
+- **Forwards the consume.** It relays the usher-signed consume to the session contract.
+
+## What it never does
+
+- Admit with its own key.
+- Issue a ticket.
+- Keep a ticket opening after the consume attempt is finished, or log a grant's private key.
+
+The reference implementation is [`crates/sezs-outpost`](https://github.com/permissionlessweb/sezs/tree/main/crates/sezs-outpost). The full behaviour is in [SEZS-0021](/specs/sezs-0021-bluetooth-outpost).

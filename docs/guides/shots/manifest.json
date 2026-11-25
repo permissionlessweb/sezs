@@ -1,0 +1,139 @@
+{
+  "note": "Written by `just guides`. Stills come from the production app build named here.",
+  "app_build": "5NwMyTryfHDd6l3Zj7Iwv",
+  "captured_at": "2026-11-25T08:12Z",
+  "shots": {
+    "install/install-04": {
+      "file": "install/install-04.webp",
+      "route": "/keys/",
+      "viewport": "mobile",
+      "width": 390,
+      "height": 844,
+      "alt": "The Keys page, at the section that lists the ways to sign in."
+    },
+    "install/install-05": {
+      "file": "install/install-05.webp",
+      "route": "/keys/",
+      "viewport": "mobile",
+      "width": 390,
+      "height": 844,
+      "alt": "The sign-in window with Zafu, passkey, and browser-key options."
+    },
+    "packages/desk": {
+      "file": "packages/desk.webp",
+      "route": "/desk/",
+      "viewport": "mobile",
+      "width": 390,
+      "height": 844,
+      "alt": "The artist desk before sign-in."
+    },
+    "packages/gallery": {
+      "file": "packages/gallery.webp",
+      "route": "/gallery/",
+      "viewport": "mobile",
+      "width": 390,
+      "height": 844,
+      "alt": "The virtual gallery showcase."
+    },
+    "packages/lineup": {
+      "file": "packages/lineup.webp",
+      "route": "/lineup/",
+      "viewport": "mobile",
+      "width": 390,
+      "height": 844,
+      "alt": "The lineup, with music, service, and floor lanes."
+    },
+    "packages/sponsors": {
+      "file": "packages/sponsors.webp",
+      "route": "/sponsors/",
+      "viewport": "mobile",
+      "width": 390,
+      "height": 844,
+      "alt": "The Sponsors page for the current session."
+    },
+    "payout-wallet/payout-03": {
+      "file": "payout-wallet/payout-03.webp",
+      "route": "/register/",
+      "viewport": "mobile",
+      "width": 390,
+      "height": 844,
+      "alt": "The Register to take part form, with the one-time key field first."
+    },
+    "payout-wallet/payout-04": {
+      "file": "payout-wallet/payout-04.webp",
+      "route": "/register/",
+      "viewport": "mobile",
+      "width": 390,
+      "height": 844,
+      "alt": "ZEC and UM payout address fields, with the Zigner QR scan option."
+    },
+    "registration-and-purchase/purchase-09": {
+      "file": "registration-and-purchase/purchase-09.webp",
+      "route": "/register/",
+      "viewport": "mobile",
+      "width": 390,
+      "height": 844,
+      "alt": "The Register to take part form."
+    },
+    "registration-and-purchase/purchase-10": {
+      "file": "registration-and-purchase/purchase-10.webp",
+      "route": "/register/",
+      "viewport": "mobile",
+      "width": 390,
+      "height": 844,
+      "alt": "The payout address fields on the registration form."
+    },
+    "usher-check-in/checkin-03": {
+      "file": "usher-check-in/checkin-03.webp",
+      "route": "/check-in/",
+      "viewport": "mobile",
+      "width": 390,
+      "height": 844,
+      "alt": "The Check-in page as it opens on a phone."
+    },
+    "usher/door": {
+      "file": "usher/door.webp",
+      "route": "/door/",
+      "viewport": "mobile",
+      "width": 390,
+      "height": 844,
+      "alt": "The Door page, showing paid ticket, check in, and door pay."
+    },
+    "wallets/sign-in": {
+      "file": "wallets/sign-in.webp",
+      "route": "/",
+      "viewport": "mobile",
+      "width": 390,
+      "height": 844,
+      "alt": "The sign-in window lists Zafu, Zafu passkey, and This browser."
+    }
+  },
+  "manual": {
+    "admin-multisig-payments/admin-02": "needs a FROST holder session on Admin",
+    "admin-multisig-payments/admin-03": "needs a FROST holder session on Admin",
+    "admin-multisig-payments/admin-04": "needs a 2-of-3 signing round",
+    "payout-wallet/payout-02": "needs a signed-in session coordinator on Admin",
+    "registration-and-purchase/purchase-03": "needs a payment method and quantity chosen against a live tier",
+    "registration-and-purchase/purchase-04": "checkout heading appears only after a tier is chosen",
+    "registration-and-purchase/purchase-05": "needs Zafu to open the payment request",
+    "registration-and-purchase/purchase-06": "happens in the wallet",
+    "registration-and-purchase/purchase-07": "needs a paid invoice",
+    "registration-and-purchase/purchase-08": "needs a paid ticket in this browser",
+    "ticket-transfer/transfer-02": "needs a ticket held in this browser",
+    "ticket-transfer/transfer-03": "needs a passkey prompt",
+    "ticket-transfer/transfer-04": "needs a sealed ticket and a friend's ZID",
+    "usher-check-in/checkin-02": "needs a paid ticket in this browser",
+    "usher-check-in/checkin-04": "needs a signed-in usher and a camera",
+    "usher-check-in/checkin-05": "needs a scanned ticket",
+    "usher-check-in/checkin-06": "needs Zafu on the usher device",
+    "usher-check-in/checkin-07": "needs a consume result from the session contract",
+    "usher-check-in/checkin-08": "follows a completed admission",
+    "usher-zirc-chat/zirc-02": "needs a signed-in usher on Admin",
+    "usher-zirc-chat/zirc-03": "needs Zafu ZID",
+    "usher-zirc-chat/zirc-04": "needs a registered usher seat",
+    "usher-zirc-chat/zirc-05": "needs an open sealed room"
+  },
+  "failed": {
+    "registration-and-purchase/purchase-02": "timed out waiting for \"Choose a payment method\""
+  }
+}

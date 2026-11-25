@@ -1,0 +1,39 @@
+---
+title: Sponsorship package
+description: A place on the session record, an attendee raffle prize, and a discovery call to start.
+---
+
+import { Open } from '../../components/Open'
+import { Shot } from '../../components/Shot'
+
+# Sponsorship package
+
+Sponsors are part of the session record itself. The sponsors page on the event site reads them from the session contract, not from a hand-edited list.
+
+<Shot id="packages/sponsors" caption="The Sponsors page reads who is on the session record." />
+
+## You get
+
+- **A place on the session record.** Your handle, a short note, a link, and optionally a logo and a tier label, shown on the event's Sponsors page. Logo and tier label are off-chain metadata; the listing itself is session data that any indexer renders the same way ([SEZS-0003](/specs/sezs-0003-session-coordinator), [SEZS-0011](/specs/sezs-0011-indexer-process)).
+- **An attendee raffle.** A prize you provide can be registered as a raffle on the session. Entries are the paid guest list at close, and the winner is chosen from public on-chain randomness, not by an organiser ([SEZS-0005](/specs/sezs-0005-attendee-raffles)).
+- **A privacy-respecting audience.** Guests pay on shielded rails and are admitted by zero-knowledge proof. There is no guest list of names to hand over, and sponsors do not get one.
+
+## You give
+
+- Support for the session, in a form agreed on the discovery call.
+- A prize, if you want a raffle.
+- Your listing details: handle, note, link, and logo.
+
+## How it runs
+
+1. **Book a discovery call.** Twenty minutes, on the public calendar linked from the Sponsors page. A booking is not a ticket, and that calendar is not the private reservations board.
+2. **A session coordinator adds you.** Sponsors are written to the session by a coordinator; nobody can add themselves.
+3. **Your raffle opens and closes.** A coordinator registers the prize, closes it against the paid guest count, and requests a draw. The winning entry and the randomness that chose it are public.
+
+<Open>
+How a raffle winner claims a prize is not implemented yet: a draw identifies a winning ticket, and the claim proof is still being specified in [SEZS-0005](/specs/sezs-0005-attendee-raffles). Until then, a sponsor and the organisers agree on how the prize is handed over.
+</Open>
+
+<Open label="Not set yet">
+Sponsorship tiers, what each tier includes, and prices are not decided. The tier label on a listing is free text until they are.
+</Open>

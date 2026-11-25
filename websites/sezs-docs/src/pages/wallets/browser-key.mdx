@@ -1,0 +1,29 @@
+---
+title: Passkey and browser key
+description: A key kept in this browser, locked to your passkey with WebAuthn PRF.
+---
+
+# Passkey and browser key
+
+The **This browser** option makes a Terp account that you use from this browser, without an extension. Day to day, it signs with two things together: your passkey and a browser key that only your passkey can unlock.
+
+## How the account is made
+
+1. Your device creates a passkey. It asks for your fingerprint, face, or PIN.
+2. The page makes a browser key and locks it with a secret that only your passkey can produce (the WebAuthn PRF extension). Only the locked copy is stored.
+3. A one-time setup key registers both on Terp in a single transaction. The event desk covers the fee.
+4. Once Terp shows the passkey and browser key on the account, the setup key is erased from the tab. See [Ephemeral keys](/wallets/ephemeral-keys).
+
+Two keys are used so that a leaked browser key alone cannot take over the account.
+
+## If your authenticator cannot do it
+
+The browser key needs an authenticator that supports PRF. Some passkey managers do not, even when the browser does.
+
+- If the browser reports that PRF is not available, the option is hidden.
+- If the authenticator you picked cannot provide PRF, the page stops and says nothing was stored. There is no unlocked fallback.
+- Try again with a passkey manager that supports PRF, or sign in with [Zafu](/wallets/zafu). A plain [passkey](/wallets/passkey) session does not need PRF.
+
+## What it is not
+
+The account is a sign-in, not a ticket. Registering it does not pay for anything. Interrupting setup discards the unfinished account; nothing is paid or sent.

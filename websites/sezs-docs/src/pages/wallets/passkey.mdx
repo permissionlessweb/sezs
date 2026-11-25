@@ -1,0 +1,20 @@
+---
+title: Passkey
+description: Sign in with a passkey session on this device.
+---
+
+# Passkey
+
+The **Zafu passkey** option signs you in with a passkey on this device. The site sends a one-time challenge, your device asks for your fingerprint, face, or PIN, and the passkey signs it. No browser key is stored.
+
+## Name your passkey
+
+When you create a passkey, the site suggests a name such as `sez-26-11-25`, built from today's date, so your passkey manager does not fill up with entries called "guest". You can type your own name instead.
+
+## What a passkey is not
+
+- A passkey is not a ticket and does not mark you paid.
+- A passkey is not a payout key. FROST payout shares are separate from any passkey ([SEZS-0022](/specs/sezs-0022-frost-payroll)).
+- If you also want a key that can sign on chain from this browser, use [Passkey and browser key](/wallets/browser-key).
+
+Passkeys only work on a site served over HTTPS. Open the event site from its official address, [permissionless.money/alpha/sezs](https://permissionless.money/alpha/sezs/).

@@ -1,0 +1,56 @@
+---
+title: Event venue package
+description: A venue share, a location revealed only to ticket holders, and a door that works without internet.
+---
+
+import { Open } from '../../components/Open'
+import { Shot } from '../../components/Shot'
+import { Split } from '../../components/Split'
+
+# Event venue package
+
+A venue hosts the session. The venue is part of the session record, its share is a session parameter recorded on every payout batch, and the door runs on equipment that does not need the public internet.
+
+## You get
+
+- **A venue share.** A venue part of the session split, recorded on every payout batch.
+- **A location for ticket holders only.** The session can keep the venue hidden from the public page and reveal it only to someone who proves they hold a ticket ([SEZS-0003](/specs/sezs-0003-session-coordinator)).
+- **A door that cannot be gamed.** Each ticket is admitted once, by an authorised usher, against the published guest list. Copies and screenshots of a used ticket are refused ([Consuming tickets](/guides/usher/consuming-tickets)).
+- **A door that works in your room.** Usher phones and the door outpost can talk over Bluetooth or a local network, without cellular data or a public connection ([Bluetooth outpost](/guides/usher/outpost)).
+
+<Split
+  title="Session split (defaults)"
+  center="per session"
+  parts={[
+    { label: 'Remainder', value: 77.8 },
+    { label: 'Venue', value: 11.1 },
+    { label: 'Charity', value: 11.1 },
+  ]}
+  source="Defaults in the session payroll settings. Coordinators set them per session."
+/>
+
+## You give
+
+- The room for the night, and a capacity the session can sell against.
+- Power and space for the door: usher phones and, if used, the outpost.
+
+## Capacity and refunds
+
+Ticket supply is set per tier on the session record. If the venue is at capacity when a ticket holder arrives, the holder is owed a full refund ([Disclaimers](/disclaimers)). Ticket supply and room capacity need to agree.
+
+<Shot id="usher/door" caption="The Door page: paid ticket, check-in, and door pay." />
+
+## How it runs
+
+1. **Agree the session.** Dates, capacity, and the venue share.
+2. **A session coordinator writes the venue** to the session record, revealed or hidden.
+3. **Set up the door.** Ushers are added to the usher group; phones are granted for the night.
+4. **Get paid.** The venue share is part of every payout batch that the FROST set signs.
+
+<Open>
+How a venue registers its payout address (the same one-time key as artists and vendors, or another path) is not decided.
+</Open>
+
+<Open label="Not set yet">
+Venue fees, minimums, and the venue share for a given session are not decided.
+</Open>

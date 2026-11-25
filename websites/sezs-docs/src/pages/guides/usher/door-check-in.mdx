@@ -1,0 +1,36 @@
+---
+title: Door check-in
+description: Scan a guest ticket, build the proof on the usher device, and authorise the consume with Zafu.
+---
+
+import { GuideSteps } from '../../../components/GuideSteps'
+
+# Door check-in
+
+The guest shows a ticket QR. Your device builds the proof and you authorise the consume with Zafu. The guest never builds a proof on their phone.
+
+## You need
+
+- An usher session on the Check-in page. Door tools stay hidden from anyone who is not a signed-in member of the usher group.
+- Zafu on this device, with the Terp address that is in the usher group.
+- A camera, or a photo of the ticket.
+
+## Steps
+
+<GuideSteps guide="usher-check-in" from="checkin-03" />
+
+## What the guest shows
+
+A single static QR in the `sezs3` format. It carries the ticket opening, the ticket kind when it is not the default admission, and a short event tag, so a ticket for another event is refused. Older printouts in the longer `sezs1://ticket?…` format are still accepted. A paper printout may be a 3×3 grid of the same code; any one cell is enough. Details are in [Check in at the door](/guides/general/check-in).
+
+## Refuse the guest when
+
+- the door note says the ticket is not on the guest list,
+- the ticket was already used,
+- or you are not authorised for this session.
+
+Why each of these fails is in [Consuming tickets](/guides/usher/consuming-tickets).
+
+## Treat the opening with care
+
+The QR is the guest's secret. You see it only because they chose to show it at the door. Do not photograph it for any other reason, and do not paste it into chat.

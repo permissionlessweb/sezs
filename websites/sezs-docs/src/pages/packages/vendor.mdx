@@ -1,0 +1,52 @@
+---
+title: Vendor package
+description: A listing on the lineup, a service slot, and payouts to a wallet you control.
+---
+
+import { Open } from '../../components/Open'
+import { Split } from '../../components/Split'
+
+# Vendor package
+
+Vendors sell food, drink, merch, or a service on the night. You appear on the lineup, you take a service slot, and you are paid from the session through the same signed payout batches as artists and staff.
+
+## You get
+
+- **A listing on the lineup.** Name, services, link, and handle under Vendors on the event's lineup page.
+- **A service slot.** A time on the night, shown in the service lane of the lineup.
+- **Payouts you can audit.** A role amount for vendors, paid in a batch that a 2-of-3 FROST set signs, with the session split recorded on the batch ([SEZS-0022](/specs/sezs-0022-frost-payroll)).
+
+## You give
+
+- Your goods or service on the night.
+- Your payout addresses, registered with a one-time key before the night.
+
+## The session split
+
+Every payout batch carries the session's split. These are the default values; session coordinators can change them for each session, and the three parts must add up to 100%.
+
+<Split
+  title="Session split (defaults)"
+  center="per session"
+  parts={[
+    { label: 'Remainder', value: 77.8 },
+    { label: 'Charity', value: 11.1 },
+    { label: 'Venue', value: 11.1 },
+  ]}
+  source="Defaults in the session payroll settings. Coordinators set them per session."
+/>
+
+## How it runs
+
+1. **Get a one-time key.** A session coordinator issues it to you, by link or QR.
+2. **Register.** Open the registration form, enter the key, your name, and your payout addresses. See [Submit payment addresses](/guides/artists/submitting-wallet-addresses).
+3. **Work the night.** Your listing and slot come from the session record.
+4. **Get paid.** Coordinators propose a batch, two of the three FROST holders sign it, and the transfers go out to the addresses you registered.
+
+<Open>
+Who the remainder covers — the participant role amounts, or something else — is not written down yet.
+</Open>
+
+<Open label="Not set yet">
+Vendor fees, revenue share on sales, and the vendor role amount are not decided.
+</Open>

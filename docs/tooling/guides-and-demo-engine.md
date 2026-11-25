@@ -1,5 +1,7 @@
 # Guides and demo engine
 
+> Operator design note, not published. The implemented still-capture pipeline is `just guides`; see [guide-pipeline.md](guide-pipeline.md).
+
 This is a specification, not an implementation. It describes how Speak-Ez Sessions should author, version, and regenerate walkthroughs and public guides so they stay true as the product iterates.
 
 The stance is the Terp design brief: clear and honest, less but better, civic and open, woven. A guide should say what the guest or worker actually does, on the surfaces that exist today, with data taken from the event record rather than copied into the trail. Where a capability is incomplete, this document names the gap instead of inventing a path.

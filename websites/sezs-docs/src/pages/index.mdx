@@ -1,22 +1,18 @@
 ---
 title: Welcome
-description: Specs, guides, and notes for Speak-Ez Sessions
+description: Specs, guides, wallets, and participation packages for Speak-Ez Sessions
 ---
-
-import { Card, Cards } from 'vocs'
 
 # Speak-Ez Sessions
 
-Documentation for the event stack. The numbered specifications are rendered from `docs/specs/` when this site is built. Guides and disclaimers live here.
+Documentation for the Speak-Ez Sessions event stack. The public event site is [permissionless.money/alpha/sezs](https://permissionless.money/alpha/sezs/). This is pilot software, and it has not been audited. Read the [disclaimers](/disclaimers) before you buy a ticket or send funds.
 
-The public event site is [permissionless.money/alpha/sezs](https://permissionless.money/alpha/sezs/). This is pilot software, and it has not been audited. Read the [disclaimers](/disclaimers) before you buy a ticket or send funds.
-
-<Cards>
-  <Card title="Specifications" description="Numbered SEZS specifications, rendered from docs/specs at build time." to="/specs" />
-  <Card title="Guides" description="Wallets, ZEC, tickets, and artist or vendor steps." to="/guides" />
-  <Card title="Disclaimers" description="Pilot software. Read before you buy a ticket or send funds." to="/disclaimers" />
-</Cards>
+- [Specifications](/specs) — the numbered SEZS specifications.
+- [Guides](/guides) — step-by-step for guests, event ushers, artists, and vendors.
+- [Wallets](/wallets) — which wallet or key does what.
+- [Packages](/packages) — how sponsors, vendors, artists, and venues take part.
+- [Disclaimers](/disclaimers) — read before you buy a ticket or send funds.
 
 ## How this site is built
 
-A script reads the ZIP-style preambles in `docs/specs/` and writes the specs index, each specification page, and the sidebar. Adjacent in-repo notes (gallery, admin, proof benchmarks) are copied from their paths in this repository. Edit those sources, not the generated copies under Specs.
+The specifications are rendered from `docs/specs/` and the guide steps from `docs/guides/narration/` each time the site is built. Stills in the guides are captured from the production app by `just guides`. Edit those sources, not the generated pages.

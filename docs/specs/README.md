@@ -67,4 +67,4 @@ Earlier draft notes are stubs that point here, so there is a single source of tr
 - `apps/sezs/docs/USHER-BLE-AUTH.md` → [SEZS-0020](sezs-0020-zigner-usher-bluetooth.md) and [SEZS-0021](sezs-0021-bluetooth-outpost.md)
 
 `LINEUP-LANES.md` is a front-end layout contract and stays beside these specifications.
-`GUIDES-AND-DEMO-ENGINE.md` is a narration/tooling note, not a protocol specification.
+Guide and narration tooling notes live in `docs/tooling/`, outside the published specifications.

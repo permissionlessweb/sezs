@@ -1,0 +1,42 @@
+---
+title: Consuming tickets
+description: What a consume checks, what the door note means, and why a ticket only works once.
+---
+
+# Consuming tickets
+
+Admitting a guest is called a *consume*. It is a transaction to the session contract, sent by a current usher. A successful consume spends the ticket's nullifier, so the same ticket can never be admitted again.
+
+## What a consume carries
+
+- a zero-knowledge proof that the ticket is in the published guest list ([SEZS-0001](/specs/sezs-0001-ticketing-circuit)),
+- the guest-list root it was proved against,
+- the ticket's nullifier,
+- the session id and domain,
+- and the guest's consent: either a live signature at the door or the signature printed on the ticket.
+
+## What the contract checks
+
+All of these must hold, or nothing is admitted:
+
+1. The proof verifies against the session's verifier.
+2. The root is a guest-list root that the session coordinators published.
+3. The nullifier has not been spent.
+4. The sender is a current member of the usher group.
+
+That is exactly the guarantee a successful consume gives: a paid ticket, a valid proof, used once, admitted by an authorised usher ([SEZS-0003](/specs/sezs-0003-session-coordinator)).
+
+## Reading the result
+
+- **Admitted.** The nullifier is now spent. Let the guest in.
+- **Already used.** The contract refuses a nullifier that was spent before. Refuse the guest; a copy of a used ticket never works.
+- **Not on the guest list.** The ticket is not in a published guest-list root, so it was not paid or not published yet. Refuse, and send the guest to the organisers. Do not ask for their secret.
+- **Not authorised.** Your address is not in the usher group for this session. Stop and ask a session coordinator.
+
+## What ushers never do
+
+- Issue a ticket or mark someone paid.
+- Admit with a backend or service key.
+- Keep a guest's ticket opening.
+
+These rules are also checked in the formal models that ship with the specifications: a ticket is admitted at most once, and ushers cannot issue or forge one ([SEZS-0010](/specs/sezs-0010-ticketing-process)).
