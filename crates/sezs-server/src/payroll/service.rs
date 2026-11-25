@@ -4,10 +4,14 @@ use super::store::{
     accept_signature, create_invite, execute_batch, list_public, load_payroll, mark_signing,
     propose_batch, register_with_key, save_payroll, set_amounts, PayrollState,
 };
+use crate::session::service::Authority;
 use serde_json::{json, Value};
 use sezs_frost_payroll::run_ceremony;
 use std::path::PathBuf;
 use std::sync::Mutex;
+
+/// Dev overrides exist only in debug builds; release binaries cannot enable them.
+const DEV_OVERRIDES_ALLOWED: bool = cfg!(debug_assertions);
 
 pub struct HandlerOut {
     pub status: u16,
@@ -28,7 +32,7 @@ fn out(status: u16, body: Value) -> HandlerOut {
 pub enum PayrollGate {
     /// Tests and the in-process desk when explicitly opened.
     Open,
-    /// Require a session cookie; allow admin roles or the dev override.
+    /// Require a live session whose server-derived role is admin or coordinator.
     #[default]
     Session,
 }
@@ -36,7 +40,8 @@ pub enum PayrollGate {
 pub struct PayrollServiceConfig {
     pub path: PathBuf,
     pub gate: PayrollGate,
-    pub cookie_name: String,
+    /// Dev only: treat any signed-in session as a coordinator. Ignored in
+    /// release builds (see `PayrollService::new`).
     pub dev_coordinator: bool,
     pub share_local: String,
     pub share_public: String,
@@ -47,7 +52,6 @@ impl Default for PayrollServiceConfig {
         Self {
             path: PathBuf::from("payroll.json"),
             gate: PayrollGate::Session,
-            cookie_name: "sezs_session".into(),
             dev_coordinator: false,
             share_local: "http://127.0.0.1:3051".into(),
             share_public: "https://permissionless.money/sez".into(),
@@ -81,15 +85,12 @@ fn urlencoding_loose(s: &str) -> String {
     out
 }
 
-fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
-    headers
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case(name))
-        .map(|(_, v)| v.as_str())
-}
-
 impl PayrollService {
-    pub fn new(cfg: PayrollServiceConfig) -> Result<Self, String> {
+    pub fn new(mut cfg: PayrollServiceConfig) -> Result<Self, String> {
+        if cfg.dev_coordinator && !DEV_OVERRIDES_ALLOWED {
+            eprintln!("sezs-server: payroll dev coordinator override ignored in a release build");
+            cfg.dev_coordinator = false;
+        }
         let state = load_payroll(&cfg.path)?;
         Ok(Self {
             cfg,
@@ -106,15 +107,6 @@ impl PayrollService {
 
     fn persist(&self, state: &PayrollState) -> Result<(), String> {
         save_payroll(state, &self.cfg.path)
-    }
-
-    fn cookie_of(&self, headers: &[(String, String)]) -> Option<String> {
-        let cookie = header(headers, "cookie")?;
-        let name = regex::escape(&self.cfg.cookie_name);
-        let re = regex::Regex::new(&format!(r"(?:^|;\s*){name}=([^;]+)")).ok()?;
-        re.captures(cookie)
-            .and_then(|c| c.get(1))
-            .map(|m| m.as_str().to_string())
     }
 
     fn refusal_for(&self, role: Option<&str>) -> Option<Value> {
@@ -135,51 +127,44 @@ impl PayrollService {
         }
     }
 
-    fn require_coordinator(&self, headers: &[(String, String)]) -> Option<HandlerOut> {
+    /// Coordinator gate. Authority comes from the session service (cookie →
+    /// live event-contract role); request headers are never consulted.
+    fn require_coordinator(&self, auth: &Authority) -> Option<HandlerOut> {
         match self.cfg.gate {
             PayrollGate::Open => None,
             PayrollGate::Session => {
-                if self.cookie_of(headers).is_none() {
-                    return Some(out(
-                        403,
-                        json!({"ok": false, "error": "not_member", "message": "Sign in with a ZID or passkey first."}),
-                    ));
-                }
-                let role = header(headers, "x-sezs-role").or(if self.cfg.dev_coordinator {
-                    Some("coordinator")
-                } else {
-                    None
-                });
-                // Session-backed live role is resolved by the desk in Node; here
-                // a signed-in caller is a guest unless the dev override or an
-                // explicit role header (tests / live-role adapter) is set.
-                if let Some(denied) = self.refusal_for(role) {
-                    let mut body = denied;
+                let refused = match auth {
+                    Authority::Anonymous => self.refusal_for(None),
+                    Authority::RoleQueryFailed { .. } => {
+                        return Some(out(503, json!({"ok": false, "error": "role_query_failed"})))
+                    }
+                    Authority::Member { role, .. } => {
+                        if self.cfg.dev_coordinator {
+                            None
+                        } else {
+                            self.refusal_for(Some(role.as_str()))
+                        }
+                    }
+                };
+                refused.map(|mut body| {
                     if let Some(obj) = body.as_object_mut() {
                         obj.insert("ok".into(), json!(false));
                     }
-                    return Some(out(403, body));
-                }
-                None
+                    out(403, body)
+                })
             }
         }
     }
 
-    pub fn handle(
-        &self,
-        method: &str,
-        path: &str,
-        headers: &[(String, String)],
-        body: &Value,
-    ) -> HandlerOut {
+    pub fn handle(&self, method: &str, path: &str, auth: &Authority, body: &Value) -> HandlerOut {
         let full = if path.starts_with("/sezs/") {
             path.to_string()
         } else {
             format!("/sezs{path}")
         };
         match (method, full.as_str()) {
-            ("GET", "/sezs/payroll/state") => self.gated(headers, |state| list_public(state)),
-            ("POST", "/sezs/payroll/invites") => self.gated(headers, |state| {
+            ("GET", "/sezs/payroll/state") => self.gated(auth, |state| list_public(state)),
+            ("POST", "/sezs/payroll/invites") => self.gated(auth, |state| {
                 let role = body.get("role").and_then(|v| v.as_str()).unwrap_or("");
                 let label = body.get("label").and_then(|v| v.as_str()).unwrap_or("");
                 let r = create_invite(state, role, label);
@@ -208,7 +193,7 @@ impl PayrollService {
                 }
                 out(200, r)
             }
-            ("POST", "/sezs/payroll/amounts") => self.gated(headers, |state| {
+            ("POST", "/sezs/payroll/amounts") => self.gated(auth, |state| {
                 let r = set_amounts(state, body);
                 if r.get("ok") == Some(&Value::Bool(true)) {
                     if let Err(e) = self.persist(state) {
@@ -222,7 +207,7 @@ impl PayrollService {
                 }
                 r
             }),
-            ("POST", "/sezs/payroll/batches") => self.gated(headers, |state| {
+            ("POST", "/sezs/payroll/batches") => self.gated(auth, |state| {
                 let note = body.get("note").and_then(|v| v.as_str()).unwrap_or("");
                 let r = propose_batch(state, note);
                 if r.get("ok") == Some(&Value::Bool(true)) {
@@ -232,8 +217,8 @@ impl PayrollService {
                 }
                 r
             }),
-            ("POST", "/sezs/payroll/batches/frost") => self.frost(headers, body),
-            ("POST", "/sezs/payroll/batches/execute") => self.gated(headers, |state| {
+            ("POST", "/sezs/payroll/batches/frost") => self.frost(auth, body),
+            ("POST", "/sezs/payroll/batches/execute") => self.gated(auth, |state| {
                 let batch_id = body.get("batchId").and_then(|v| v.as_str()).unwrap_or("");
                 let payout = body.get("payout").cloned();
                 let r = execute_batch(state, batch_id, payout);
@@ -248,20 +233,16 @@ impl PayrollService {
         }
     }
 
-    fn gated(
-        &self,
-        headers: &[(String, String)],
-        f: impl FnOnce(&mut PayrollState) -> Value,
-    ) -> HandlerOut {
-        if let Some(denied) = self.require_coordinator(headers) {
+    fn gated(&self, auth: &Authority, f: impl FnOnce(&mut PayrollState) -> Value) -> HandlerOut {
+        if let Some(denied) = self.require_coordinator(auth) {
             return denied;
         }
         let mut g = self.state.lock().unwrap();
         out(200, f(&mut g))
     }
 
-    fn frost(&self, headers: &[(String, String)], body: &Value) -> HandlerOut {
-        if let Some(denied) = self.require_coordinator(headers) {
+    fn frost(&self, auth: &Authority, body: &Value) -> HandlerOut {
+        if let Some(denied) = self.require_coordinator(auth) {
             return denied;
         }
         let batch_id = body.get("batchId").and_then(|v| v.as_str()).unwrap_or("");
@@ -317,5 +298,82 @@ impl PayrollService {
                 "spendMemo": memo,
             }),
         )
+    }
+}
+
+#[cfg(test)]
+mod authority_tests {
+    use super::*;
+
+    fn member(role: &str) -> Authority {
+        Authority::Member {
+            role: role.into(),
+            subject: "terp1example".into(),
+            kind: "terp-bech32".into(),
+            source: "event_roles".into(),
+            live: true,
+        }
+    }
+
+    fn svc(dev_coordinator: bool) -> (tempfile::TempDir, PayrollService) {
+        let dir = tempfile::TempDir::new().unwrap();
+        let svc = PayrollService::new(PayrollServiceConfig {
+            path: dir.path().join("payroll.json"),
+            dev_coordinator,
+            ..PayrollServiceConfig::default()
+        })
+        .unwrap();
+        (dir, svc)
+    }
+
+    fn state(svc: &PayrollService, auth: &Authority) -> (u16, Value) {
+        let r = svc.handle("GET", "/sezs/payroll/state", auth, &json!({}));
+        (r.status, r.body)
+    }
+
+    #[test]
+    fn session_gate_maps_server_authority_to_node_refusals() {
+        let (_d, s) = svc(false);
+        assert_eq!(state(&s, &Authority::Anonymous).1["error"], "not_member");
+        assert_eq!(state(&s, &member("guest")).1["error"], "not_coordinator");
+        assert_eq!(state(&s, &member("usher")).1["error"], "usher_forbidden");
+        let failed = Authority::RoleQueryFailed {
+            subject: "terp1example".into(),
+            kind: "terp-bech32".into(),
+        };
+        assert_eq!(
+            state(&s, &failed),
+            (503, json!({"ok": false, "error": "role_query_failed"}))
+        );
+        for role in ["coordinator", "admin", "frost_admin"] {
+            assert_eq!(state(&s, &member(role)).0, 200, "{role}");
+        }
+    }
+
+    #[test]
+    fn dev_override_never_admits_without_a_session() {
+        let (_d, s) = svc(true);
+        assert_eq!(state(&s, &Authority::Anonymous).0, 403);
+        let failed = Authority::RoleQueryFailed {
+            subject: "terp1example".into(),
+            kind: "terp-bech32".into(),
+        };
+        assert_eq!(state(&s, &failed).0, 503);
+    }
+
+    #[cfg(debug_assertions)]
+    #[test]
+    fn dev_override_promotes_a_signed_in_guest_in_debug_builds_only() {
+        let (_d, s) = svc(true);
+        assert!(s.cfg.dev_coordinator);
+        assert_eq!(state(&s, &member("guest")).0, 200);
+    }
+
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn dev_override_is_dropped_in_release_builds() {
+        let (_d, s) = svc(true);
+        assert!(!s.cfg.dev_coordinator);
+        assert_eq!(state(&s, &member("guest")).1["error"], "not_coordinator");
     }
 }

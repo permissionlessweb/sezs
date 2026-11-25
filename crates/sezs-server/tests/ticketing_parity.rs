@@ -315,28 +315,18 @@ async fn one_bind_mounts_session_and_ticketing_under_sezs() {
         .unwrap();
     assert_eq!(guest.status(), 403);
 
-    let admit = client
+    // A client header is not door authority; admitting needs an usher
+    // session (see tests/session_role_authz.rs).
+    let forged = client
         .post(format!("{base}/sezs/v2/door/consume"))
         .header("x-sezs-role", "usher")
         .json(&serde_json::json!({"commitment": c}))
         .send()
         .await
         .unwrap();
-    assert_eq!(admit.status(), 200);
-    let av: serde_json::Value = admit.json().await.unwrap();
-    assert_eq!(av["ok"], true);
-    assert_eq!(av["p1"], true);
-
-    let twice = client
-        .post(format!("{base}/sezs/v2/door/consume"))
-        .header("x-sezs-role", "usher")
-        .json(&serde_json::json!({"commitment": c}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(twice.status(), 400);
-    let tv: serde_json::Value = twice.json().await.unwrap();
-    assert_eq!(tv["error"], "cannot_admit");
+    assert_eq!(forged.status(), 403);
+    let fv: serde_json::Value = forged.json().await.unwrap();
+    assert_eq!(fv["error"], "not_usher");
 
     let quote = client
         .get(format!("{base}/sezs/pay/health"))
