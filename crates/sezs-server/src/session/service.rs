@@ -29,6 +29,34 @@ pub struct HandlerResult {
     pub headers: Vec<(String, String)>,
 }
 
+/// Who is calling, as far as the server can prove it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Authority {
+    /// No cookie, a bad or expired token, a foreign origin, or a revoked session.
+    Anonymous,
+    /// A live session. `role` is server-derived, never client-supplied.
+    Member {
+        role: String,
+        subject: String,
+        kind: String,
+        source: String,
+        live: bool,
+    },
+    /// A chain-address session whose live role lookup failed. Callers must
+    /// fail closed rather than fall back to a role.
+    RoleQueryFailed { subject: String, kind: String },
+}
+
+impl Authority {
+    /// The server-derived role, if the caller has a session and it resolved.
+    pub fn role(&self) -> Option<&str> {
+        match self {
+            Authority::Member { role, .. } => Some(role.as_str()),
+            _ => None,
+        }
+    }
+}
+
 pub struct SessionService {
     origins: HashSet<String>,
     rp_id: String,
@@ -810,30 +838,38 @@ impl SessionService {
         )
     }
 
-    pub async fn me(&self, headers: &[(String, String)], url: &str) -> HandlerResult {
-        let token = match self.cookie_of(headers) {
-            Some(t) => t,
-            None => {
-                return self.json_ok(200, serde_json::json!({"ok": false, "error": "no_session"}))
-            }
+    /// The signed-in caller, from the HttpOnly session cookie only.
+    ///
+    /// Role is never taken from the request: a `terp-bech32` (ADR-036)
+    /// session is looked up live against the event contract `roles {}` view
+    /// (curators and coordinators become `coordinator`, ushers become
+    /// `usher`). ZID, passkey, and other session kinds carry no chain address
+    /// and stay `guest`. Without a configured event contract every session is
+    /// `guest`. This is the same rule the removed Node desk used
+    /// (`resolveLiveRole` keyed on the session's address).
+    pub async fn authority(&self, headers: &[(String, String)], contract: &str) -> Authority {
+        let Some(token) = self.cookie_of(headers) else {
+            return Authority::Anonymous;
         };
         let claims = match verify_session_token(&token, &self.secret, now_ms(), None) {
             Some(c) if self.origins.contains(&c.org) => c,
-            _ => return self.json_ok(200, serde_json::json!({"ok": false, "error": "no_session"})),
+            _ => return Authority::Anonymous,
         };
-        let sess = match self.store.get_active_session(&claims.sid, now_ms()) {
-            Some(s) => s,
-            None => {
-                return self.json_ok(200, serde_json::json!({"ok": false, "error": "no_session"}))
-            }
+        let Some(sess) = self.store.get_active_session(&claims.sid, now_ms()) else {
+            return Authority::Anonymous;
         };
         let mut role = "guest".to_string();
         let mut source = "session".to_string();
         let mut live = self.role_reader.is_some();
         if sess.kind == "terp-bech32" {
             if let Some(reader) = &self.role_reader {
-                let contract = query_param(url, "contract").unwrap_or_default();
-                let r = reader.resolve_address_role(&sess.subject, &contract).await;
+                let r = reader.resolve_address_role(&sess.subject, contract).await;
+                if r.error.is_some() {
+                    return Authority::RoleQueryFailed {
+                        subject: sess.subject,
+                        kind: sess.kind,
+                    };
+                }
                 if let Some(rr) = r.role {
                     role = rr;
                 }
@@ -843,13 +879,43 @@ impl SessionService {
                 live = r.live;
             }
         }
+        Authority::Member {
+            role,
+            subject: sess.subject,
+            kind: sess.kind,
+            source,
+            live,
+        }
+    }
+
+    pub async fn me(&self, headers: &[(String, String)], url: &str) -> HandlerResult {
+        let contract = query_param(url, "contract").unwrap_or_default();
+        let (role, subject, kind, source, live) = match self.authority(headers, &contract).await {
+            Authority::Anonymous => {
+                return self.json_ok(200, serde_json::json!({"ok": false, "error": "no_session"}))
+            }
+            Authority::RoleQueryFailed { subject, kind } => (
+                "guest".to_string(),
+                subject,
+                kind,
+                "query_failed".to_string(),
+                true,
+            ),
+            Authority::Member {
+                role,
+                subject,
+                kind,
+                source,
+                live,
+            } => (role, subject, kind, source, live),
+        };
         self.json_ok(
             200,
             serde_json::json!({
                 "ok": true,
                 "role": role,
-                "login_id": sess.subject,
-                "kind": sess.kind,
+                "login_id": subject,
+                "kind": kind,
                 "source": source,
                 "live": live,
             }),

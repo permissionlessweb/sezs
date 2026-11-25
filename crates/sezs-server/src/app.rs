@@ -5,7 +5,9 @@ use crate::payroll::{PayrollService, PayrollServiceConfig};
 use crate::secret_fields::refuse_secret_fields;
 use crate::session::http::refuse_non_loopback;
 use crate::session::roles::{parse_contracts, MainnetRoleReader};
-use crate::session::service::{parse_allowed_origins, SessionService, SessionServiceConfig};
+use crate::session::service::{
+    parse_allowed_origins, Authority, SessionService, SessionServiceConfig,
+};
 use crate::ticketing::door::Door;
 use crate::ticketing::v2::{now_ms, TicketV2, DEFAULT_EVENT};
 use axum::extract::{Request, State};
@@ -273,7 +275,17 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
         format!("/sezs{path}")
     };
     let now = now_ms();
-    let role = cookie_role(&headers);
+    // Door authority is server-derived from the session cookie; a request
+    // header never grants it (the removed Node desk's `canDoor`).
+    let role = if matches!(
+        full.as_str(),
+        "/sezs/v2/door/consume" | "/sezs/door/consume"
+    ) {
+        let contract = query_contract(&query);
+        door_role(&h.session.authority(&headers, &contract).await)
+    } else {
+        "guest"
+    };
     let out = match (method.as_str(), full.as_str()) {
         ("POST", "/sezs/v2/invoice") => {
             let r = h.tickets.issue_invoice(&body, now);
@@ -366,7 +378,7 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
                 .or_else(|| body.get("ticket"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            match h.door.consume(c, &role) {
+            match h.door.consume(c, role) {
                 Ok(()) => serde_json::json!({"ok": true, "admitted": true, "p1": h.door.p1()}),
                 Err(e) => serde_json::json!({"ok": false, "error": e}),
             }
@@ -429,13 +441,22 @@ async fn pay_dispatch(req: Request) -> Response {
     }
 }
 
-fn cookie_role(headers: &[(String, String)]) -> String {
-    // Minimal: x-sezs-role or staff cookie role used by tests.
-    headers
-        .iter()
-        .find(|(k, _)| k.eq_ignore_ascii_case("x-sezs-role"))
-        .map(|(_, v)| v.clone())
-        .unwrap_or_else(|| "guest".into())
+/// `usher`, `coordinator`, and `admin` may admit at the door (Node `canDoor`).
+fn door_role(auth: &Authority) -> &'static str {
+    match auth.role() {
+        Some("usher" | "coordinator" | "admin" | "frost_admin") => "usher",
+        _ => "guest",
+    }
+}
+
+/// `?contract=` selects which allowed event contract the role is read from;
+/// empty means every configured contract.
+fn query_contract(query: &str) -> String {
+    query
+        .split('&')
+        .find_map(|p| p.strip_prefix("contract="))
+        .map(|v| v.to_string())
+        .unwrap_or_default()
 }
 
 async fn read_json(req: Request) -> Result<Value, Response> {
@@ -479,6 +500,7 @@ fn payroll_from_env(state_dir: &std::path::Path) -> anyhow::Result<PayrollServic
     cfg.path = std::env::var("SEZS_PAYROLL_PATH")
         .map(PathBuf::from)
         .unwrap_or_else(|_| state_dir.join("payroll.json"));
+    // Dev only: `PayrollService::new` drops this in release builds.
     cfg.dev_coordinator = matches!(
         std::env::var("SEZS_PAYROLL_DEV_COORDINATOR")
             .ok()
@@ -501,6 +523,7 @@ async fn payroll_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respon
     };
     let method = req.method().as_str().to_string();
     let path = req.uri().path().to_string();
+    let query = req.uri().query().unwrap_or("").to_string();
     let headers = headers_of(req.headers());
     let mut body = serde_json::json!({});
     if method == "POST" {
@@ -517,7 +540,14 @@ async fn payroll_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respon
     } else {
         format!("/sezs{path}")
     };
-    let result = payroll.handle(&method, &full, &headers, &body);
+    // Registration is keyed by its invite key and needs no session; every
+    // other payroll route takes its authority from the session cookie.
+    let auth = if full == "/sezs/payroll/register" {
+        Authority::Anonymous
+    } else {
+        h.session.authority(&headers, &query_contract(&query)).await
+    };
+    let result = payroll.handle(&method, &full, &auth, &body);
     json_response(result.status, result.body, result.headers)
 }
 
