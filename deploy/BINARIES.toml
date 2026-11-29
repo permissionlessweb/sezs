@@ -41,3 +41,21 @@ note = "v0.6.2 (commit f8fe2cca7ede03b1f06b1d637a2ab467d151b79d)"
 version = "1.8.2"
 sha256 = "03dcd472a6eda8242ca6e6bf7e556f482a4cfe2deddaf1b622de1463637f1883"
 note = "Local rotko-hermes 1.8.2+880f354. Never point this at relay.zafu.pro or other public relays."
+
+# Pooled ict-ci (our own ICTRS harness). Commit-keyed: the tarball was produced
+# by `cd crates/ict-rs && just ci-checkpoint` and contains ict-ci plus the
+# eight example suites in dist/curate-manifest.json. CI fetches this instead of
+# compiling ict-rs; see scripts/e2e/fetch-ict-ci.sh and .github/workflows/ci.yml
+# (job `ict-ci`).
+#
+# GAP: the minio bucket currently 404s, so CI falls back to `ICT_CI_TARBALL`
+# (a GHA cache/release asset) or a Docker rebuild. Refresh `commit`/`sha256`
+# here whenever the tarball is republished.
+[ict_ci]
+commit = "8a37a5ab54902683163bc2f3a47bad075141b968"
+sha256 = "e383c5fea2dbd04fc6f6c40596b6e8bbc2bc88edb1b521f71f7d005b1b6a6c41"
+tarball = "ict-ci-linux-x86_64.tar.gz"
+host = "https://minio.terp.network"
+os = "linux"
+arch = "x86_64"
+note = "linux/amd64 only; built from ict-rs 8a37a5ab with the eight ci suites"
