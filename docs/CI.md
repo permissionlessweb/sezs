@@ -76,38 +76,56 @@ a stale cache entry fails verification instead of silently running old code.
 
 ```bash
 just e2e-preflight            # what can this machine run?
-just e2e                      # == just e2e-unit, green with no chains
+just e2e                      # == just e2e-unit: 4 pass, 0 fail on a clean clone
 just e2e-chain                # loopback terpd session, skips what is missing
 just e2e-full                 # + zcash + penumbra + hermes
 just e2e-strict chain         # turns skips into failures
 just frost-bin                # builds the FROST desk the JS test needs
 ```
 
+`just e2e` starts the already-built `crates/target/release/sezs-server`
+(never compiles), runs `e2e/user-journeys.e2e.mjs` against it, and stops it
+again. Journeys are the client-contract suite: invoice → paid → leaf, door
+refusal/forged authority, payroll refusal, cancel/refund, retired admin
+routes, payment-rail policy. See `docs/E2E-FLOWS.md` for the full matrix.
+
+Chain runs resolve their inputs instead of assuming them:
+
+- `scripts/e2e/lab-env.sh` → `SEZS_V2_TERPD` and the assembled cw-ave root
+- `scripts/e2e/assemble-cw-ave.sh` → symlink root with `contracts/cw420`
+- `scripts/e2e/lab-assets.sh` → `cw_event_manifold.wasm`, `cw420.wasm`,
+  `sezs_consume_v2.{params,vkbody}`
+
+If the assets are missing the event contract is not instantiated; the runner
+says so and sets `SEZS_E2E_NO_CONTRACT=1` so role-gated legs skip with a real
+reason instead of failing.
+
 Results are written to `e2e-artifacts/report.json` (per-file status plus the
 missing capability that caused a skip). In CI the log artifact is
 `e2e-chain-artifacts`.
 
-Capabilities are detected, not assumed: `app` (front end on `SEZS_APP`),
-`chain` (terpd RPC), `lcd`, `server` (sezs-server health), `outpost`,
-`minirelay`, `session` (`session.json`), `chrome`. A file runs only when all of
-its declared capabilities are present.
+Capabilities are detected, not assumed: `server` (sezs-server health on
+`SEZS_BACKEND`), `chain` (terpd RPC), `lcd`, `contract` (instantiated event),
+`minirelay`, `session` (`session.json`), `chrome`, and `splash` (never
+available; the removed Node desk).
 
 ## Current gaps (tracked, not hidden)
 
-1. Most `apps/sezs/e2e/*.e2e.mjs` files still target the retired Next API
-   routes on `127.0.0.1:3051`/`3052`. The Rust server binds `3058` and
-   intentionally 404s `/sezs/frost/admin-set` and `/sezs/frost/jobs`, so those
-   files skip in `mock` and fail in `chain` without a front-end proxy. This is
-   the main reason `e2e-chain` is not gating yet.
+1. Five `apps/sezs/e2e/*.e2e.mjs` files still target the removed Node splash
+   (`/__splash/*`, `:3051` proxying, `:3052` session). The runner reports them
+   as `missing capabilities: splash` with the reason in
+   `e2e-artifacts/report.json`. Their functional guarantees moved to
+   `user-journeys` and the Rust parity suites; see `docs/E2E-FLOWS.md`.
 2. `apps/sezs/dev/minirelay-loopback` has the `minirelay` dependency commented
-   out. Its e2e now reports a skip with the exact remedy instead of a cargo
-   build failure.
-3. `apps/sezs/dev/splash/*` (the old Node splash) is still referenced by
-   `scripts/env/sezs_payroll_drive.mjs` and `ticket-v2-flow.e2e.mjs`.
-4. `cargo fmt` is not enforced: `sezs-orch` and `sezs-circuit-orch` have
+   out. Its e2e reports a skip with the exact remedy instead of a cargo build
+   failure.
+3. `cargo fmt` is not enforced: `sezs-orch` and `sezs-circuit-orch` have
    hand-formatted tables that rustfmt would reflow. Split that into its own
    mechanical commit before enabling the gate.
-5. `cargo clippy` reports ~45 pre-existing warnings; the CI step is
+4. `cargo clippy` reports ~45 pre-existing warnings; the CI step is
    `continue-on-error` until that reaches zero, then flip it to `-D warnings`.
-6. SEZS-0007 (private auction) has no implementation and no wire messages; do
+5. SEZS-0007 (private auction) has no implementation and no wire messages; do
    not add an e2e for it until the spec unblocks.
+6. `src/auth/e2e-{node,http}.mjs`, `src/gallery/e2e-node.mjs` and
+   `src/event/door-e2e.mjs` need the front end on `:3051`. They are excluded
+   from the unit set (`*.test.mjs` only) and are not yet in CI.
