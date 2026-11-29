@@ -99,11 +99,11 @@ jobs:
           key: ${{ runner.os }}-crates
       - name: cargo clippy (report only)
         continue-on-error: true
-        run: cargo clippy --manifest-path crates/Cargo.toml --workspace --all-targets
+        run: cargo clippy --locked --manifest-path crates/Cargo.toml --workspace --all-targets
       - name: cargo test
-        run: cargo test --manifest-path crates/Cargo.toml --workspace
+        run: cargo test --locked --manifest-path crates/Cargo.toml --workspace
       - name: build frost payroll desk
-        run: cargo build --release -p sezs-frost-payroll --manifest-path crates/Cargo.toml
+        run: cargo build --locked --release -p sezs-frost-payroll --manifest-path crates/Cargo.toml
       - uses: actions/upload-artifact@v4
         with:
           name: sezs-frost-payroll
@@ -129,9 +129,9 @@ jobs:
           workspaces: "contracts -> contracts/target"
           key: ${{ runner.os }}-contracts
       - name: tests
-        run: cargo test --manifest-path contracts/Cargo.toml --workspace --lib
+        run: cargo test --locked --manifest-path contracts/Cargo.toml --workspace --lib
       - name: wasm32 check
-        run: cargo check --manifest-path contracts/Cargo.toml --workspace --lib --target wasm32-unknown-unknown
+        run: cargo check --locked --manifest-path contracts/Cargo.toml --workspace --lib --target wasm32-unknown-unknown
 
   # -------------------------------------------------------------------------
   # Supply chain: licenses, bans, sources, advisories, ship-safety
@@ -148,10 +148,12 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-deny
+      - name: pin table is consistent
+        run: python3 tools/deps/dep.py validate
       - name: crates workspace
-        run: cargo deny --manifest-path crates/Cargo.toml check
+        run: cargo deny --locked --manifest-path crates/Cargo.toml check
       - name: contracts workspace
-        run: cargo deny --manifest-path contracts/Cargo.toml check
+        run: cargo deny --locked --manifest-path contracts/Cargo.toml check
       - name: shipped binaries are clean
         run: ./scripts/ci/check-ship-safe.sh
 
