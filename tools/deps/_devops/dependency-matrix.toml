@@ -99,6 +99,11 @@ rev = "4d229628a8333b2d7011a0e670238d5e8494bff4"
 
 # ---------------------------------------------------------------------------
 # cosmwasm fork (4.1.0 / security/advisory-bumps tip)
+#
+# These revs keep cosmwasm-crypto on curve25519-dalek 4.1.3
+# (RUSTSEC-2026-0620). The 5.1.0 fix needs cosmwasm 5.x, and ed25519-dalek /
+# frost-ed25519 pin 4.x independently. See docs/BUILD.md,
+# "Where legacy crypto comes from".
 # ---------------------------------------------------------------------------
 
 [crates.cosmwasm-std]

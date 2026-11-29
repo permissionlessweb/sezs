@@ -46,6 +46,39 @@ not commit it. CI expects `patch-git`.
 `cw-orch-kms` is not on crates.io; `crates/sezs-orch` depends on it by git
 revision (the same SHA as the other cw-orch crates).
 
+### Where legacy crypto comes from
+
+`curve25519-dalek 4.1.3` is in the shipped graph and is flagged by
+RUSTSEC-2026-0620 (AVX-512 backend scalar multiplication). It resolves once,
+but four requirements keep it on the 4.x line:
+
+- `sezs-server` → `hash-market` (`permissionlessweb/terp-rs`, rev
+  `b782ea404049d87fabd4f72510136fd1a16198b4`, declared in
+  `crates/sezs-server/Cargo.toml`) → `cosmwasm-std 4.1.0` →
+  `cosmwasm-crypto 4.1.0` (`permissionlessweb/cosmwasm`, rev
+  `adace180be362e03c5aabed4b705c37c7f633d94`) → `curve25519-dalek "4.1.3"`.
+- `sezs-server` → `ed25519-dalek 2.2.0` → `curve25519-dalek "4"`.
+- `cosmwasm-crypto 4.1.0` → `ed25519-zebra 4.2.0` →
+  `curve25519-dalek ">=4.0, <4.2"`.
+- `sezs-server` → `sezs-frost-payroll` → `frost-ed25519 2.2.0` →
+  `curve25519-dalek "=4.1.3"` (an exact pin).
+
+The cosmwasm fork's `packages/crypto/Cargo.toml` inherits
+`curve25519-dalek = "4.1.3"` from its workspace `Cargo.toml` (visible under
+`~/.cargo/git/checkouts/cosmwasm-*/adace18/` after a build). No branch of the
+fork (`main`, `security/advisory-bumps`, `pin/v6.4.0`, ...) and no upstream
+`CosmWasm/cosmwasm` branch requires 5.x, and `ed25519-dalek` /
+`frost-ed25519` would keep 4.1.3 in the graph even if one did. The fix ships
+only in `curve25519-dalek 5.1.0`; `4.2.0` is yanked, so there is no 4.x patch.
+
+The resolved version is asserted by `scripts/ci/check-ship-safe.sh` (exact
+`curve25519-dalek v4.1.3`), and the advisory ignore in `deny.toml` records why
+the AVX-512 backend is never selected. The fork revision itself is defined in
+`tools/deps/_devops/dependency-matrix.toml` (`[crates.cosmwasm-*]`, branch
+`security/advisory-bumps`) and materialises in the generated
+`[patch.crates-io]` blocks of `crates/Cargo.toml` and
+`circuits/sezs-ticket-v2/Cargo.toml`.
+
 ## Contract artifacts
 
 `just optimize` builds in-repo contracts (`contracts/cw-event-manifold`)
