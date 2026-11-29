@@ -112,3 +112,9 @@ circuits/**/target/
 
 # act local artifact server (scripts/ci/act.sh)
 .act-artifacts/
+
+# Guide recording artifacts: regenerated locally (TTS + takes), never committed
+docs/guides/narration/audio/
+docs/guides/studio/index.html
+docs/guides/studio/manifest.json
+docs/guides/studio/media/

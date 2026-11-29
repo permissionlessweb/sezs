@@ -1,0 +1,245 @@
+schema_version: 1.1.0
+id: onramp-zec-coinbase
+title: Onramp ZEC with Coinbase
+status: draft
+audience: A guest with a bank account and no shielded ZEC yet, using Coinbase as the fiat onramp.
+prerequisites:
+- A ZIP-321 wallet is installed on the phone or in Zafu. See the install guide.
+- The guest knows their own shielded ZEC address.
+- The guest has an account that can buy ZEC in their region.
+user_constraints:
+- The app has no buy-ZEC or exchange screen. Buying happens outside the app.
+- Use a lab amount on camera. Do not show real balances, bank details, or identity documents.
+- Withdraw ZEC as ZEC. A wrapped asset on another network is not spendable at the door.
+- A passkey session is not a ticket.
+flow_graph: docs/flows/surfaces/onramp-zec.mmd
+derived_graphs:
+- docs/flows/derived/app-checkout.mmd
+surfaces:
+- apps/sezs/pages/tickets.tsx
+- apps/sezs/src/pay/invoice.ts
+event:
+  name: Speak-Ez Sessions
+  venue: the venue
+  source: event record
+timing:
+  estimated_speech_seconds: 44.6
+  words_per_minute: 140
+  notes: Estimate at 140 words each minute. Adjust after the human take.
+audio:
+  tts:
+    status: pending
+    engine: null
+    voice: null
+    path: docs/guides/narration/audio/onramp-zec-coinbase/tts/
+    notes: Render with scripts/render-guide-tts.py once a Say It model is installed.
+  human:
+    status: pending
+    engine: human
+    voice: null
+    path: docs/guides/narration/audio/onramp-zec-coinbase/human/
+    notes: One take per step. Keep room tone consistent across the guide.
+producer_note: Record against a lab Coinbase account that already has a small ZEC balance approved for
+  withdrawal, so the flow shows the send form and not a signup. Blur the account menu and any balance
+  above the lab amount.
+steps:
+- id: coinbase-01
+  status: complete
+  narration_ste: Let's get shielded ZEC into the guest wallet before we buy a ticket.
+  on_screen_action: Title card for the Coinbase onramp
+  trail_step: trails/sezs-speakeasy/onramp-zec-coinbase/trail.yaml#coinbase-01
+  expected_ui:
+    route: null
+    title: the event
+    visible_labels: []
+  video_slots:
+  - id: coinbase-01-title
+    type: title-card
+    source_app: sezs-titles
+    source_device: title-card
+    duration_seconds: 3.0
+    path: docs/guides/shots/coinbase-01/coinbase-01-title.svg
+    status: placeholder
+    capture_checklist:
+    - Use the product title card style.
+    - Do not put an event name or a price on the card.
+  transitions: []
+  estimated_speech_seconds: 5.6
+  word_count: 13
+  audio_render:
+    tts_path: docs/guides/narration/audio/onramp-zec-coinbase/tts/coinbase-01.aiff
+    human_path: docs/guides/narration/audio/onramp-zec-coinbase/human/coinbase-01.wav
+    take: null
+  gap: null
+  role: intro
+  flow_node: NeedZec
+  producer_note: null
+- id: coinbase-02
+  status: complete
+  narration_ste: We start in the wallet. We copy the shielded ZEC address, not a transparent one.
+  on_screen_action: Wallet receive screen with the shielded address copied
+  trail_step: trails/sezs-speakeasy/onramp-zec-coinbase/trail.yaml#coinbase-02
+  expected_ui:
+    route: null
+    title: the wallet
+    visible_labels:
+    - Receive
+    - Shielded
+  video_slots:
+  - id: coinbase-02-web-mobile
+    type: still-screenshot
+    source_app: guest-wallet
+    source_device: web-mobile-390
+    duration_seconds: 5
+    path: docs/guides/shots/coinbase-02/coinbase-02-web-mobile.png
+    status: placeholder
+    capture_checklist:
+    - Use a lab wallet with no real balance history.
+    - Show the address only after it is copied.
+    - Do not show the seed phrase or a private key.
+  transitions: []
+  estimated_speech_seconds: 6.4
+  word_count: 15
+  audio_render:
+    tts_path: docs/guides/narration/audio/onramp-zec-coinbase/tts/coinbase-02.aiff
+    human_path: docs/guides/narration/audio/onramp-zec-coinbase/human/coinbase-02.wav
+    take: null
+  gap: null
+  role: step
+  flow_node: NeedZec
+  producer_note: null
+- id: coinbase-03
+  status: gap
+  narration_ste: We open Coinbase, then Buy and Sell, and choose Zcash. A small amount from the bank account
+    is enough for one ticket.
+  on_screen_action: Coinbase buy screen with Zcash selected
+  trail_step: trails/sezs-speakeasy/onramp-zec-coinbase/trail.yaml#coinbase-03
+  expected_ui:
+    route: null
+    title: the exchange
+    visible_labels:
+    - Buy and Sell
+    - Zcash
+  video_slots:
+  - id: coinbase-03-web-desktop
+    type: still-screenshot
+    source_app: third-party
+    source_device: web-desktop-1440
+    duration_seconds: 6
+    path: docs/guides/shots/coinbase-03/coinbase-03-web-desktop.png
+    status: placeholder
+    capture_checklist:
+    - Record on a lab account in a region where Zcash is listed.
+    - Blur account menus, balances, and bank details.
+    - If Zcash is not listed, stop and use the peer onramp guide.
+  transitions: []
+  estimated_speech_seconds: 9.4
+  word_count: 22
+  audio_render:
+    tts_path: docs/guides/narration/audio/onramp-zec-coinbase/tts/coinbase-03.aiff
+    human_path: docs/guides/narration/audio/onramp-zec-coinbase/human/coinbase-03.wav
+    take: null
+  gap: Exchange availability and control labels vary by region. Reword the spoken line if the control
+    moved.
+  role: step
+  flow_node: External
+  producer_note: null
+- id: coinbase-04
+  status: gap
+  narration_ste: We open Send. We paste the shielded address. We pick the Zcash network, then we review
+    the fee.
+  on_screen_action: Coinbase withdraw form with the shielded address pasted
+  trail_step: trails/sezs-speakeasy/onramp-zec-coinbase/trail.yaml#coinbase-04
+  expected_ui:
+    route: null
+    title: the exchange
+    visible_labels:
+    - Send
+    - Zcash network
+  video_slots:
+  - id: coinbase-04-web-desktop
+    type: still-screenshot
+    source_app: third-party
+    source_device: web-desktop-1440
+    duration_seconds: 6
+    path: docs/guides/shots/coinbase-04/coinbase-04-web-desktop.png
+    status: placeholder
+    capture_checklist:
+    - Show the pasted address and the network field.
+    - Do not show the full account identifier or the bank account.
+  transitions: []
+  estimated_speech_seconds: 7.7
+  word_count: 18
+  audio_render:
+    tts_path: docs/guides/narration/audio/onramp-zec-coinbase/tts/coinbase-04.aiff
+    human_path: docs/guides/narration/audio/onramp-zec-coinbase/human/coinbase-04.wav
+    take: null
+  gap: Some regions allow only a card withdrawal or a different network. Do not promise a fee.
+  role: step
+  flow_node: External
+  producer_note: null
+- id: coinbase-05
+  status: complete
+  narration_ste: We go back to the wallet. The balance shows shielded ZEC. We wait for one confirmation
+    before we spend it.
+  on_screen_action: Wallet balance updated with a pending shielded amount
+  trail_step: trails/sezs-speakeasy/onramp-zec-coinbase/trail.yaml#coinbase-05
+  expected_ui:
+    route: null
+    title: the wallet
+    visible_labels:
+    - Shielded balance
+  video_slots:
+  - id: coinbase-05-web-mobile
+    type: still-screenshot
+    source_app: guest-wallet
+    source_device: web-mobile-390
+    duration_seconds: 5
+    path: docs/guides/shots/coinbase-05/coinbase-05-web-mobile.png
+    status: placeholder
+    capture_checklist:
+    - Use the lab amount only.
+    - Do not show a transaction id that resolves to a real wallet.
+  transitions: []
+  estimated_speech_seconds: 8.6
+  word_count: 20
+  audio_render:
+    tts_path: docs/guides/narration/audio/onramp-zec-coinbase/tts/coinbase-05.aiff
+    human_path: docs/guides/narration/audio/onramp-zec-coinbase/human/coinbase-05.wav
+    take: null
+  gap: null
+  role: step
+  flow_node: NeedZec
+  producer_note: null
+- id: coinbase-06
+  status: complete
+  narration_ste: We return to Tickets with ZEC in the wallet. The payment guide takes it from here.
+  on_screen_action: Tickets page with the ZEC rail selected
+  trail_step: trails/sezs-speakeasy/onramp-zec-coinbase/trail.yaml#coinbase-06
+  expected_ui:
+    route: /tickets
+    title: Tickets · the event
+    visible_labels:
+    - Pay with ZEC
+  video_slots:
+  - id: coinbase-06-web-desktop
+    type: still-screenshot
+    source_app: sezs-web
+    source_device: web-desktop-1440
+    duration_seconds: 5
+    path: docs/guides/shots/coinbase-06/coinbase-06-web-desktop.png
+    status: placeholder
+    capture_checklist:
+    - Use a local session with no real funds.
+    - Stop before the invoice is paid.
+  transitions: []
+  estimated_speech_seconds: 6.9
+  word_count: 16
+  audio_render:
+    tts_path: docs/guides/narration/audio/onramp-zec-coinbase/tts/coinbase-06.aiff
+    human_path: docs/guides/narration/audio/onramp-zec-coinbase/human/coinbase-06.wav
+    take: null
+  gap: null
+  role: outro
+  flow_node: Tickets
+  producer_note: null

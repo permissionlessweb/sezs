@@ -1,0 +1,270 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SEZS recording studio</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.45 ui-sans-serif, -apple-system, "Segoe UI", sans-serif;
+         background: #07070a; color: #ece6dc; }
+  header { display: flex; gap: 16px; align-items: baseline; padding: 14px 20px;
+           border-bottom: 1px solid #221f1a; position: sticky; top: 0; background: #07070a; z-index: 2; }
+  header h1 { font-size: 15px; margin: 0; letter-spacing: .08em; text-transform: uppercase; color: #ffb347; }
+  header .meta { color: #8c8578; font-size: 12px; }
+  header .tabs { display: flex; gap: 6px; }
+  header .tab { background: #101014; color: #ece6dc; border: 1px solid #221f1a; border-radius: 6px;
+                padding: 5px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+  header .tab[aria-current="true"] { border-color: #ffb347; color: #ffb347; }
+  .flowgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; }
+  .flowcard { border: 1px solid #221f1a; border-radius: 10px; padding: 10px; background: #0c0c10; }
+  .flowcard h3 { margin: 0 0 8px; font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: #c4aa78; }
+  .flowcard svg { width: 100%; height: auto; }
+  .flowcard .hit { outline: 2px solid #ffb347; outline-offset: 2px; }
+  main { display: grid; grid-template-columns: 260px 1fr; min-height: calc(100vh - 54px); }
+  nav { border-right: 1px solid #221f1a; padding: 12px; overflow: auto; max-height: calc(100vh - 54px); }
+  nav button { display: block; width: 100%; text-align: left; margin: 0 0 6px; padding: 8px 10px;
+               background: #101014; color: #ece6dc; border: 1px solid #221f1a; border-radius: 6px;
+               cursor: pointer; font: inherit; }
+  nav button[aria-current="true"] { border-color: #ffb347; }
+  nav .count { float: right; color: #8c8578; font-size: 12px; }
+  section { padding: 18px 24px 64px; }
+  h2 { font-size: 20px; margin: 0 0 4px; }
+  .sub { color: #8c8578; font-size: 13px; margin-bottom: 18px; }
+  .step { border: 1px solid #221f1a; border-radius: 10px; padding: 14px 16px; margin-bottom: 14px; background: #0c0c10; }
+  .step.done { border-color: #6b8f71; }
+  .step h3 { margin: 0 0 8px; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; color: #c4aa78; }
+  .tele { font-size: 22px; line-height: 1.5; color: #f7f9f5; margin: 8px 0 12px; white-space: pre-wrap; }
+  .facts { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+  .fact { font-size: 12px; color: #8c8578; border: 1px solid #221f1a; border-radius: 999px; padding: 2px 8px; }
+  .note { font-size: 13px; color: #f0c987; border-left: 2px solid #a85a4a; padding-left: 10px; margin: 8px 0; }
+  audio { width: 100%; margin: 6px 0; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
+  button.act { background: #1a1a20; color: #ece6dc; border: 1px solid #2c2a26; border-radius: 6px;
+               padding: 7px 12px; cursor: pointer; font: inherit; }
+  button.act[data-recording="true"] { border-color: #a85a4a; color: #ffd9cf; }
+  button.act:disabled { opacity: .45; cursor: not-allowed; }
+  .status { font-size: 12px; color: #8c8578; }
+  footer { position: fixed; bottom: 0; left: 0; right: 0; padding: 8px 20px; font-size: 12px;
+           color: #8c8578; background: #07070a; border-top: 1px solid #221f1a; }
+  kbd { border: 1px solid #2c2a26; border-radius: 4px; padding: 0 4px; font-size: 11px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>SEZS recording studio</h1>
+  <div class="tabs">
+    <button class="tab" id="nav-guides" type="button" aria-current="true">Guides</button>
+    <button class="tab" id="nav-flows" type="button" aria-current="false">Flows</button>
+  </div>
+  <span class="meta" id="where"></span>
+</header>
+<main>
+  <nav id="guides" aria-label="Guides"></nav>
+  <section id="stage" aria-live="polite"></section>
+</main>
+<footer>
+  <kbd>j</kbd>/<kbd>k</kbd> step · <kbd>r</kbd> record · <kbd>[</kbd>/<kbd>]</kbd> teleprompter text size ·
+  <kbd>c</kbd> mark captured · takes stay on this machine ·
+  <code>trailblaze run --surface docs/flows/surfaces/&lt;guide&gt;.mmd</code>
+</footer>
+<script>
+const MANIFEST = __MANIFEST_JSON__;
+const STORE = 'sezs-studio-v1';
+const state = { guide: null, index: 0, scale: 1, recording: null, chunks: [] };
+
+const load = () => {
+  try { return JSON.parse(localStorage.getItem(STORE) || '{}'); } catch { return {}; }
+};
+const save = (s) => localStorage.setItem(STORE, JSON.stringify(s));
+const marks = () => load().marks || {};
+const setMark = (key, on) => {
+  const s = load(); s.marks = s.marks || {};
+  if (on) s.marks[key] = Date.now(); else delete s.marks[key];
+  save(s);
+};
+
+const el = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (k === 'class') n.className = v; else if (k === 'text') n.textContent = v;
+    else n.setAttribute(k, v);
+  }
+  for (const kid of kids) n.append(kid);
+  return n;
+};
+
+const guideList = () => {
+  const nav = document.getElementById('guides');
+  nav.replaceChildren();
+  for (const g of MANIFEST.guides) {
+    const done = g.steps.filter((s) => marks()[`${g.id}/${s.id}`]).length;
+    const b = el('button', { type: 'button', 'aria-current': String(state.guide?.id === g.id) },
+      el('span', { text: g.title }), el('span', { class: 'count', text: `${done}/${g.steps.length}` }));
+    b.onclick = () => { state.guide = g; state.index = 0; render(); };
+    nav.append(b);
+  }
+};
+
+const audioBlock = (label, a) => {
+  if (!a || !a.src) return el('div', { class: 'status', text: `${label}: not rendered yet` });
+  const wrap = el('div', {}, el('div', { class: 'status', text: `${label}: ${a.seconds ? a.seconds + 's' : ''}` }));
+  wrap.append(el('audio', { controls: '', preload: 'none', src: a.src }));
+  return wrap;
+};
+
+const record = async (step, btn, status) => {
+  if (state.recording) {
+    state.recording.stop();
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    status.textContent = 'this browser cannot record audio';
+    return;
+  }
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+  const rec = new MediaRecorder(stream);
+  state.chunks = [];
+  rec.ondataavailable = (e) => e.data.size && state.chunks.push(e.data);
+  rec.onstop = () => {
+    const blob = new Blob(state.chunks, { type: rec.mimeType || 'audio/webm' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `${step.id}.webm`;
+    a.click();
+    stream.getTracks().forEach((t) => t.stop());
+    state.recording = null;
+    btn.dataset.recording = 'false';
+    btn.textContent = 'Record take';
+    status.textContent = `saved ${step.id}.webm — convert to wav before the human take lands in the repo`;
+    setMark(`${state.guide.id}/${step.id}`, true);
+    guideList();
+  };
+  state.recording = rec;
+  rec.start();
+  btn.dataset.recording = 'true';
+  btn.textContent = 'Stop take';
+  status.textContent = 'recording…';
+};
+
+const render = () => {
+  const g = state.guide;
+  if (!g) return;
+  document.getElementById('where').textContent =
+    `${g.id} · ${g.steps.length} steps · ${g.status}`;
+  const stage = document.getElementById('stage');
+  stage.replaceChildren(el('h2', { text: g.title }), el('div', { class: 'sub', text: g.audience || '' }));
+  if (g.producer_note) stage.append(el('div', { class: 'note', text: g.producer_note }));
+
+  g.steps.forEach((step, i) => {
+    const key = `${g.id}/${step.id}`;
+    const box = el('article', { class: `step${marks()[key] ? ' done' : ''}` });
+    box.append(el('h3', { text: `${i + 1}. ${step.id} · ${step.role}` }));
+    const tele = el('div', { class: 'tele', text: step.narration });
+    tele.style.fontSize = `${22 * state.scale}px`;
+    box.append(tele);
+    const facts = el('div', { class: 'facts' },
+      el('span', { class: 'fact', text: step.on_screen_action || '' }),
+      step.route ? el('span', { class: 'fact', text: step.route }) : '',
+      el('span', { class: 'fact', text: `${step.seconds || '?'}s` }));
+    box.append(facts);
+    if (step.gap) box.append(el('div', { class: 'note', text: `Gap: ${step.gap}` }));
+    if (step.producer_note) box.append(el('div', { class: 'note', text: `Not spoken: ${step.producer_note}` }));
+    box.append(audioBlock('TTS', step.audio?.tts), audioBlock('Human', step.audio?.human));
+
+    const status = el('span', { class: 'status', text: '' });
+    const btn = el('button', { class: 'act', type: 'button', text: 'Record take' });
+    btn.onclick = () => record(step, btn, status).catch((e) => { status.textContent = String(e); });
+    const cap = el('button', { class: 'act', type: 'button', text: marks()[key] ? 'Captured ✓' : 'Mark captured' });
+    cap.onclick = () => {
+      setMark(key, !marks()[key]);
+      render(); guideList();
+    };
+    box.append(el('div', { class: 'row' }, btn, cap, status));
+    if (i === state.index) box.style.outline = '1px solid #ffb347';
+    stage.append(box);
+  });
+  guideList();
+};
+
+document.addEventListener('keydown', (e) => {
+  if (e.target.matches('input, textarea')) return;
+  const g = state.guide;
+  if (!g) return;
+  if (e.key === 'j') { state.index = Math.min(g.steps.length - 1, state.index + 1); markActive(); }
+  if (e.key === 'k') { state.index = Math.max(0, state.index - 1); markActive(); }
+  if (e.key === ']') { state.scale = Math.min(2, state.scale + 0.1); render(); }
+  if (e.key === '[') { state.scale = Math.max(0.6, state.scale - 0.1); render(); }
+  if (e.key === 'c') {
+    const step = g.steps[state.index];
+    setMark(`${g.id}/${step.id}`, !marks()[`${g.id}/${step.id}`]);
+    render();
+  }
+  if (e.key === 'r') {
+    const step = g.steps[state.index];
+    const btn = [...document.querySelectorAll('button.act')][state.index * 2];
+    const status = btn?.nextElementSibling?.nextElementSibling;
+    if (btn && status) record(step, btn, status).catch(() => {});
+  }
+});
+
+const markActive = () => {
+  const steps = [...document.querySelectorAll('.step')];
+  steps.forEach((n, i) => { n.style.outline = i === state.index ? '1px solid #ffb347' : 'none'; });
+  steps[state.index]?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+};
+
+const flowSvgUrl = (guideId) => {
+  const s = (MANIFEST.flows?.surfaces || []).find((f) => f.id === guideId);
+  return s ? s.svg_href : '';
+};
+
+const highlightFlowNode = (nodeId) => {
+  if (!nodeId) return;
+  for (const svg of document.querySelectorAll('.flowcard svg')) {
+    for (const n of svg.querySelectorAll('g, rect, ellipse, polygon')) {
+      const id = n.getAttribute('id') || '';
+      const label = (n.textContent || '').trim();
+      if (id.toLowerCase().includes(String(nodeId).toLowerCase()) || label === nodeId) {
+        n.classList.add('hit');
+      }
+    }
+  }
+};
+
+const renderFlows = async () => {
+  const stage = document.getElementById('stage');
+  stage.replaceChildren(el('h2', { text: 'Flows' }),
+    el('div', { class: 'sub', text: 'Curated surface graphs. The current step highlights its node in record mode.' }));
+  const grid = el('div', { class: 'flowgrid' });
+  for (const f of MANIFEST.flows?.surfaces || []) {
+    const card = el('article', { class: 'flowcard' }, el('h3', { text: f.id }));
+    try {
+      const r = await fetch(f.svg_href);
+      card.innerHTML = `<h3>${f.id}</h3>` + await r.text();
+    } catch {
+      card.append(el('div', { class: 'status', text: f.svg }));
+    }
+    grid.append(card);
+  }
+  stage.append(grid);
+  highlightFlowNode(state.guide?.steps?.[state.index]?.flow_node);
+};
+
+document.getElementById('nav-guides').onclick = () => {
+  document.getElementById('nav-guides').setAttribute('aria-current', 'true');
+  document.getElementById('nav-flows').setAttribute('aria-current', 'false');
+  render();
+};
+document.getElementById('nav-flows').onclick = () => {
+  document.getElementById('nav-guides').setAttribute('aria-current', 'false');
+  document.getElementById('nav-flows').setAttribute('aria-current', 'true');
+  renderFlows();
+};
+
+state.guide = MANIFEST.guides[0] || null;
+render();
+</script>
+</body>
+</html>

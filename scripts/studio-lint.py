@@ -27,16 +27,19 @@ SECRETISH = re.compile(
 )
 BANNED_COPY = re.compile(r"lab payments|lab terp1|mock receipt|mock-receipt", re.I)
 
-EXPECTED_GUIDES = [
+REQUIRED_GUIDES = {
     "install",
     "onramp-zec",
+    "onramp-zec-coinbase",
+    "onramp-zec-gemini",
+    "onramp-zec-peer",
     "registration-and-purchase",
     "ticket-transfer",
     "payout-wallet",
     "usher-check-in",
     "usher-zirc-chat",
     "admin-multisig-payments",
-]
+}
 
 
 def fail(msg: str) -> None:
@@ -65,9 +68,14 @@ def main() -> None:
         fail("studio copy mentions a lab-payment shortcut")
 
     guides = manifest.get("guides") or []
-    ids = [g.get("id") for g in guides]
-    if ids != EXPECTED_GUIDES:
-        fail(f"expected 8 guides in order, got {ids}")
+    ids = {g.get("id") for g in guides}
+    missing = REQUIRED_GUIDES - ids
+    if missing:
+        fail(f"manifest is missing guides: {sorted(missing)}")
+    on_disk = {p.stem for p in (ROOT / "docs/guides/narration").glob("*.yaml")
+               if "steps:" in p.read_text()}
+    if on_disk - ids:
+        fail(f"guide yaml not in the manifest: {sorted(on_disk - ids)}")
     if manifest.get("schema_version") != "1.1.0":
         fail("manifest.schema_version should be 1.1.0")
 

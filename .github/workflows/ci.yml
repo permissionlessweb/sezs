@@ -187,8 +187,11 @@ jobs:
         run: |
           python3 -m venv .venv
           .venv/bin/pip install --quiet pyyaml
-      - name: narration lint
-        run: .venv/bin/python scripts/narration-lint.py docs/guides/narration
+      - name: guide pipeline (schema, voice, transcripts, studio)
+        run: .venv/bin/python scripts/narration-validate.py && .venv/bin/python scripts/narration-lint.py docs/guides/narration && python3 scripts/guides/transcript.py && python3 scripts/studio-generate.py && python3 scripts/studio-lint.py
+        env:
+          # The pipeline must not depend on a TTS runtime in CI.
+          SEZS_TTS_ENGINE: say
 
   # -------------------------------------------------------------------------
   # e2e that must pass on a clean machine (no chains, no Docker)

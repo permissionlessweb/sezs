@@ -1,0 +1,278 @@
+schema_version: 1.1.0
+id: onramp-zec-peer
+title: Onramp ZEC peer to peer
+status: draft
+audience: A guest without an exchange account who buys ZEC from a seller on peer.xyz.
+prerequisites:
+- A ZIP-321 wallet is installed on the phone or in Zafu. See the install guide.
+- The guest knows their own shielded ZEC address.
+- The guest has a payment method the seller accepts.
+user_constraints:
+- The app has no buy-ZEC or exchange screen. Buying happens outside the app.
+- Use a lab amount on camera. Do not show real balances, bank details, or identity documents.
+- Withdraw ZEC as ZEC. A wrapped asset on another network is not spendable at the door.
+- A passkey session is not a ticket.
+- A peer trade is not escrow advice. Read the platform terms before recording.
+flow_graph: docs/flows/surfaces/onramp-zec.mmd
+derived_graphs:
+- docs/flows/derived/app-checkout.mmd
+surfaces:
+- apps/sezs/pages/tickets.tsx
+- apps/sezs/src/pay/invoice.ts
+event:
+  name: Speak-Ez Sessions
+  venue: the venue
+  source: event record
+timing:
+  estimated_speech_seconds: 45.9
+  words_per_minute: 140
+  notes: Estimate at 140 words each minute. Adjust after the human take.
+audio:
+  tts:
+    status: pending
+    engine: null
+    voice: null
+    path: docs/guides/narration/audio/onramp-zec-peer/tts/
+    notes: Render with scripts/render-guide-tts.py once a Say It model is installed.
+  human:
+    status: pending
+    engine: human
+    voice: null
+    path: docs/guides/narration/audio/onramp-zec-peer/human/
+    notes: One take per step. Keep room tone consistent across the guide.
+producer_note: Record only a lab trade with a cooperative seller. Stop before anything that identifies
+  a person or a bank account.
+steps:
+- id: peer-01
+  status: complete
+  narration_ste: Let's look at a peer onramp for guests who have no exchange account.
+  on_screen_action: Title card for the peer onramp
+  trail_step: trails/sezs-speakeasy/onramp-zec-peer/trail.yaml#peer-01
+  expected_ui:
+    route: null
+    title: the event
+    visible_labels: []
+  video_slots:
+  - id: peer-01-title
+    type: title-card
+    source_app: sezs-titles
+    source_device: title-card
+    duration_seconds: 3.0
+    path: docs/guides/shots/onramp-zec-peer/peer-01-title.svg
+    status: placeholder
+    capture_checklist:
+    - Use the product title card style.
+    - Do not put an event name or a price on the card.
+  transitions: []
+  estimated_speech_seconds: 5.6
+  word_count: 13
+  audio_render:
+    tts_path: docs/guides/narration/audio/onramp-zec-peer/tts/peer-01.aiff
+    human_path: docs/guides/narration/audio/onramp-zec-peer/human/peer-01.wav
+    take: null
+  gap: null
+  role: intro
+  flow_node: NoOnramp
+  producer_note: null
+- id: peer-02
+  status: complete
+  narration_ste: We copy the shielded ZEC address from the wallet before we talk to a seller.
+  on_screen_action: Wallet receive screen with the shielded address copied
+  trail_step: trails/sezs-speakeasy/onramp-zec-peer/trail.yaml#peer-02
+  expected_ui:
+    route: null
+    title: the wallet
+    visible_labels:
+    - Receive
+    - Shielded
+  video_slots:
+  - id: peer-02-web-mobile
+    type: still-screenshot
+    source_app: guest-wallet
+    source_device: web-mobile-390
+    duration_seconds: 5
+    path: docs/guides/shots/onramp-zec-peer/peer-02-web-mobile.png
+    status: placeholder
+    capture_checklist:
+    - Use a lab wallet with no real balance history.
+    - Show the address only after it is copied.
+    - Do not show the seed phrase.
+  transitions: []
+  estimated_speech_seconds: 6.4
+  word_count: 15
+  audio_render:
+    tts_path: docs/guides/narration/audio/onramp-zec-peer/tts/peer-02.aiff
+    human_path: docs/guides/narration/audio/onramp-zec-peer/human/peer-02.wav
+    take: null
+  gap: null
+  role: step
+  flow_node: NeedZec
+  producer_note: null
+- id: peer-03
+  status: gap
+  narration_ste: On peer.xyz we pick an offer that pays ZEC. We read the seller limits and the payment
+    methods.
+  on_screen_action: peer.xyz offer list filtered to offers paying ZEC
+  trail_step: trails/sezs-speakeasy/onramp-zec-peer/trail.yaml#peer-03
+  expected_ui:
+    route: null
+    title: the peer market
+    visible_labels:
+    - ZEC
+    - Payment method
+  video_slots:
+  - id: peer-03-web-desktop
+    type: still-screenshot
+    source_app: third-party
+    source_device: web-desktop-1440
+    duration_seconds: 6
+    path: docs/guides/shots/onramp-zec-peer/peer-03-web-desktop.png
+    status: placeholder
+    capture_checklist:
+    - Pick an offer for a lab amount.
+    - Blur usernames and any reputation detail that identifies a person.
+  transitions: []
+  estimated_speech_seconds: 7.7
+  word_count: 18
+  audio_render:
+    tts_path: docs/guides/narration/audio/onramp-zec-peer/tts/peer-03.aiff
+    human_path: docs/guides/narration/audio/onramp-zec-peer/human/peer-03.wav
+    take: null
+  gap: ZEC offers depend on who is selling that day. If no live offer pays ZEC, stop and use an exchange
+    guide.
+  role: step
+  flow_node: NoOnramp
+  producer_note: null
+- id: peer-04
+  status: gap
+  narration_ste: We open the offer and follow its payment steps. We keep the payment inside the platform
+    flow.
+  on_screen_action: Peer trade screen with the payment instructions
+  trail_step: trails/sezs-speakeasy/onramp-zec-peer/trail.yaml#peer-04
+  expected_ui:
+    route: null
+    title: the peer market
+    visible_labels:
+    - Start trade
+    - Payment method
+  video_slots:
+  - id: peer-04-web-desktop
+    type: still-screenshot
+    source_app: third-party
+    source_device: web-desktop-1440
+    duration_seconds: 6
+    path: docs/guides/shots/onramp-zec-peer/peer-04-web-desktop.png
+    status: placeholder
+    capture_checklist:
+    - Never show a bank account number, a card, or a payment handle.
+    - Stop if the seller asks to move the trade off the platform.
+  transitions: []
+  estimated_speech_seconds: 7.3
+  word_count: 17
+  audio_render:
+    tts_path: docs/guides/narration/audio/onramp-zec-peer/tts/peer-04.aiff
+    human_path: docs/guides/narration/audio/onramp-zec-peer/human/peer-04.wav
+    take: null
+  gap: Escrow, dispute, and release rules are the platform terms. Read them on camera only if they are
+    visible.
+  role: step
+  flow_node: NoOnramp
+  producer_note: If a seller asks for an off-platform payment, stop the recording and do not continue
+    the trade.
+- id: peer-05
+  status: complete
+  narration_ste: The seller sends ZEC to the address we pasted. We check the shielded balance in the wallet.
+  on_screen_action: Wallet showing the incoming shielded amount
+  trail_step: trails/sezs-speakeasy/onramp-zec-peer/trail.yaml#peer-05
+  expected_ui:
+    route: null
+    title: the wallet
+    visible_labels:
+    - Shielded balance
+  video_slots:
+  - id: peer-05-web-mobile
+    type: still-screenshot
+    source_app: guest-wallet
+    source_device: web-mobile-390
+    duration_seconds: 5
+    path: docs/guides/shots/onramp-zec-peer/peer-05-web-mobile.png
+    status: placeholder
+    capture_checklist:
+    - Use the lab amount only.
+    - Do not show a transaction id that resolves to a real wallet.
+  transitions: []
+  estimated_speech_seconds: 7.3
+  word_count: 17
+  audio_render:
+    tts_path: docs/guides/narration/audio/onramp-zec-peer/tts/peer-05.aiff
+    human_path: docs/guides/narration/audio/onramp-zec-peer/human/peer-05.wav
+    take: null
+  gap: null
+  role: step
+  flow_node: NeedZec
+  producer_note: null
+- id: peer-06
+  status: complete
+  narration_ste: We wait for one confirmation, then we finish the trade on the platform.
+  on_screen_action: Peer trade marked complete after the ZEC arrives
+  trail_step: trails/sezs-speakeasy/onramp-zec-peer/trail.yaml#peer-06
+  expected_ui:
+    route: null
+    title: the peer market
+    visible_labels:
+    - Release
+    - Complete
+  video_slots:
+  - id: peer-06-web-desktop
+    type: still-screenshot
+    source_app: third-party
+    source_device: web-desktop-1440
+    duration_seconds: 6
+    path: docs/guides/shots/onramp-zec-peer/peer-06-web-desktop.png
+    status: placeholder
+    capture_checklist:
+    - Show only the lab trade.
+    - Stop the recording before personal messages appear.
+  transitions: []
+  estimated_speech_seconds: 5.6
+  word_count: 13
+  audio_render:
+    tts_path: docs/guides/narration/audio/onramp-zec-peer/tts/peer-06.aiff
+    human_path: docs/guides/narration/audio/onramp-zec-peer/human/peer-06.wav
+    take: null
+  gap: null
+  role: step
+  flow_node: NoOnramp
+  producer_note: null
+- id: peer-07
+  status: complete
+  narration_ste: We return to Tickets with shielded ZEC. The payment guide takes it from here.
+  on_screen_action: Tickets page with the ZEC rail selected
+  trail_step: trails/sezs-speakeasy/onramp-zec-peer/trail.yaml#peer-07
+  expected_ui:
+    route: /tickets
+    title: Tickets · the event
+    visible_labels:
+    - Pay with ZEC
+  video_slots:
+  - id: peer-07-web-desktop
+    type: still-screenshot
+    source_app: sezs-web
+    source_device: web-desktop-1440
+    duration_seconds: 5
+    path: docs/guides/shots/onramp-zec-peer/peer-07-web-desktop.png
+    status: placeholder
+    capture_checklist:
+    - Use a local session with no real funds.
+    - Stop before the invoice is paid.
+  transitions: []
+  estimated_speech_seconds: 6.0
+  word_count: 14
+  audio_render:
+    tts_path: docs/guides/narration/audio/onramp-zec-peer/tts/peer-07.aiff
+    human_path: docs/guides/narration/audio/onramp-zec-peer/human/peer-07.wav
+    take: null
+  gap: null
+  role: outro
+  flow_node: Tickets
+  producer_note: null

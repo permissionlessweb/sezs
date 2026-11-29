@@ -288,6 +288,37 @@ flows-derive:
     bash "{{root}}/scripts/flows-derive.sh"
     just diagrams
 
+# Guides: schema + voice lint + transcripts + studio manifest.
+guide-pipeline *args:
+    bash "{{root}}/scripts/guides/pipeline.sh" {{args}}
+
+guide-check:
+    python3 "{{root}}/scripts/narration-validate.py"
+    python3 "{{root}}/scripts/narration-lint.py" "{{root}}/docs/guides/narration"
+
+# Render per-step TTS. Uses Say It when a model is installed, else macOS say.
+guide-tts *guides:
+    python3 "{{root}}/scripts/render-guide-tts.py" {{guides}}
+
+# One-time: install/upgrade the Say It TTS runtime.
+guide-voice-setup *args:
+    bash "{{root}}/scripts/guides/sayit-setup.sh" {{args}}
+
+# ---------------------------------------------------------------------------
+# Deploy
+# ---------------------------------------------------------------------------
+
+# Upload the built static surfaces to S3 (never mutates the live backend).
+deploy-static *args:
+    bash "{{root}}/scripts/deploy/static-site.sh" {{args}}
+
+# Atomic backend swap with a health gate and rollback.
+deploy-backend *args:
+    bash "{{root}}/scripts/deploy/backend.sh" {{args}}
+
+guide-transcripts:
+    python3 "{{root}}/scripts/guides/transcript.py"
+
 studio:
     python3 "{{root}}/scripts/studio-generate.py"
     python3 "{{root}}/scripts/studio-lint.py"

@@ -1,0 +1,99 @@
+# Guides and the recording pipeline
+
+One guide is one YAML file in `docs/guides/narration/`. Everything else is
+generated from it, so a wording change propagates without hand-editing audio
+paths or the studio page.
+
+```
+docs/guides/narration/<guide>.yaml        spoken lines + shots + timing
+        │
+        ├─ narration-validate.py          schema 1.1.0, flow nodes, gap rules
+        ├─ narration-lint.py              voice, banned words, length, openings
+        ├─ guides/transcript.py     ->    narration/transcripts/<guide>.md
+        ├─ render-guide-tts.py      ->    narration/audio/<guide>/tts/<step>.aiff
+        └─ studio-generate.py       ->    guides/studio/index.html + manifest.json
+```
+
+```bash
+just guide-check                       # schema + voice lint
+just guide-transcripts                 # teleprompter markdown
+just guide-tts onramp-zec-coinbase     # per-step audio
+just guide-pipeline                    # all of the above + studio manifest
+just guide-pipeline --audio            # + TTS
+just studio-serve                      # http://127.0.0.1:8787
+```
+
+CI runs `scripts/guides/pipeline.sh --check`, which fails if a regenerated
+transcript or studio page differs from what is committed.
+
+## Voice
+
+The first pipeline used macOS `say` with a system voice. That is the "phone
+menu" sound: it is kept only as a fallback.
+
+The primary engine is [Say It](https://github.com/callebtc/sayit), which runs
+open MLX models locally (Phonon 31M, Kokoro 82M, Qwen3 TTS, Chatterbox).
+Synthesis stays on the machine and works offline after one download.
+
+```bash
+just guide-voice-setup          # install/upgrade the app + CLI link
+just guide-voice-setup --check  # report version, service, models
+```
+
+Then, one time in the app UI: **Settings → Models → Download Phonon 31M
+English** (~110 MB). The CLI has no install command; the app owns downloads.
+
+Environment knobs:
+
+| Variable | Default | Meaning |
+| --- | --- | --- |
+| `SEZS_TTS_ENGINE` | `auto` | `sayit`, `say`, or auto-detect |
+| `SEZS_TTS_MODEL` | `phonon-31m-en` | Say It model id |
+| `SEZS_TTS_VOICE` | model default | voice id or saved profile |
+| `SEZS_TTS_PACE` | model default | native pace, e.g. `1.05` |
+| `SEZS_TTS_RATE` | system default | `say` fallback words per minute |
+
+`--strict` makes a missing model or service a failure instead of a silent
+fallback, so a robot take cannot be mistaken for a finished one.
+
+Say It's CLI is sandboxed: `--output` must be a relative path, and the file
+lands in its container (`~/Library/Containers/sh.sayit.mac.cli/Data`). The
+renderer writes there and converts to the AIFF the studio manifest expects.
+
+## Studio
+
+`just studio` generates a single self-contained page: guide list, teleprompter
+with adjustable size, TTS playback, flow graphs with the current step's node
+highlighted, and a `MediaRecorder` capture button per step. Takes download as
+`<step>.webm` and a captured mark is kept in `localStorage`. Nothing leaves the
+machine; the server binds `127.0.0.1` only.
+
+Keyboard: `j`/`k` step, `r` record, `c` mark captured, `[`/`]` text size.
+
+## Onramp guides
+
+The first three onramp guides are written and validated; they need recorded
+media before they leave `draft`:
+
+| Guide | Path | Notes |
+| --- | --- | --- |
+| Coinbase | `onramp-zec-coinbase` | lab account, ZEC must be listed in the region |
+| Gemini | `onramp-zec-gemini` | same caveat; withdrawal limits are account specific |
+| peer.xyz | `onramp-zec-peer` | peer trade; stop if a seller moves payment off-platform |
+
+They share `docs/flows/surfaces/onramp-zec.mmd`, because the app has no onramp
+surface: buying happens in the wallet or on the exchange, and the guide returns
+to Tickets at the end.
+
+## Known gaps
+
+1. **No model installed locally yet.** The renderer falls back to `say` until
+   the one-time download above. `audio/` currently holds fallback takes.
+2. **v0.4.0 is untagged.** Upstream merged `release/0.4.0` but the newest
+   release asset is v0.3.1, which is what `guide-voice-setup` installs. Building
+   the 0.4.0 tree needs full Xcode (this machine has Command Line Tools only).
+3. **B-roll is pending.** Every shot slot is `placeholder`; `producer_note`
+   fields say what must not appear on camera.
+4. **Exchange UI drift.** Coinbase/Gemini labels and regional availability
+   change. The spoken lines avoid exact control names for that reason; the
+   `gap` fields record what to re-check before recording.

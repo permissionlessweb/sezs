@@ -41,8 +41,7 @@ steps:
   status: complete
   role: intro
   gap: null
-  narration_ste: Let's get ready to use Speak-Ez Sessions. We will install a wallet and start
-    a site session.
+  narration_ste: Let's get ready to use Speak-Ez Sessions. We will install a wallet and start a site session.
   on_screen_action: Title card
   producer_note: null
   flow_node: Start
@@ -72,8 +71,8 @@ steps:
     take: null
 - id: install-02
   status: gap
-  narration_ste: We install the Zafu browser extension from the wallet site. This app does not
-    include a Zafu installer.
+  narration_ste: We install the Zafu browser extension from the wallet site. This app does not include
+    a Zafu installer.
   on_screen_action: Off-site Zafu install (no in-app surface)
   trail_step: trails/install.trail.yaml#install-02
   expected_ui:
@@ -118,8 +117,8 @@ steps:
   producer_note: null
 - id: install-03
   status: gap
-  narration_ste: We install a ZIP-321 wallet on the phone, such as Zashi or Ywallet. This app
-    does not include a phone-wallet installer.
+  narration_ste: We install a ZIP-321 wallet on the phone, such as Zashi or Ywallet. This app does not
+    include a phone-wallet installer.
   on_screen_action: Off-site ZIP-321 wallet install (no in-app surface)
   trail_step: trails/install.trail.yaml#install-03
   expected_ui:
@@ -145,13 +144,13 @@ steps:
     tts_path: docs/guides/narration/audio/install/tts/install-03.aiff
     human_path: docs/guides/narration/audio/install/human/install-03.wav
     take: null
-  gap: There is no in-app installer for Zashi or Ywallet. These wallets are used later to pay
-    a ZIP-321 request.
+  gap: There is no in-app installer for Zashi or Ywallet. These wallets are used later to pay a ZIP-321
+    request.
   role: step
   flow_node: ZipInstall
   producer_note: null
 - id: install-04
-  status: complete
+  status: gap
   narration_ste: We open the Keys page. We read the movement titled Ways to sign in.
   on_screen_action: Open /keys and read Ways to sign in
   trail_step: trails/install.trail.yaml#install-04
@@ -172,7 +171,8 @@ steps:
     path: docs/guides/shots/install/install-04-web-mobile-390.png
     status: placeholder
     capture_checklist:
-    - Load the local app at http://localhost on the walkthrough or a sibling session. Passkeys need localhost or HTTPS, not an IP address.
+    - Load the local app at http://localhost on the walkthrough or a sibling session. Passkeys need localhost
+      or HTTPS, not an IP address.
     - Set the viewport to 390 css pixels wide.
     - Do not submit a payment or authorize a consume.
   - id: install-04-web-desktop
@@ -196,16 +196,16 @@ steps:
     tts_path: docs/guides/narration/audio/install/tts/install-04.aiff
     human_path: docs/guides/narration/audio/install/human/install-04.wav
     take: null
-  gap: Keys page copy and modal options changed. Recapture shots and re-record audio before
-    regenerating this guide. Trails or shots that still say "Three ways in" or "Ephemeral key"
-    are stale. Email may appear in the modal but is not served on this branch.
+  gap: Keys page copy and modal options changed. Recapture shots and re-record audio before regenerating
+    this guide. Trails or shots that still say "Three ways in" or "Ephemeral key" are stale. Email may
+    appear in the modal but is not served on this branch.
   role: step
   flow_node: WaysIn
   producer_note: Retune before regeneration. Labels are Zafu, Zafu passkey, This browser.
 - id: install-05
   status: gap
-  narration_ste: We select Sign in. We choose Log in with Zafu or a passkey, and we complete
-    that method. We confirm the session on the Keys page.
+  narration_ste: We select Sign in. We choose Log in with Zafu or a passkey, and we complete that method.
+    We confirm the session on the Keys page.
   on_screen_action: Sign in from the Keys page
   trail_step: trails/install.trail.yaml#install-05
   expected_ui:
@@ -227,7 +227,8 @@ steps:
     path: docs/guides/shots/install/install-05-web-mobile-390.png
     status: placeholder
     capture_checklist:
-    - Load the local app at http://localhost on the walkthrough or a sibling session. Passkeys need localhost or HTTPS, not an IP address.
+    - Load the local app at http://localhost on the walkthrough or a sibling session. Passkeys need localhost
+      or HTTPS, not an IP address.
     - Set the viewport to 390 css pixels wide.
     - Do not submit a payment or authorize a consume.
   - id: install-05-web-desktop
@@ -251,9 +252,8 @@ steps:
     tts_path: docs/guides/narration/audio/install/tts/install-05.aiff
     human_path: docs/guides/narration/audio/install/human/install-05.wav
     take: null
-  gap: Sign-in modal lists Zafu, Zafu passkey, and This browser as working options.
-    Email may appear but is not served on this branch. Recapture shots and retune
-    the trail before regenerating.
+  gap: Sign-in modal lists Zafu, Zafu passkey, and This browser as working options. Email may appear but
+    is not served on this branch. Recapture shots and retune the trail before regenerating.
   role: step
   flow_node: SignIn
   producer_note: Retune before regeneration. Do not record a successful email OTP on this branch.
@@ -261,8 +261,8 @@ steps:
   status: complete
   role: outro
   gap: null
-  narration_ste: We now have a wallet and a site session. Let's continue to a ticket purchase
-    or to the door.
+  narration_ste: We now have a wallet and a site session. Let's continue to a ticket purchase or to the
+    door.
   on_screen_action: Title card
   producer_note: null
   flow_node: Session
@@ -290,5 +290,5 @@ steps:
     tts_path: docs/guides/narration/audio/install/tts/install-outro.aiff
     human_path: docs/guides/narration/audio/install/human/install-outro.wav
     take: null
-producer_note: 'Recorder: wallet installs happen off-site. Do not speak ports, local origins,
-  or seeded event names.'
+producer_note: 'Recorder: wallet installs happen off-site. Do not speak ports, local origins, or seeded
+  event names.'
