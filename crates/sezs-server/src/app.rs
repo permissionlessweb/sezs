@@ -383,11 +383,28 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
                 Err(e) => serde_json::json!({"ok": false, "error": e}),
             }
         }
-        ("GET", "/sezs/v2/door/config") => serde_json::json!({
-            "ok": true,
-            "service": "sezs-ticketing",
-            "suite": crate::ticketing::SUITE,
-        }),
+        ("GET", "/sezs/v2/door/config") => {
+            // The print-consent client needs the door authority key and the
+            // event origin it was instantiated with. They are deployment
+            // facts, not server secrets: a public key and a URL.
+            let mut cfg = serde_json::json!({
+                "ok": true,
+                "service": "sezs-ticketing",
+                "suite": crate::ticketing::SUITE,
+            });
+            for (field, var) in [
+                ("domain", "SEZS_EVENT_DOMAIN"),
+                ("doorAuthPubkey", "SEZS_DOOR_AUTH_PUBKEY"),
+                ("eventId", "SEZS_EVENT_ID"),
+            ] {
+                if let Ok(v) = std::env::var(var) {
+                    if !v.trim().is_empty() {
+                        cfg[field] = serde_json::Value::String(v.trim().to_string());
+                    }
+                }
+            }
+            cfg
+        }
         _ => serde_json::json!({"ok": false, "error": "not_found"}),
     };
     let status = if out.get("ok").and_then(|v| v.as_bool()) == Some(true) {

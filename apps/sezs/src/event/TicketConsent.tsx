@@ -41,7 +41,7 @@ export const TicketConsent = () => {
     let live = true
     ;(async () => {
       try {
-        const res = await fetch('/sezs/door/config', { credentials: 'include' })
+        const res = await fetch('/sezs/v2/door/config', { credentials: 'include' })
         const data = (await res.json()) as { ok?: boolean; domain?: string; doorAuthPubkey?: string; eventId?: string }
         if (!live || !data?.ok || !data.doorAuthPubkey) {
           if (live) setNote((n) => n)

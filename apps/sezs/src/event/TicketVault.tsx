@@ -22,7 +22,7 @@ import { QrCapture } from '../ble/QrCapture'
 import type { InfoFact } from '../ui/InfoPane'
 
 const postEnvelope = async (pub: Record<string, unknown>) => {
-  const res = await fetch('/sezs/ticket/envelope', {
+  const res = await fetch('/sezs/v2/envelope', {
     method: 'POST',
     credentials: 'include',
     headers: { 'content-type': 'application/json' },
@@ -33,7 +33,7 @@ const postEnvelope = async (pub: Record<string, unknown>) => {
 
 const fetchEnvelopes = async (commitmentOrInvoice: string) => {
   const q = encodeURIComponent(commitmentOrInvoice)
-  const res = await fetch('/sezs/ticket/envelope?c=' + q, { credentials: 'include' })
+  const res = await fetch('/sezs/v2/envelope?invoice=' + q, { credentials: 'include' })
   return res.json() as Promise<{ ok: boolean; envelopes?: Array<any>; error?: string }>
 }
 

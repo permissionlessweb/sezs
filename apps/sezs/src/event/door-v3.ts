@@ -3,6 +3,7 @@
  * the splash backend relays ConsumeTicket.
  */
 import type { ConsumeBody } from './door-v2'
+import { encodeAuthMessage } from '../ticket/v2/usher-auth.mjs'
 import { fetchDoorV2Config, submitConsumeV2, type DoorV2Config } from './door-v2'
 
 export type PrepareBody = ConsumeBody & {
@@ -30,21 +31,26 @@ export type AuthEnvelope = {
   expiry?: number
 }
 
+/**
+ * The auth text the usher signs is derived locally. The removed splash had a
+ * /v2/door/prepare relay for this; the Rust server has no prepare step, and
+ * the on-chain consume is submitted by the usher's Zafu, so a network call
+ * here only produced a 404 on the hot path.
+ */
 export const prepareConsumeV3 = async (body: PrepareBody) => {
-  const res = await fetch('/sezs/v2/door/prepare', {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'content-type': 'application/json', 'x-sezs-splash': '1' },
-    body: JSON.stringify(body),
-  })
-  return (await res.json()) as {
-    ok: boolean
-    error?: string
-    expiresAt?: number
-    usher?: string
-    signDoc?: unknown
-    unsignedTx?: unknown
-    authText?: string
+  const expiry = Date.now() + 5 * 60 * 1000
+  try {
+    const authText = encodeAuthMessage({
+      usher: body.usher,
+      eventId: body.eventId || '',
+      nullifier: body.nullifier,
+      root: body.root,
+      proofHash: String(body.proofHash || '').toLowerCase(),
+      expiry,
+    })
+    return { ok: true as const, authText, expiresAt: expiry, usher: body.usher }
+  } catch (e) {
+    return { ok: false as const, error: e instanceof Error ? e.message : 'bad_auth_message' }
   }
 }
 

@@ -222,7 +222,16 @@ export const UsherDoor = () => {
       const key = await zafu.getKey(v2.chainId)
       const signer = key.bech32Address || payload.usher
       const prepared = await prepareConsumeV3({ ...payload.consume, usher: signer, eventId, proofHash: payload.consume.proofHash, ...(payload.ble || {}) })
-      const authText = prepared.authText || payload.authText
+      const maybeAuth = (prepared as { authText?: unknown }).authText
+      const signedText = typeof maybeAuth === 'string' ? maybeAuth : ''
+      const legacyAuth = payload.authText as unknown
+      const authText: string | null =
+        signedText ||
+        (typeof legacyAuth === 'string'
+          ? legacyAuth
+          : legacyAuth && typeof legacyAuth === 'object' && 'text' in legacyAuth
+            ? String((legacyAuth as { text: unknown }).text)
+            : null)
       if (!zafu.signArbitrary || !authText) {
         setAdmitted(false)
         setRefused(true)

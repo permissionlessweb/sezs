@@ -145,11 +145,9 @@ available; the removed Node desk).
 
 ## Current gaps (tracked, not hidden)
 
-1. Five `apps/sezs/e2e/*.e2e.mjs` files still target the removed Node splash
-   (`/__splash/*`, `:3051` proxying, `:3052` session). The runner reports them
-   as `missing capabilities: splash` with the reason in
-   `e2e-artifacts/report.json`. Their functional guarantees moved to
-   `user-journeys` and the Rust parity suites; see `docs/E2E-FLOWS.md`.
+1. ~~Five e2e files target the removed Node splash.~~ Deleted: their
+   guarantees live in `user-journeys`, the Rust parity suites, and the
+   `src/pay/invoice.test.mjs` contract guard. See `docs/E2E-FLOWS.md`.
 2. `apps/sezs/dev/minirelay-loopback` has the `minirelay` dependency commented
    out. Its e2e reports a skip with the exact remedy instead of a cargo build
    failure.

@@ -1,15 +1,25 @@
+/**
+ * Usher BLE device client.
+ *
+ * Role lookup is served by the Rust backend. Device grant enrolment, rename,
+ * revoke, and the frame queue are NOT: they were part of the removed Node
+ * splash. The functions stay so the panels compile and can explain the gap,
+ * but they never hit a route the server does not have.
+ *
+ * Tracked in docs/E2E-FLOWS.md ("door device grants").
+ */
 import { sessionUrl } from '../auth/session'
-/** Client for the splash usher-device grant API. Loopback, cookie session. */
 
-const headers = { 'content-type': 'application/json', 'x-sezs-splash': '1' }
+const headers = { 'content-type': 'application/json' }
 
 const json = async (res: Response) => {
   const body = await res.json().catch(() => ({ ok: false, error: 'bad_json' }))
   return body as Record<string, unknown>
 }
 
-const post = (path: string, body: unknown) =>
-  fetch(path, { method: 'POST', credentials: 'include', headers, body: JSON.stringify(body) }).then(json)
+export const DEVICE_GRANTS_SUPPORTED = false
+export const DEVICE_GRANTS_GAP =
+  'Device grant enrolment is not served by this backend yet. Pair the usher device from the door desk.'
 
 export type DeviceRecord = {
   hash: string
@@ -30,23 +40,24 @@ export type DeviceRecord = {
   connected?: boolean
 }
 
-export const listDevices = async (): Promise<DeviceRecord[]> => {
-  const res = await fetch('/sezs/v2/door/device/grants', { credentials: 'include', headers: { 'x-sezs-splash': '1' } })
-  const data = await json(res)
-  return ((data.devices as DeviceRecord[]) || [])
-}
+export const listDevices = async (): Promise<DeviceRecord[]> => (DEVICE_GRANTS_SUPPORTED ? [] : [])
 
-export const registerGrant = (body: { grantText: string; adminSig: unknown; admin?: string; label?: string }) =>
-  post('/sezs/v2/door/device/grant', body)
+export const registerGrant = async (_body: {
+  grantText: string
+  adminSig: unknown
+  admin?: string
+  label?: string
+}) => ({ ok: false, error: 'not_supported' })
 
-export const renameDevice = (hash: string, label: string) => post('/sezs/v2/door/device/rename', { hash, label })
+export const renameDevice = async (_hash: string, _label: string) => ({ ok: false, error: 'not_supported' })
 
-export const revokeDevice = (hash: string) => post('/sezs/v2/door/device/revoke', { hash })
+export const revokeDevice = async (_hash: string) => ({ ok: false, error: 'not_supported' })
 
-export const nextIngestedFrame = async () => {
-  const res = await fetch('/sezs/v2/door/device/next', { credentials: 'include', headers: { 'x-sezs-splash': '1' } })
-  return json(res) as Promise<{ ok: boolean; frame?: { frameText: string; frameSig: string; grantHash?: string } | null }>
-}
+export const nextIngestedFrame = async () =>
+  ({ ok: false, frame: null }) as {
+    ok: boolean
+    frame?: { frameText: string; frameSig: string; grantHash?: string } | null
+  }
 
 export const shortPub = (hex: string) => {
   const s = String(hex || '')
@@ -77,6 +88,6 @@ export type EventRoles = {
 }
 
 export const listRoles = async (): Promise<EventRoles> => {
-  const res = await fetch(sessionUrl('/sezs/v2/event/roles'), { credentials: 'include', headers: { 'x-sezs-splash': '1' } })
+  const res = await fetch(sessionUrl('/sezs/v2/event/roles'), { credentials: 'include', headers })
   return json(res) as Promise<EventRoles>
 }

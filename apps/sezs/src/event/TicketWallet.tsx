@@ -28,7 +28,7 @@ const statusOf = (t: TicketRecord) => (t.status === 'consumed' || t.status === '
 const STATUSES = ['unused', 'consumed', 'transferred'] as const
 
 const postEnvelope = async (pub: Record<string, unknown>) => {
-  const res = await fetch('/sezs/ticket/envelope', {
+  const res = await fetch('/sezs/v2/envelope', {
     method: 'POST',
     credentials: 'include',
     headers: { 'content-type': 'application/json' },

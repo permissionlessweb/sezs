@@ -23,7 +23,7 @@ export type LabInvoice = {
   txid?: string | null
 }
 
-const headers = { 'content-type': 'application/json', 'x-sezs-splash': '1' }
+const headers = { 'content-type': 'application/json' }
 
 /** v2 invoice: commitment C only. Refuses ticket pubkey / nullifier. */
 export const requestInvoice = async (body: {
@@ -32,7 +32,7 @@ export const requestInvoice = async (body: {
   sku: string
   eventId: string
 }): Promise<{ ok: boolean; invoice?: LabInvoice; error?: string }> => {
-  const res = await fetch('/__splash/api/v2/invoice', {
+  const res = await fetch('/sezs/v2/invoice', {
     method: 'POST',
     credentials: 'include',
     headers,
@@ -43,10 +43,19 @@ export const requestInvoice = async (body: {
 
 
 export const pollPaid = async (commitment: string) => {
-  const res = await fetch('/sezs/v2/paid?c=' + encodeURIComponent(commitment), {
+  const res = await fetch('/sezs/v2/paid?commitment=' + encodeURIComponent(commitment), {
     credentials: 'include',
   })
-  return (await res.json()) as { ok: boolean; paid?: boolean; status?: string; phase?: string; invoice?: LabInvoice; error?: string }
+  const body = (await res.json()) as {
+    ok: boolean
+    paid?: boolean
+    status?: string
+    phase?: string
+    invoice?: LabInvoice
+    error?: string
+  }
+  // The backend answers { ok, status, commitment }; keep the client shape.
+  return { ...body, paid: body.paid ?? body.status === 'paid' }
 }
 
 export const fetchLeaves = async () => {
@@ -60,16 +69,6 @@ export const fetchLeaves = async () => {
     published?: { root: string; epoch: number; leafCount: number; txhash?: string | null } | null
     error?: string
   }
-}
-
-export const publishRoot = async (reason: 'doors-open' | 'sales-close' | 'force' | 'interval' = 'force') => {
-  const res = await fetch('/__splash/api/v2/root/publish', {
-    method: 'POST',
-    credentials: 'include',
-    headers,
-    body: JSON.stringify({ reason }),
-  })
-  return (await res.json()) as { published?: boolean; skipped?: string; error?: string; epoch?: number; txhash?: string }
 }
 
 export const invoiceDestOk = (rail: RailId, inv: LabInvoice): boolean => {

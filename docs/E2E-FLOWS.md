@@ -24,22 +24,46 @@ uses, and it is green in the job named in the last column.
 | 16 | Usher BLE outpost grant/consume framing | SEZS-0020, 0021 | `src/ble/{messages,verify}.test.mjs` (protocol only) | `js` |
 | 17 | Private auction | SEZS-0007 | none — spec is explicitly unimplemented | — |
 
-## Gated, not covered
+## Removed, with their guarantees kept
 
-These need a capability the clean runner does not have. The runner reports
-`splash`/`app` as a missing capability with the reason, so they cannot fail
-silently:
+Six e2e files targeted the removed Node splash (`/__splash/*`, `:3051`
+proxying, `:3052` sessions) and one drove a Chrome walkthrough of it. They
+were deleted rather than left permanently skipped. What they asserted now
+lives here:
 
-| File | Why |
+| Was | Now |
 | --- | --- |
-| `e2e/admin-gate.e2e.mjs` | Targets the removed Node routes on `:3051`; the behaviour it asserted is covered by `user-journeys` tests 6 and 13. |
-| `e2e/guest-flow.e2e.mjs` | Chrome-driven visual walkthrough of the old splash. |
-| `e2e/ticket-consume-v3.e2e.mjs` | Posts to `/__splash/api/v2/*`. |
-| `e2e/ticket-v2-chain.e2e.mjs`, `e2e/ticket-v2-flow.e2e.mjs` | Drive the old splash store plus `:3052`; chain-side assertions duplicate `p128_*`/`p1_*`. |
-| `e2e/usher-ble-device.e2e.mjs` | Uses `/sezs/v2/door/device/grants`, which the Rust server does not implement. |
+| `admin-gate.e2e.mjs` | `user-journeys` "door refuses anonymous and forged authority" + "retired Node admin endpoints stay retired" |
+| `guest-flow.e2e.mjs` | `user-journeys` guest journey, plus the `js` job's `next build` |
+| `ticket-consume-v3.e2e.mjs` | `user-journeys` paid→leaf→door; `tests/p1_admit_at_most_once.rs` |
+| `ticket-v2-chain.e2e.mjs`, `ticket-v2-flow.e2e.mjs` | `tests/p128_pow5t3_tree_root_parity.rs`, `tests/ticket_v2_*`, `user-journeys` leaves |
+| `usher-ble-device.e2e.mjs` | `src/ble/{messages,verify}.test.mjs` (protocol), `user-journeys` usher leg (admit-once) |
 
-Rewriting them is tracked in `docs/CI.md` gap 1. The functional guarantees they
-were meant to provide are in `user-journeys` and the Rust parity suites.
+The dead half of the old splash backend went with them: `ticket-v2.mjs`,
+`ticket-leaves.mjs`, `root-publisher.mjs`, `chain-watchers.mjs`,
+`consume-relay.mjs`, `live-roles.mjs`, `broadcast-tx.mjs`, `chain-tx.mjs`,
+`guest-root.mjs` and their tests. `dev/splash/{lib,guards,envelopes,
+ticket-pay,usher-group,chain-payouts}.mjs` stay because `src/` still imports
+them for session readiness and envelope helpers.
+
+## Contract guard
+
+`apps/sezs/src/pay/invoice.test.mjs` fails the build when a client `fetch`
+targets a `/sezs/*` path the Rust router does not serve, or when any app source
+mentions the removed splash. It caught four live 404s on its first run:
+
+- checkout posted invoices and root publishes to `/__splash/api/v2/*`
+- paid polling used `?c=` while the server reads `?commitment=`
+- envelope calls used `/sezs/ticket/envelope` instead of `/sezs/v2/envelope`
+- print consent called `/sezs/door/config` instead of `/sezs/v2/door/config`
+
+## Unserved by design
+
+| Client surface | Status |
+| --- | --- |
+| `/sezs/frost/admin-set`, `/sezs/frost/jobs` | Retired in SEZS-0022; the FROST desk runs locally. `user-journeys` asserts the 404 stays. |
+| Door device grants (`src/ble/api.ts`) | Enrolment and frame queue were splash-only. The module now returns `not_supported` with `DEVICE_GRANTS_GAP` instead of fetching a missing route. |
+| Browser root publishing | Removed. Roots are published by the coordinator/orch, never the guest browser. |
 
 ## Chain-gated legs
 
