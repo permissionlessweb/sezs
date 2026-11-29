@@ -365,19 +365,14 @@ studio-takes:
     bash "{{root}}/scripts/studio-takes.sh"
     just studio
 
-GUIDE := "install"
+# Walkthrough capture. The app (pnpm dev, :3051) and the backend (:3058) must
+# be running; these drive the already-installed Playwright Chromium over CDP,
+# so there is no package install and no `--screenshot` race with hydration.
+guide-shots *args:
+    python3 "{{root}}/scripts/guides/capture-shots.py" {{args}}
 
-walkthrough-timeline:
-    cd "{{root}}/e2e/walkthroughs" && pnpm exec tsx scripts/build-timeline.ts --guide={{GUIDE}}
-
-walkthrough-render:
-    bash "{{root}}/e2e/walkthroughs/scripts/render.sh" {{GUIDE}}
-
-walkthrough-preview:
-    bash "{{root}}/e2e/walkthroughs/scripts/preview.sh"
-
-walkthrough-capture-stub:
-    cd "{{root}}/e2e/walkthroughs" && pnpm exec tsx scripts/capture-trail-clicks.ts --guide={{GUIDE}}
+guide-video *args:
+    python3 "{{root}}/scripts/guides/record-video.py" {{args}}
 
 # ZIP-style specs: typecheck and simulate Quint models (P1, P2, P3).
 # Symbolic verify (`quint verify`) needs Apalache and is optional.

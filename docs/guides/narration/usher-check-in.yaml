@@ -195,7 +195,7 @@ steps:
     source_device: web-mobile-390
     duration_seconds: 4
     path: docs/guides/shots/usher-check-in/checkin-04-web-mobile-390.png
-    status: placeholder
+    status: captured
     capture_checklist: &id001
     - A still of the guest Check-in page is on disk at this path. The Door panel was not visible because
       this browser was not an usher session.
@@ -208,7 +208,7 @@ steps:
     source_device: web-desktop-1440
     duration_seconds: 4
     path: docs/guides/shots/usher-check-in/checkin-04-web-desktop-1440.png
-    status: placeholder
+    status: captured
     capture_checklist: *id001
   - id: checkin-04-camera
     type: device-camera
@@ -258,7 +258,7 @@ steps:
     source_device: web-mobile-390
     duration_seconds: 4
     path: docs/guides/shots/usher-check-in/checkin-05-web-mobile-390.png
-    status: placeholder
+    status: captured
     capture_checklist: &id002
     - A still of the guest Check-in page is on disk at this path. The Door panel was not visible because
       this browser was not an usher session.
@@ -271,7 +271,7 @@ steps:
     source_device: web-desktop-1440
     duration_seconds: 4
     path: docs/guides/shots/usher-check-in/checkin-05-web-desktop-1440.png
-    status: placeholder
+    status: captured
     capture_checklist: *id002
   transitions:
   - from: checkin-05-web-mobile
@@ -306,7 +306,7 @@ steps:
     source_device: web-mobile-390
     duration_seconds: 4
     path: docs/guides/shots/usher-check-in/checkin-06-web-mobile-390.png
-    status: placeholder
+    status: captured
     capture_checklist: &id003
     - A still of the guest Check-in page is on disk at this path. The Door panel was not visible because
       this browser was not an usher session.
@@ -319,7 +319,7 @@ steps:
     source_device: web-desktop-1440
     duration_seconds: 4
     path: docs/guides/shots/usher-check-in/checkin-06-web-desktop-1440.png
-    status: placeholder
+    status: captured
     capture_checklist: *id003
   - id: checkin-06-wallet
     type: mobile-wallet-capture
@@ -370,7 +370,7 @@ steps:
     source_device: web-mobile-390
     duration_seconds: 5
     path: docs/guides/shots/usher-check-in/checkin-07-web-mobile-390.png
-    status: placeholder
+    status: captured
     capture_checklist: &id004
     - A still of the guest Check-in page is on disk at this path. The Door panel was not visible because
       this browser was not an usher session.
@@ -383,7 +383,7 @@ steps:
     source_device: web-desktop-1440
     duration_seconds: 5
     path: docs/guides/shots/usher-check-in/checkin-07-web-desktop-1440.png
-    status: placeholder
+    status: captured
     capture_checklist: *id004
   transitions:
   - from: checkin-07-web-mobile

@@ -125,3 +125,6 @@ __pycache__/
 
 # release manifests and envelopes (scripts/deploy/release-static.sh)
 .release/
+
+# Regenerable guide videos (scripts/guides/record-video.py)
+docs/guides/video/

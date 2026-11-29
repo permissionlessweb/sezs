@@ -73,6 +73,30 @@ Say It's CLI is sandboxed: `--output` must be a relative path, and the file
 lands in its container (`~/Library/Containers/sh.sayit.mac.cli/Data`). The
 renderer writes there and converts to the AIFF the studio manifest expects.
 
+## Stills and video
+
+The app renders in a real browser on this machine: the Playwright Chromium is
+already installed, and both capture tools drive it over CDP (waiting for
+hydration, which Chromium's `--screenshot` flag does not). Start the app and
+the backend first:
+
+```bash
+pnpm dev                     # Next on 127.0.0.1:3051
+just sezs-server             # backend on 127.0.0.1:3058
+just guide-shots --guide usher-check-in     # stills for sezs-web slots
+just guide-shots --all                      # every app-facing step
+just guide-video --guide usher-check-in     # per-step MP4 (ffmpeg)
+```
+
+`capture-shots.py` only touches `still-screenshot` slots with
+`source_app: sezs-web`; third-party screens and title cards need a human.
+`record-video.py` writes `docs/guides/video/<guide>.mp4` (gitignored) by
+filming each routed step and concatenating the clips.
+
+Neither tool clicks through the flow yet. Acceptance for the next layer is in
+[`FLOW-COVERAGE.md`](FLOW-COVERAGE.md): a per-guide action script run before
+capture, so the video shows the payment and the scan, not just the page.
+
 ## Studio
 
 `just studio` generates a single self-contained page: guide list, teleprompter
