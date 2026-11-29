@@ -2,8 +2,7 @@ schema_version: 1.1.0
 id: registration-and-purchase
 title: Registration and ticket purchase
 status: complete
-audience: A guest who buys a ticket with shielded ZEC, and an artist or vendor who registers payout
-  addresses.
+audience: A guest who buys a ticket with shielded ZEC, and an artist or vendor who registers payout addresses.
 prerequisites:
 - The install guide is complete.
 - The guest wallet holds shielded ZEC.
@@ -29,7 +28,7 @@ event:
   venue: the venue
   source: event record
 timing:
-  estimated_speech_seconds: 95.2
+  estimated_speech_seconds: 96.5
   words_per_minute: 140
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
@@ -50,8 +49,8 @@ steps:
   status: complete
   role: intro
   gap: null
-  narration_ste: Let's walk through buying a ticket with shielded ZEC. We will also register an
-    artist or vendor payout wallet.
+  narration_ste: Let's walk through buying a ticket with shielded ZEC. We will also register an artist
+    or vendor payout wallet.
   on_screen_action: Title card
   producer_note: null
   flow_node: Tickets
@@ -93,8 +92,8 @@ steps:
     - Penumbra
     - Cash at the door
     - Number of tickets
-    notes: Seeded Floor list price is 40.00 dollars. Gallery is 25.00 dollars. Cash at the door
-      is 55.00 dollars.
+    notes: Seeded Floor list price is 40.00 dollars. Gallery is 25.00 dollars. Cash at the door is 55.00
+      dollars.
   video_slots:
   - id: purchase-02-web-mobile
     type: still-screenshot
@@ -134,8 +133,8 @@ steps:
   producer_note: null
 - id: purchase-03
   status: complete
-  narration_ste: We select ZEC as the payment method. We only need one method. We set Number of
-    tickets to 1.
+  narration_ste: We select ZEC as the payment method. We only need one method. We set Number of tickets
+    to 1.
   on_screen_action: Select ZEC and set quantity to 1
   trail_step: trails/registration-and-purchase.trail.yaml#purchase-03
   expected_ui:
@@ -184,8 +183,8 @@ steps:
   producer_note: null
 - id: purchase-04
   status: complete
-  narration_ste: We select Continue to checkout. The heading shows Shielded ZEC and the price
-    for the ticket tier.
+  narration_ste: We select Continue to checkout. The heading shows Shielded ZEC and the price for the
+    ticket tier.
   on_screen_action: Select Continue to checkout
   trail_step: trails/registration-and-purchase.trail.yaml#purchase-04
   expected_ui:
@@ -203,8 +202,8 @@ steps:
     path: docs/guides/shots/registration-and-purchase/purchase-04-web-mobile-390.png
     status: placeholder
     capture_checklist: &id001
-    - A still of /tickets is on disk at this path, but the headless click did not open Shielded
-      ZEC checkout or a ZIP-321 request.
+    - A still of /tickets is on disk at this path, but the headless click did not open Shielded ZEC checkout
+      or a ZIP-321 request.
     - Recapture after selecting Continue to checkout, then after Make a ZEC request for Zafu.
     - Do not use any test-only shortcut on the checkout row. Do not send mainnet funds.
   - id: purchase-04-web-desktop
@@ -242,8 +241,8 @@ steps:
     - ZIP-321 payment request
     - Open in Zafu
     - Check for payment
-    notes: This step creates a ticket secret in the browser. Use a disposable profile. Do not
-      authorize a consume.
+    notes: This step creates a ticket secret in the browser. Use a disposable profile. Do not authorize
+      a consume.
   video_slots:
   - id: purchase-05-web-mobile
     type: still-screenshot
@@ -253,8 +252,8 @@ steps:
     path: docs/guides/shots/registration-and-purchase/purchase-05-web-mobile-390.png
     status: placeholder
     capture_checklist: &id002
-    - A still of /tickets is on disk at this path, but the headless click did not open Shielded
-      ZEC checkout or a ZIP-321 request.
+    - A still of /tickets is on disk at this path, but the headless click did not open Shielded ZEC checkout
+      or a ZIP-321 request.
     - Recapture after selecting Continue to checkout, then after Make a ZEC request for Zafu.
     - Do not use any test-only shortcut on the checkout row. Do not send mainnet funds.
   - id: purchase-05-web-desktop
@@ -282,8 +281,8 @@ steps:
   producer_note: null
 - id: purchase-06
   status: complete
-  narration_ste: We open the request in Zafu. We can also scan the request with a ZIP-321 wallet
-    such as Zashi or Ywallet. We confirm the payment in that wallet.
+  narration_ste: We open the request in Zafu. We can also scan the request with a ZIP-321 wallet such
+    as Zashi or Ywallet. We confirm the payment in that wallet.
   on_screen_action: Open in Zafu, or scan the ZIP-321 request
   trail_step: trails/registration-and-purchase.trail.yaml#purchase-06
   expected_ui:
@@ -301,8 +300,8 @@ steps:
     path: docs/guides/shots/registration-and-purchase/purchase-06-web-mobile-390.png
     status: placeholder
     capture_checklist: &id003
-    - A still of /tickets is on disk at this path, but the headless click did not open Shielded
-      ZEC checkout or a ZIP-321 request.
+    - A still of /tickets is on disk at this path, but the headless click did not open Shielded ZEC checkout
+      or a ZIP-321 request.
     - Recapture after selecting Continue to checkout, then after Make a ZEC request for Zafu.
     - Do not use any test-only shortcut on the checkout row. Do not send mainnet funds.
   - id: purchase-06-web-desktop
@@ -346,8 +345,8 @@ steps:
   producer_note: null
 - id: purchase-07
   status: complete
-  narration_ste: We return to the Tickets page. We select Check for payment. We wait until the
-    page says Payment is on the guest list.
+  narration_ste: We return to the Tickets page. We select Check for payment. We wait until the page says
+    Payment is on the guest list.
   on_screen_action: Select Check for payment
   trail_step: trails/registration-and-purchase.trail.yaml#purchase-07
   expected_ui:
@@ -366,8 +365,8 @@ steps:
     path: docs/guides/shots/registration-and-purchase/purchase-07-web-mobile-390.png
     status: placeholder
     capture_checklist: &id004
-    - A still of /tickets is on disk at this path, but the headless click did not open Shielded
-      ZEC checkout or a ZIP-321 request.
+    - A still of /tickets is on disk at this path, but the headless click did not open Shielded ZEC checkout
+      or a ZIP-321 request.
     - Recapture after selecting Continue to checkout, then after Make a ZEC request for Zafu.
     - Do not use any test-only shortcut on the checkout row. Do not send mainnet funds.
   - id: purchase-07-web-desktop
@@ -395,8 +394,8 @@ steps:
   producer_note: null
 - id: purchase-08
   status: complete
-  narration_ste: We open the printable ticket. We save or print the ticket QR. The door uses that
-    QR, not the receipt.
+  narration_ste: We open the printable ticket. We save or print the ticket QR. The door uses that QR,
+    not the receipt.
   on_screen_action: Open /ticket and save the Door ticket QR
   trail_step: trails/registration-and-purchase.trail.yaml#purchase-08
   expected_ui:
@@ -446,8 +445,8 @@ steps:
   producer_note: null
 - id: purchase-09
   status: complete
-  narration_ste: We now register an artist or vendor. We open Register to take part. We enter
-    the one-time registration key. We enter Name or act.
+  narration_ste: The guest flow ends here. After that, an artist or vendor registers a payout wallet.
+    We open Register and enter the one-time key and the name or act.
   on_screen_action: Open /register and enter the key and name
   trail_step: trails/registration-and-purchase.trail.yaml#purchase-09
   expected_ui:
@@ -484,8 +483,8 @@ steps:
     to: purchase-09-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 10.7
-  word_count: 25
+  estimated_speech_seconds: 12.0
+  word_count: 28
   audio_render:
     tts_path: docs/guides/narration/audio/registration-and-purchase/tts/purchase-09.aiff
     human_path: docs/guides/narration/audio/registration-and-purchase/human/purchase-09.wav
@@ -496,8 +495,8 @@ steps:
   producer_note: null
 - id: purchase-10
   status: complete
-  narration_ste: We enter the ZEC unified or shielded address. We enter the UM address that starts
-    with penumbra1. We select Register.
+  narration_ste: We enter the ZEC unified or shielded address. We enter the UM address that starts with
+    penumbra1. We select Register.
   on_screen_action: Enter payout addresses and select Register
   trail_step: trails/registration-and-purchase.trail.yaml#purchase-10
   expected_ui:
@@ -548,8 +547,8 @@ steps:
   status: complete
   role: outro
   gap: null
-  narration_ste: We have a ticket QR for the door. We also registered payout addresses when we
-    needed that half of the flow.
+  narration_ste: We have a ticket QR for the door. We also registered payout addresses when we needed
+    that half of the flow.
   on_screen_action: Title card
   producer_note: null
   flow_node: Printable
@@ -577,5 +576,5 @@ steps:
     tts_path: docs/guides/narration/audio/registration-and-purchase/tts/purchase-outro.aiff
     human_path: docs/guides/narration/audio/registration-and-purchase/human/purchase-outro.wav
     take: null
-producer_note: 'Recorder: do not use any shortcut on the checkout row. Do not speak seeded event
-  names, venues, or list prices.'
+producer_note: 'Recorder: do not use any shortcut on the checkout row. Do not speak seeded event names,
+  venues, or list prices.'

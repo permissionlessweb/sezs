@@ -33,7 +33,7 @@ We select Sign with FROST. We confirm the signature on the usher device. We sele
 
 ## admin-05  (step)
 
-A DAO payout screen is not in the app yet. We use the FROST payout path on Admin for this flow.
+There is no DAO payout screen. We send payouts from Admin: propose a batch, sign with FROST, execute.
 
 *On screen:* No DAO payout UI in the current app
 *Route:* `/admin`
@@ -41,9 +41,9 @@ A DAO payout screen is not in the app yet. We use the FROST payout path on Admin
 
 ## admin-outro  (outro)
 
-The batch is complete when the status shows it executed. We can return to Admin to review holders and participants.
+When the batch shows executed, the payouts are done. We can come back to Admin to check holders and participants.
 
 *On screen:* Title card
 
 ---
-Estimated speech: 44.2s at 140 wpm
+Estimated speech: 42.9s at 140 wpm

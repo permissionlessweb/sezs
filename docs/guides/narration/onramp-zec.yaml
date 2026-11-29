@@ -22,7 +22,7 @@ event:
   venue: the venue
   source: event record
 timing:
-  estimated_speech_seconds: 22.2
+  estimated_speech_seconds: 21.4
   words_per_minute: 140
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
@@ -73,8 +73,7 @@ steps:
     take: null
 - id: onramp-02
   status: gap
-  narration_ste: This app has no onramp screen. We obtain shielded ZEC in the ZIP-321 wallet outside
-    this app.
+  narration_ste: This app has no onramp. We add shielded ZEC in the ZIP-321 wallet, then return here.
   on_screen_action: No in-app onramp surface
   trail_step: trails/onramp-zec.trail.yaml#onramp-02
   expected_ui:
@@ -108,8 +107,8 @@ steps:
     to: onramp-02-wallet
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 7.7
-  word_count: 18
+  estimated_speech_seconds: 6.9
+  word_count: 16
   audio_render:
     tts_path: docs/guides/narration/audio/onramp-zec/tts/onramp-02.aiff
     human_path: docs/guides/narration/audio/onramp-zec/human/onramp-02.wav
@@ -200,5 +199,5 @@ steps:
     tts_path: docs/guides/narration/audio/onramp-zec/tts/onramp-outro.aiff
     human_path: docs/guides/narration/audio/onramp-zec/human/onramp-outro.wav
     take: null
-producer_note: 'Recorder: checkout quotes a request for the event on this origin only. Do not
-  speak local infra or seeded prices.'
+producer_note: 'Recorder: checkout quotes a request for the event on this origin only. Do not speak local
+  infra or seeded prices.'

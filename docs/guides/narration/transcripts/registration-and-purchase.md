@@ -61,7 +61,7 @@ We open the printable ticket. We save or print the ticket QR. The door uses that
 
 ## purchase-09  (step)
 
-We now register an artist or vendor. We open Register to take part. We enter the one-time registration key. We enter Name or act.
+The guest flow ends here. After that, an artist or vendor registers a payout wallet. We open Register and enter the one-time key and the name or act.
 
 *On screen:* Open /register and enter the key and name
 *Route:* `/register`
@@ -80,4 +80,4 @@ We have a ticket QR for the door. We also registered payout addresses when we ne
 *On screen:* Title card
 
 ---
-Estimated speech: 95.2s at 140 wpm
+Estimated speech: 96.5s at 140 wpm

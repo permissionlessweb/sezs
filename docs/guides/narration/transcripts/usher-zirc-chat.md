@@ -40,7 +40,7 @@ We enter an Usher message. We select Send. We read the message in the usher log.
 
 ## zirc-06  (step)
 
-A later method can keep the room secret out of the page. For now, we treat this page as trusted staff-only.
+The room secret stays in this page for now. We open the channel on a staff device only.
 
 *On screen:* No in-app close of the page-held room secret
 *Route:* `/admin`
@@ -53,4 +53,4 @@ The usher channel is open. We can send staff messages here during the event.
 *On screen:* Title card
 
 ---
-Estimated speech: 51.1s at 140 wpm
+Estimated speech: 49.4s at 140 wpm

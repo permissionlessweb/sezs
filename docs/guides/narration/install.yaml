@@ -20,7 +20,7 @@ event:
   venue: the venue
   source: event record
 timing:
-  estimated_speech_seconds: 51.0
+  estimated_speech_seconds: 49.2
   words_per_minute: 140
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
@@ -117,8 +117,8 @@ steps:
   producer_note: null
 - id: install-03
   status: gap
-  narration_ste: We install a ZIP-321 wallet on the phone, such as Zashi or Ywallet. This app does not
-    include a phone-wallet installer.
+  narration_ste: We install a ZIP-321 wallet on the phone, from the wallet's own site. We can pick Zashi
+    or Ywallet.
   on_screen_action: Off-site ZIP-321 wallet install (no in-app surface)
   trail_step: trails/install.trail.yaml#install-03
   expected_ui:
@@ -138,8 +138,8 @@ steps:
     - Do not capture seed words or spending keys.
     - 'Name the wallet in the filename: zashi or ywallet.'
   transitions: []
-  estimated_speech_seconds: 9.9
-  word_count: 23
+  estimated_speech_seconds: 8.1
+  word_count: 19
   audio_render:
     tts_path: docs/guides/narration/audio/install/tts/install-03.aiff
     human_path: docs/guides/narration/audio/install/human/install-03.wav

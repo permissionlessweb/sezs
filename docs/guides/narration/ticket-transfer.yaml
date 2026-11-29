@@ -2,15 +2,13 @@ schema_version: 1.1.0
 id: ticket-transfer
 title: Transfer a ticket
 status: complete
-audience: A guest who already holds a ticket in this browser and wants to send a sealed copy to
-  a friend.
+audience: A guest who already holds a ticket in this browser and wants to send a sealed copy to a friend.
 prerequisites:
 - A paid ticket is stored in this browser.
 - The friend has a ZID pubkey.
 user_constraints:
 - This sends a sealed copy. It does not move the ticket on chain.
-- Do not put a ticket secret in usher chat or in a screenshot of the friend's key beyond the pubkey
-  field.
+- Do not put a ticket secret in usher chat or in a screenshot of the friend's key beyond the pubkey field.
 - A passkey session is not a ticket.
 - Do not print keys, passwords, or tokens on a frame or in a spoken line.
 flow_graph: docs/flows/surfaces/ticket-transfer.mmd
@@ -24,7 +22,7 @@ event:
   venue: the venue
   source: event record
 timing:
-  estimated_speech_seconds: 34.7
+  estimated_speech_seconds: 34.3
   words_per_minute: 140
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
@@ -124,8 +122,8 @@ steps:
   producer_note: null
 - id: transfer-03
   status: complete
-  narration_ste: We select Keep a copy for this device if we have not sealed this ticket yet.
-    We confirm the passkey prompt.
+  narration_ste: If this ticket is not sealed yet, we select Keep a copy for this device. We confirm the
+    passkey prompt.
   on_screen_action: Select Keep a copy for this device
   trail_step: trails/ticket-transfer.trail.yaml#transfer-03
   expected_ui:
@@ -174,8 +172,8 @@ steps:
     to: transfer-03-wallet
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 9.0
-  word_count: 21
+  estimated_speech_seconds: 8.6
+  word_count: 20
   audio_render:
     tts_path: docs/guides/narration/audio/ticket-transfer/tts/transfer-03.aiff
     human_path: docs/guides/narration/audio/ticket-transfer/human/transfer-03.wav
@@ -186,8 +184,8 @@ steps:
   producer_note: null
 - id: transfer-04
   status: complete
-  narration_ste: We enter the friend's ZID pubkey in the field labeled Send a copy to a friend's
-    ZID. We select Send copy.
+  narration_ste: We enter the friend's ZID pubkey in the field labeled Send a copy to a friend's ZID.
+    We select Send copy.
   on_screen_action: Enter Friend ZID pubkey and select Send copy
   trail_step: trails/ticket-transfer.trail.yaml#transfer-04
   expected_ui:

@@ -19,7 +19,7 @@ We open the ticket page. We find the movement titled Tickets and transfers.
 
 ## transfer-03  (step)
 
-We select Keep a copy for this device if we have not sealed this ticket yet. We confirm the passkey prompt.
+If this ticket is not sealed yet, we select Keep a copy for this device. We confirm the passkey prompt.
 
 *On screen:* Select Keep a copy for this device
 *Route:* `/ticket`
@@ -38,4 +38,4 @@ A sealed copy is on its way. The original ticket still works on this device.
 *On screen:* Title card
 
 ---
-Estimated speech: 34.7s at 140 wpm
+Estimated speech: 34.3s at 140 wpm

@@ -12,7 +12,7 @@ Let's walk through check-in at the door. We scan a guest ticket. We admit the gu
 
 ## checkin-02  (step)
 
-Let's start with the guest ticket. We open the ticket page. We hold the ticket QR so the usher can scan it.
+We start with the guest at the door. The guest opens the ticket page and holds the QR. We scan that QR.
 
 *On screen:* Guest opens /ticket and holds the ticket QR
 *Route:* `/ticket`
@@ -33,7 +33,7 @@ We select Open camera. We can also select Scan a ticket photo. We point the came
 
 ## checkin-05  (step)
 
-We wait while the page builds the door proof. This device builds the proof.
+The page builds the door proof on this phone. It takes a few seconds.
 
 *On screen:* Wait for Building the door proof…
 *Route:* `/check-in`
@@ -47,7 +47,7 @@ We select Authorize with Zafu. We confirm the signature on the usher device.
 
 ## checkin-07  (step)
 
-We read the door note. We admit the guest if the note reports success. We refuse the guest if the ticket is unpaid, already used, or the usher is not authorized.
+We read the door note. A success note means we admit the guest. A refused note means the ticket is unpaid, used, or the usher lacks permission.
 
 *On screen:* Read the door note (admitted or refused)
 *Route:* `/check-in`
@@ -66,4 +66,4 @@ That is the door flow. Let's move to the next guest when a new ticket is ready.
 *On screen:* Title card
 
 ---
-Estimated speech: 73.2s at 140 wpm
+Estimated speech: 71.5s at 140 wpm

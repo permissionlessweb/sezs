@@ -2,8 +2,8 @@ schema_version: 1.1.0
 id: admin-multisig-payments
 title: Admin signing and payments
 status: has_gaps
-audience: Event holders who approve artist and vendor payouts with FROST. A DAO path is not in
-  the current UI.
+audience: Event holders who approve artist and vendor payouts with FROST. A DAO path is not in the current
+  UI.
 prerequisites:
 - Holders are on the admin roster.
 - Artists or vendors have registered payout addresses.
@@ -23,7 +23,7 @@ event:
   venue: the venue
   source: event record
 timing:
-  estimated_speech_seconds: 44.2
+  estimated_speech_seconds: 42.9
   words_per_minute: 140
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
@@ -44,8 +44,8 @@ steps:
   status: complete
   role: intro
   gap: null
-  narration_ste: Let's walk through signing and accepting payouts. We will use the FROST holder
-    set on Admin.
+  narration_ste: Let's walk through signing and accepting payouts. We will use the FROST holder set on
+    Admin.
   on_screen_action: Title card
   producer_note: null
   flow_node: Admin
@@ -124,8 +124,8 @@ steps:
   producer_note: null
 - id: admin-03
   status: complete
-  narration_ste: We open the Participants tab. We review registered payout addresses. We select
-    Propose batch.
+  narration_ste: We open the Participants tab. We review registered payout addresses. We select Propose
+    batch.
   on_screen_action: Open Participants and select Propose batch
   trail_step: trails/admin-multisig-payments.trail.yaml#admin-03
   expected_ui:
@@ -174,8 +174,8 @@ steps:
   producer_note: null
 - id: admin-04
   status: complete
-  narration_ste: We select Sign with FROST. We confirm the signature on the usher device. We select
-    Execute payouts.
+  narration_ste: We select Sign with FROST. We confirm the signature on the usher device. We select Execute
+    payouts.
   on_screen_action: Select Sign with FROST, then Execute payouts
   trail_step: trails/admin-multisig-payments.trail.yaml#admin-04
   expected_ui:
@@ -237,8 +237,8 @@ steps:
   producer_note: null
 - id: admin-05
   status: gap
-  narration_ste: A DAO payout screen is not in the app yet. We use the FROST payout path on Admin
-    for this flow.
+  narration_ste: 'There is no DAO payout screen. We send payouts from Admin: propose a batch, sign with
+    FROST, execute.'
   on_screen_action: No DAO payout UI in the current app
   trail_step: trails/admin-multisig-payments.trail.yaml#admin-05
   expected_ui:
@@ -288,14 +288,14 @@ steps:
     to: admin-05-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 9.0
-  word_count: 21
+  estimated_speech_seconds: 7.7
+  word_count: 18
   audio_render:
     tts_path: docs/guides/narration/audio/admin-multisig-payments/tts/admin-05.aiff
     human_path: docs/guides/narration/audio/admin-multisig-payments/human/admin-05.wav
     take: null
-  gap: The current coordinator path is Propose batch, Sign with FROST, and Execute payouts. There
-    is no DAO payout screen.
+  gap: The current coordinator path is Propose batch, Sign with FROST, and Execute payouts. There is no
+    DAO payout screen.
   role: step
   flow_node: Dao
   producer_note: null
@@ -303,8 +303,8 @@ steps:
   status: complete
   role: outro
   gap: null
-  narration_ste: The batch is complete when the status shows it executed. We can return to Admin
-    to review holders and participants.
+  narration_ste: When the batch shows executed, the payouts are done. We can come back to Admin to check
+    holders and participants.
   on_screen_action: Title card
   producer_note: null
   flow_node: Done
@@ -332,6 +332,5 @@ steps:
     tts_path: docs/guides/narration/audio/admin-multisig-payments/tts/admin-outro.aiff
     human_path: docs/guides/narration/audio/admin-multisig-payments/human/admin-outro.wav
     take: null
-producer_note: 'Recorder: the FROST path used by ParticipantsPanel is the current coordinator
-  path. instantiate_dao is deploy-time only. Do not speak local signer nicknames or seeded event
-  names.'
+producer_note: 'Recorder: the FROST path used by ParticipantsPanel is the current coordinator path. instantiate_dao
+  is deploy-time only. Do not speak local signer nicknames or seeded event names.'

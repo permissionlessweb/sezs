@@ -12,7 +12,7 @@ Let's talk about getting shielded ZEC before we buy a ticket.
 
 ## onramp-02  (step)
 
-This app has no onramp screen. We obtain shielded ZEC in the ZIP-321 wallet outside this app.
+This app has no onramp. We add shielded ZEC in the ZIP-321 wallet, then return here.
 
 *On screen:* No in-app onramp surface
 *Gap:* No in-app ZEC onramp, buy, or exchange UI exists in the current routes.
@@ -31,4 +31,4 @@ When the wallet holds ZEC, we are ready to buy a ticket.
 *On screen:* Title card
 
 ---
-Estimated speech: 22.2s at 140 wpm
+Estimated speech: 21.4s at 140 wpm
