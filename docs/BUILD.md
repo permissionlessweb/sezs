@@ -130,3 +130,37 @@ For a local build, point `SEZS_CRATES_ROOT` at a directory that contains a
 commit the resulting `[patch."https://github.com/permissionlessweb/terp-rs"]`
 block. Switch back with `just deps-patch-git` before committing
 `crates/Cargo.toml`.
+
+## Third-party license exceptions
+
+`deny.toml` is enforced in CI (`just deny`) for both Rust workspaces. Two
+crates need a crate-scoped exception because our forks are the only way they
+enter the graph:
+
+| Crate | License | Path | Why it is tolerated |
+| --- | --- | --- | --- |
+| `uid 0.1.9` | GPL-3.0-or-later | `cw-orch-daemon` | Used only for its `Uid` newtype in the deploy harness. Not in `sezs-server`. |
+| `wasmer-compiler-singlepass 7.5.0` | BUSL-1.1 | `cw-orch-core/zk` -> `zk-cosmwasm` | The zk circuit deploy path. `Change License: MPL-2.0` four years after publication; production use today needs a paid Wasmer sponsorship. Not in `sezs-server`. |
+
+`hash-market` (permissionlessweb/terp-rs, `tools/hash-market`) declares no
+`license` field at all, so `deny.toml` clarifies it as BSD-3-Clause. The fork
+should add a `LICENSE` file and the field; then delete that clarify block.
+
+`just check-ship-safe` asserts the important
+half of this: `sezs-server` and `sezs-frost-payroll` never link `uid`,
+`wasmer*`, `dotenv`, `h2 0.3`, `rustls 0.21`, or `rustls-webpki 0.101`.
+Two legacy crates are reachable from the server through upstream pins and are
+version-pinned by that check: `tracing-subscriber 0.2.25` (via
+`hash-market -> cosmwasm-crypto -> ark-groth16`; no subscriber is installed, so
+the vulnerable `fmt` layer never renders a record) and `crypto-bigint 0.5.5`
+(via `k256`/`p256` signature verification, where all operands are public).
+
+Advisory ignores in `deny.toml` carry the same reasoning per RUSTSEC id.
+
+## Supply chain notes
+
+* `rusqlite` 0.43 bundles `libsqlite3-sys` 0.40, which fixes
+  CVE-2026-119375. Do not move it back below 0.37.
+* `dotenv` is replaced by `dotenvy` in `sezs-orch` (RUSTSEC-2021-0141).
+* Wildcard dependencies are denied. Fork-only crates must carry
+  `version = "0.1.0", git = ...`; path deps must carry `version` too.

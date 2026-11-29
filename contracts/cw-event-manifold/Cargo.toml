@@ -20,7 +20,7 @@ cw-orch = { workspace = true }
 schemars = { workspace = true }
 serde = { workspace = true, default-features = false, features = ["derive"] }
 thiserror = { workspace = true }
-sezs-ticket-v2-verify = { path = "../packages/sezs-ticket-v2-verify" }
+sezs-ticket-v2-verify = { version = "0.0.1", path = "../packages/sezs-ticket-v2-verify" }
 frost-ed25519 = { version = "2.1.0", default-features = false, features = ["serde"] }
 
 

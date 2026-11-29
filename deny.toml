@@ -1,0 +1,179 @@
+# cargo-deny policy for the SEZS public monorepo.
+#
+# Checked in CI (`.github/workflows/ci.yml`, job `deny`) and locally with
+# `just deny`. One file covers both Rust workspaces because the dependency
+# graph is the same set of forks; run it per workspace:
+#
+#   cargo deny --manifest-path crates/Cargo.toml     check licenses bans sources
+#   cargo deny --manifest-path contracts/Cargo.toml  check licenses bans sources
+#
+# Licenses mirror NOTICE: apps/sezs is AGPL-3.0-only, contracts/ is
+# Apache-2.0, crates/ are BSD-3-Clause, packages/config keeps the Clear BSD
+# license. Everything else must be a reviewed, explicitly listed license.
+
+[advisories]
+db-urls = ["https://github.com/rustsec/advisory-db"]
+yanked = "deny"
+# Unmaintained advisories are noise for transitive deps we do not control
+# (they are informational, not vulnerabilities). Only workspace crates are
+# held to that bar; transitive findings are still printed as warnings.
+unmaintained = "workspace"
+# Every entry below is a legacy *duplicate* version pinned by an upstream fork,
+# plus two that are genuinely reachable from sezs-server. `just check-ship-safe`
+# (scripts/ci/check-ship-safe.sh) asserts that no shipping binary picks up the
+# TLS/HTTP duplicates or any copyleft crate, and that the two reachable ones
+# stay on reviewed versions, so these ignores cannot silently spread.
+#   tendermint-rs 0.40  -> reqwest 0.11 -> h2 0.3 / rustls 0.21 / webpki 0.101
+#   ark-relations 0.4   -> tracing-subscriber 0.2
+#   elliptic-curve 0.13 -> crypto-bigint 0.5
+ignore = [
+  # h2 0.3.27 (only h2 0.4.x is in the server graph; 0.3 is EOL and has no
+  # patch release). Reached via cosmrs -> tendermint-rpc 0.40 -> reqwest 0.11.
+  "RUSTSEC-2026-0258",
+  # rustls 0.21.12 and rustls-webpki 0.101.7, same reqwest 0.11 chain. The
+  # server uses rustls 0.23.46 / webpki 0.103.17 only.
+  "RUSTSEC-2026-0346",
+  "RUSTSEC-2026-0349",
+  "RUSTSEC-2026-0098",
+  "RUSTSEC-2026-0099",
+  "RUSTSEC-2026-0104",
+  "RUSTSEC-2026-0382",
+  # tracing-subscriber 0.2.25 via ark-relations 0.4 (zk circuit proving).
+  # REACHABLE from sezs-server through hash-market -> cosmwasm-crypto. The
+  # advisory is about the 0.2 `fmt` layer escaping untrusted log fields.
+  # sezs-server installs no tracing subscriber of any version (its logging is
+  # plain stdio), so neither the 0.2 nor the 0.3 copy ever renders a record.
+  # Revisit when cosmwasm-crypto drops ark-relations 0.4.
+  "RUSTSEC-2025-0055",
+  # crypto-bigint 0.5.5 via elliptic-curve 0.13 (k256/p256). REACHABLE from
+  # sezs-server for secp256k1 and P-256 signature *verification*, where all
+  # operands are public. The advisory covers timing variability of secret
+  # scalar operations, which this path does not perform. Revisit with the
+  # elliptic-curve 0.14 migration.
+  "RUSTSEC-2026-0387",
+]
+
+[licenses]
+# Keep this list explicit. Do not switch to `allow-osi-fsf-free`; it would
+# admit copyleft licenses we have not reviewed for linking.
+allow = [
+  "0BSD",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "BSD-3-Clause-Clear",
+  "CC0-1.0",
+  "ISC",
+  "MIT",
+  "MIT-0",
+  "MPL-2.0",
+  "OpenSSL",
+  "Unicode-3.0",
+  "Unlicense",
+  "Zlib",
+  # First-party: apps/sezs.
+  "AGPL-3.0-only",
+  # `hex_lit` (via bitcoin -> cw-orch-daemon) is MIT plus the "no false
+  # attributions" clause: permissive, OSI-unlisted but FSF-libre compatible.
+  "MITNFA",
+  # WebPKI root certificates (webpki-roots) ship under the Community Data
+  # License Agreement, a permissive data license. Pulled in by reqwest 0.12.
+  "CDLA-Permissive-2.0",
+  # LGPL-3.0 is the *deprecated* SPDX id; it resolves to LGPL-3.0-only.
+  # Declared by our pinned permissionlessweb/cw-orchestrator fork
+  # (4d229628), whose workspace license is `LGPL-3.0`. Upstream should
+  # switch to `LGPL-3.0-only`; allowing the deprecated spelling here keeps
+  # the pin honest rather than patching a fork we do not own. The crates are
+  # dynamically linked Rust rlibs used only by the deploy/test harness
+  # (sezs-orch, sezs-circuit-orch), never by the sezs-server binary.
+  "LGPL-3.0",
+]
+# Minimum confidence for license-file detection heuristics (0.9 keeps
+# ambiguous files failing instead of guessing).
+confidence-threshold = 0.9
+
+# Crate-scoped exceptions. Each entry is a reviewed, non-permissive license
+# that already exists in the dependency graph of the *deploy harness*
+# (sezs-orch / sezs-circuit-orch). Neither crate is reachable from
+# sezs-server; `just check-ship-safe` asserts that invariant in CI so this
+# list cannot silently leak into a shipped binary.
+exceptions = [
+  # cw-orch-daemon -> uid 0.1.9, declared GPL-3.0-or-later. Used only for
+  # its `Uid` newtype in the daemon harness. This is a redistribution
+  # blocker for any binary containing sezs-orch; track upstream
+  # cw-orchestrator replacing `uid` (issue: drop GPL `uid` dep).
+  { allow = ["GPL-3.0-or-later"], crate = "uid" },
+  # cw-orch-core/zk -> zk-cosmwasm -> wasmer 7.5.0 singlepass. BUSL-1.1,
+  # see the [[licenses.clarify]] block below for the full terms.
+  { allow = ["BUSL-1.1"], crate = "wasmer-compiler-singlepass" },
+]
+
+# Workspace/path/git crates have no crates.io version, so cargo-deny treats
+# them as private. `hash-market` (permissionlessweb/terp-rs) ships no
+# `license` field in its manifest and cannot be resolved to an SPDX id, so
+# private crates are ignored here instead of patching a fork we do not own.
+# First-party license declarations are still enforced by `cargo publish`
+# guards (`publish = false` everywhere) and reviewed in NOTICE.
+[licenses.private]
+ignore = true
+
+# `hash-market` (permissionlessweb/terp-rs, path tools/hash-market) declares no
+# `license` field, so it resolves as unlicensed even though it is first-party
+# code we own. Assert the org-wide BSD-3-Clause here. GAP: terp-rs should add
+# a LICENSE file and `license = "BSD-3-Clause"` to that manifest; when it does,
+# delete this block.
+[[licenses.clarify]]
+crate = "hash-market"
+expression = "BSD-3-Clause"
+license-files = []
+
+# wasmer-compiler-singlepass 7.5.0 (registry) sets `license-file` to a
+# BUSL-1.1 text with no SPDX id in the manifest, so cargo-deny cannot resolve
+# it. The declared terms are:
+#
+#   Licensor:      Wasmer, Inc.
+#   Licensed Work: Wasmer Singlepass Version 6.0.0 or later
+#   Additional Use Grant: production use requires a paid Wasmer Sponsorship
+#   Change Date:   four years after publication (2025 -> 2029)
+#   Change License: MPL-2.0
+#
+# Reachable only through `cw-orch-core/zk` -> `zk-cosmwasm` -> `wasmer`,
+# i.e. the zk circuit deploy harness (sezs-orch, sezs-circuit-orch). It is
+# not in the sezs-server dependency graph. The hash pins the exact license
+# text; a wasmer upgrade that changes it fails this check on purpose.
+# See docs/BUILD.md ("Third-party license exceptions") and issue tracker.
+[[licenses.clarify]]
+crate = "wasmer-compiler-singlepass"
+expression = "BUSL-1.1"
+license-files = [{ path = "LICENSE", hash = 0xa3d75455 }]
+
+[bans]
+multiple-versions = "warn"
+# Every dependency must carry an explicit version requirement. `version =
+# "0.1.0", git = ...` for fork-only crates; never a bare git/path dep.
+wildcards = "deny"
+deny = []
+skip = []
+skip-tree = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+# Every git source must be one of the permissionlessweb forks pinned in
+# crates/Cargo.toml and tools/deps/_devops/dependency-matrix.toml.
+allow-git = [
+  "https://github.com/permissionlessweb/common",
+  "https://github.com/permissionlessweb/cosmos-rust",
+  "https://github.com/permissionlessweb/cosmwasm",
+  "https://github.com/permissionlessweb/cw-minus",
+  "https://github.com/permissionlessweb/cw-multi-test-fork",
+  "https://github.com/permissionlessweb/cw-orchestrator",
+  "https://github.com/permissionlessweb/cw-plus",
+  "https://github.com/permissionlessweb/cw-storage-plus",
+  "https://github.com/permissionlessweb/ibc-proto-rs",
+  "https://github.com/permissionlessweb/ics23",
+  "https://github.com/permissionlessweb/tendermint-rs",
+  "https://github.com/permissionlessweb/terp-rs",
+  "https://github.com/permissionlessweb/zeratul",
+]
