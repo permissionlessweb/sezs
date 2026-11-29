@@ -48,7 +48,7 @@ fn members_from_addrs(addrs: &[String]) -> Vec<Member> {
 
 fn main() -> Result<()> {
     let _ = rustls::crypto::ring::default_provider().install_default();
-    dotenv::dotenv().ok();
+    dotenvy::dotenv().ok();
     env_logger::init();
 
     let (choice, network) = chain_from_env()?;
