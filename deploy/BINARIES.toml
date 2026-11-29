@@ -48,9 +48,9 @@ note = "Local rotko-hermes 1.8.2+880f354. Never point this at relay.zafu.pro or 
 # compiling ict-rs; see scripts/e2e/fetch-ict-ci.sh and .github/workflows/ci.yml
 # (job `ict-ci`).
 #
-# GAP: the minio bucket currently 404s, so CI falls back to `ICT_CI_TARBALL`
-# (a GHA cache/release asset) or a Docker rebuild. Refresh `commit`/`sha256`
-# here whenever the tarball is republished.
+# The `url` asset is immutable (the tag embeds the source commit) and is
+# sha256-verified on every download. The upstream minio layout under `host` is
+# kept only as a fallback for other consumers.
 [ict_ci]
 commit = "8a37a5ab54902683163bc2f3a47bad075141b968"
 sha256 = "e383c5fea2dbd04fc6f6c40596b6e8bbc2bc88edb1b521f71f7d005b1b6a6c41"

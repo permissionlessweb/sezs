@@ -279,6 +279,11 @@ jobs:
           ICT_CI_BIN_DIR: ${{ needs.ict-ci.outputs.bin-dir }}
         run: |
           ./scripts/e2e/preflight.sh --profile full || true
+      - name: ict-ci binary runs on this runner
+        if: needs.ict-ci.outputs.bin-dir != ''
+        run: |
+          "${{ needs.ict-ci.outputs.bin-dir }}/ict-ci" --help >/dev/null
+          echo "ict-ci ok: $("${{ needs.ict-ci.outputs.bin-dir }}/ict-ci" list 2>&1 | head -3 | tr '\n' ' ')"
       - name: run chain e2e
         env:
           ICT_CI_BIN_DIR: ${{ needs.ict-ci.outputs.bin-dir }}
