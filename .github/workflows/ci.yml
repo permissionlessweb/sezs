@@ -1,0 +1,292 @@
+# CI for the SEZS public monorepo.
+#
+# Design notes
+# ------------
+# * Every job that runs on push/PR is expected to be green from a clean clone.
+#   Anything that needs a lab chain (terpd, zakura, penumbra, hermes) lives in
+#   `e2e-chain`, which is dispatch/nightly only and turns missing pieces into
+#   skips unless SEZS_E2E_STRICT=1 is set explicitly.
+# * Rust caching is per-workspace (`crates`, `contracts`): separate Cargo.lock
+#   files and separate target dirs.
+# * `sezs-frost-payroll` is built once in `rust` and handed to `e2e-unit`. The
+#   FROST e2e silently skips without that binary, which is how a broken
+#   ceremony used to reach main.
+# * `ict-ci` (our ICTRS harness binary) is fetched, not compiled. The pin lives
+#   in deploy/BINARIES.toml [ict_ci]; see scripts/e2e/fetch-ict-ci.sh. A
+#   missing prebuilt degrades to "no ict-ci" and is reported, never silently
+#   rebuilt (a Docker rebuild is opt-in via vars.SEZS_ICT_CI_REBUILD).
+# * `cargo fmt` is deliberately not enforced yet: the orch crates have
+#   pre-existing hand formatting that rustfmt would reflow into noise. Track it
+#   separately instead of hiding it behind a formatter commit.
+# * `cargo clippy` reports but does not fail: ~45 pre-existing warnings.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "17 4 * * *" # nightly chain e2e
+  workflow_dispatch:
+    inputs:
+      e2e_chain:
+        description: "Run the lab-chain e2e suite"
+        type: boolean
+        default: false
+      e2e_strict:
+        description: "Fail (instead of skip) when a chain dependency is missing"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: "1"
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  # -------------------------------------------------------------------------
+  # JS / Next.js app
+  # -------------------------------------------------------------------------
+  js:
+    name: js (typecheck, unit, build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: typecheck
+        run: pnpm --filter @sezs/app exec tsc --noEmit --pretty false
+      - name: unit tests
+        working-directory: apps/sezs
+        run: |
+          node --test dev/splash/*.test.mjs src/frost/*.test.mjs src/pay/*.test.mjs \
+            src/ticket/v2/*.test.mjs src/event/*.test.mjs
+      - name: build (production export)
+        run: pnpm build
+        env:
+          NEXT_PUBLIC_BASE_PATH: /alpha/sezs
+
+  # -------------------------------------------------------------------------
+  # Rust: host crates (orch, server, frost payroll)
+  # -------------------------------------------------------------------------
+  rust:
+    name: rust (crates)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.97.1"
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "crates -> crates/target"
+          key: ${{ runner.os }}-crates
+      - name: cargo clippy (report only)
+        continue-on-error: true
+        run: cargo clippy --manifest-path crates/Cargo.toml --workspace --all-targets
+      - name: cargo test
+        run: cargo test --manifest-path crates/Cargo.toml --workspace
+      - name: build frost payroll desk
+        run: cargo build --release -p sezs-frost-payroll --manifest-path crates/Cargo.toml
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sezs-frost-payroll
+          path: crates/target/release/sezs-frost-payroll
+          if-no-files-found: error
+          retention-days: 7
+
+  # -------------------------------------------------------------------------
+  # Rust: contracts workspace (wasm32)
+  # -------------------------------------------------------------------------
+  contracts:
+    name: contracts (wasm)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.97.1"
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "contracts -> contracts/target"
+          key: ${{ runner.os }}-contracts
+      - name: tests
+        run: cargo test --manifest-path contracts/Cargo.toml --workspace --lib
+      - name: wasm32 check
+        run: cargo check --manifest-path contracts/Cargo.toml --workspace --lib --target wasm32-unknown-unknown
+
+  # -------------------------------------------------------------------------
+  # Supply chain: licenses, bans, sources, advisories, ship-safety
+  # -------------------------------------------------------------------------
+  deny:
+    name: deny (licenses, bans, sources, advisories)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.97.1"
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-deny
+      - name: crates workspace
+        run: cargo deny --manifest-path crates/Cargo.toml check
+      - name: contracts workspace
+        run: cargo deny --manifest-path contracts/Cargo.toml check
+      - name: shipped binaries are clean
+        run: ./scripts/ci/check-ship-safe.sh
+
+  # -------------------------------------------------------------------------
+  # Specs: Quint models + narration lint
+  # -------------------------------------------------------------------------
+  specs:
+    name: specs (quint, narration)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - uses: extractions/setup-just@v2
+      - name: install quint
+        run: npm install --global @informalsystems/quint@0.32.0
+      - name: quint typecheck, tests, invariants
+        run: just specs-quint
+      - name: narration lint
+        run: python3 scripts/narration-lint.py docs/guides/narration
+
+  # -------------------------------------------------------------------------
+  # e2e that must pass on a clean machine (no chains, no Docker)
+  # -------------------------------------------------------------------------
+  e2e-unit:
+    name: e2e (mock / unit)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: [js, rust]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: actions/download-artifact@v4
+        with:
+          name: sezs-frost-payroll
+          path: crates/target/release
+      - run: chmod +x crates/target/release/sezs-frost-payroll
+      - name: frost ceremony must actually run (not skip)
+        working-directory: apps/sezs
+        run: |
+          test -x ../../crates/target/release/sezs-frost-payroll
+          node --test src/frost/admin-set.test.mjs | tee /tmp/admin-set.out
+          grep -q "pass 2" /tmp/admin-set.out
+          grep -q "skipped 0" /tmp/admin-set.out
+      - name: run mock e2e profile
+        run: ./scripts/e2e/run.sh mock
+
+  # -------------------------------------------------------------------------
+  # Pooled ict-ci. Never blocks the pipeline: a missing prebuilt is reported
+  # and the chain job simply has no ict-ci.
+  # -------------------------------------------------------------------------
+  ict-ci:
+    name: ict-ci prebuilt
+    if: github.event_name == 'schedule' || inputs.e2e_chain
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    outputs:
+      bin-dir: ${{ steps.fetch.outputs.bin-dir }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: resolve pin
+        id: pin
+        run: ./scripts/e2e/fetch-ict-ci.sh --print-pin >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        id: cache
+        with:
+          path: ${{ runner.temp }}/ict-ci
+          key: ict-ci-${{ runner.os }}-${{ steps.pin.outputs.commit }}
+      - name: fetch prebuilt (best effort)
+        id: fetch
+        continue-on-error: true
+        env:
+          ICT_CI_DEST: ${{ runner.temp }}/ict-ci
+          SEZS_ICT_CI_REBUILD: ${{ vars.SEZS_ICT_CI_REBUILD || '0' }}
+          TERP_CORE_ROOT: ${{ github.workspace }}/.terp-core
+        run: |
+          ./scripts/e2e/fetch-ict-ci.sh --dest "$ICT_CI_DEST"
+          echo "bin-dir=$ICT_CI_DEST" >> "$GITHUB_OUTPUT"
+
+  # -------------------------------------------------------------------------
+  # Lab chain e2e: dispatch / nightly only.
+  # -------------------------------------------------------------------------
+  e2e-chain:
+    name: e2e (lab chain)
+    if: github.event_name == 'schedule' || inputs.e2e_chain
+    needs: [rust, ict-ci]
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.97.1"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "crates -> crates/target"
+          key: ${{ runner.os }}-crates
+      - uses: actions/download-artifact@v4
+        with:
+          name: sezs-frost-payroll
+          path: crates/target/release
+      - run: chmod +x crates/target/release/sezs-frost-payroll
+      - name: report available lab deps
+        env:
+          ICT_CI_BIN_DIR: ${{ needs.ict-ci.outputs.bin-dir }}
+        run: |
+          ./scripts/e2e/preflight.sh --profile full || true
+      - name: run chain e2e
+        env:
+          ICT_CI_BIN_DIR: ${{ needs.ict-ci.outputs.bin-dir }}
+          SEZS_E2E_STRICT: ${{ inputs.e2e_strict && '1' || '0' }}
+          SEZS_E2E_KEEP_SESSION: "0"
+        run: ./scripts/e2e/run.sh chain
+      - name: upload session logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-chain-artifacts
+          path: |
+            e2e-artifacts
+            /tmp/sezs-session/current/logs
+          if-no-files-found: ignore
+          retention-days: 7

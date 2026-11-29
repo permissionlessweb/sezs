@@ -125,7 +125,23 @@ deps-patch-local-dry-run:
 # Aggregate check
 # ---------------------------------------------------------------------------
 
-check: typecheck test check-crates build-contracts
+check: typecheck test check-crates build-contracts deny check-ship-safe
+
+# ---------------------------------------------------------------------------
+# Supply chain
+# ---------------------------------------------------------------------------
+
+# cargo-deny over both Rust workspaces (licenses, bans, sources, advisories).
+# Policy and the per-crate exceptions live in deny.toml.
+deny:
+    cargo deny --manifest-path "{{root}}/crates/Cargo.toml" check
+    cargo deny --manifest-path "{{root}}/contracts/Cargo.toml" check
+
+# Assert the shipped binaries (sezs-server, sezs-frost-payroll) do not link
+# copyleft/BUSL crates or the legacy vulnerable TLS stack. Counterpart to the
+# deliberately permissive deny.toml exceptions.
+check-ship-safe:
+    bash "{{root}}/scripts/ci/check-ship-safe.sh"
 
 # ---------------------------------------------------------------------------
 # Docs site
@@ -208,8 +224,39 @@ env-down:
 env-health:
     bash "{{root}}/scripts/env/sezs_session_env.sh" health
 
-e2e:
-    cd "{{app}}" && node --test e2e/*.e2e.mjs
+# Build the FROST payroll desk. src/frost/admin-set.test.mjs skips its DKG
+# ceremony unless crates/target/release/sezs-frost-payroll exists.
+frost-bin:
+    cargo build --release -p sezs-frost-payroll --manifest-path "{{root}}/crates/Cargo.toml"
+
+# Pooled ict-ci binary (commit-keyed). Does not compile unless
+# SEZS_ICT_CI_REBUILD=1 is set; see scripts/e2e/fetch-ict-ci.sh.
+ict-ci:
+    bash "{{root}}/scripts/e2e/fetch-ict-ci.sh" --dest "${HOME}/.ict-rs/ict-ci"
+
+# What can this machine actually run? Exit 1 when a required profile dep is
+# missing (use --json in scripts for automation).
+e2e-preflight profile="mock":
+    bash "{{root}}/scripts/e2e/preflight.sh" --profile "{{profile}}"
+
+# Green by default: no chains, no Docker, no lab binaries. Missing
+# capabilities are reported as skips in e2e-artifacts/report.json.
+e2e-unit:
+    bash "{{root}}/scripts/e2e/run.sh" mock
+
+e2e: e2e-unit
+
+# Brings up a loopback ict-rs session and runs everything it supports.
+e2e-chain:
+    bash "{{root}}/scripts/e2e/run.sh" chain
+
+# chain + zcash + penumbra + hermes.
+e2e-full:
+    bash "{{root}}/scripts/e2e/run.sh" full
+
+# CI mode: a skip is a failure.
+e2e-strict profile="mock":
+    SEZS_E2E_STRICT=1 bash "{{root}}/scripts/e2e/run.sh" "{{profile}}"
 
 # ---------------------------------------------------------------------------
 # Optional narration / studio / walkthroughs (local only)

@@ -38,6 +38,9 @@ workspaces/*
 *.lab-logs
 *.lab-sentry
 .grok
+
+# e2e runner output (scripts/e2e/run.sh)
+e2e-artifacts/
 # local lab constant backups
 packages/utils/constants/chains.ts.bak*
 
