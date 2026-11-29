@@ -12,7 +12,7 @@ You're the coordinator issuing a payout slot. This guide covers the one-time key
 
 ## payout-02  (step)
 
-Open Participants on Admin. Under Issue a registration key, enter the act or name, then issue the key.
+Open Participants on Admin. Under Issue a registration key, enter the name or act, then issue the key.
 
 *On screen:* Issue a registration key on Admin Participants
 *Route:* `/admin`

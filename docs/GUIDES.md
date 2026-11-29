@@ -23,6 +23,12 @@ just guide-pipeline --audio            # + TTS
 just studio-serve                      # http://127.0.0.1:8787
 ```
 
+Before anything else the pipeline runs `scripts/guides/ui-audit.py --strict`:
+every `expected_ui.route` must exist as a page, and every `visible_labels`
+entry must appear in the app source. That catches a transcript that tells the
+viewer to look for a control the UI no longer has — the audit found 17 such
+claims and they are fixed.
+
 CI runs `scripts/guides/pipeline.sh --check`, which fails if a regenerated
 transcript or studio page differs from what is committed.
 

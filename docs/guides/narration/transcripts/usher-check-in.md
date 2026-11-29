@@ -19,7 +19,7 @@ Start with the guest. They open the ticket page and hold up the QR.
 
 ## checkin-03  (step)
 
-On your device, open Check-in. Use the Door panel once your usher session is open.
+On your device, open Check-in and find the Door panel. Your usher session is already signed in.
 
 *On screen:* Usher opens /check-in
 *Route:* `/check-in`
@@ -33,7 +33,7 @@ Select Open camera, or Scan a ticket photo. Point it at the guest's QR.
 
 ## checkin-05  (step)
 
-The page builds the door proof on this phone. Give it a few seconds.
+The panel shows Building the door proof… and works for a few seconds.
 
 *On screen:* Wait for Building the door proof…
 *Route:* `/check-in`
@@ -47,7 +47,7 @@ Select Authorize with Zafu, then confirm the signature on the usher device.
 
 ## checkin-07  (step)
 
-Read the door note. Success means you admit the guest. A refusal means the ticket is unpaid, already used, or you're not authorized.
+Read the door note. Admitted means you let the guest in. A refusal means the ticket is unpaid, used, or you're not authorized.
 
 *On screen:* Read the door note (admitted or refused)
 *Route:* `/check-in`
@@ -66,4 +66,4 @@ That's the door flow. Move to the next guest whenever a new QR is ready.
 *On screen:* Title card
 
 ---
-Estimated speech: 60.0s at 140 wpm
+Estimated speech: 60.5s at 140 wpm

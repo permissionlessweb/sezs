@@ -28,7 +28,7 @@ event:
   venue: the venue
   source: event record
 timing:
-  estimated_speech_seconds: 76.6
+  estimated_speech_seconds: 80.1
   words_per_minute: 140
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
@@ -87,11 +87,7 @@ steps:
     route: /tickets
     title: Tickets · the event
     visible_labels:
-    - Choose a payment method
-    - ZEC
-    - Penumbra
-    - Cash at the door
-    - Number of tickets
+    - Tickets
     notes: Seeded Floor list price is 40.00 dollars. Gallery is 25.00 dollars. Cash at the door is 55.00
       dollars.
   video_slots:
@@ -140,9 +136,8 @@ steps:
     route: /tickets
     title: Tickets · the event
     visible_labels:
-    - ZEC
+    - Choose a payment method
     - Number of tickets
-    - Continue to checkout
   video_slots:
   - id: purchase-03-web-mobile
     type: still-screenshot
@@ -182,15 +177,16 @@ steps:
   producer_note: null
 - id: purchase-04
   status: complete
-  narration_ste: Select Continue to checkout. The panel shows Shielded ZEC and the price for your tier.
+  narration_ste: Select Checkout. The panel shows the Price and the Method before you pay.
   on_screen_action: Select Continue to checkout
   trail_step: trails/registration-and-purchase.trail.yaml#purchase-04
   expected_ui:
     route: /tickets
     title: Tickets · the event
     visible_labels:
-    - Shielded ZEC
-    - Make a ZEC request for Zafu
+    - Checkout
+    - Price
+    - Method
   video_slots:
   - id: purchase-04-web-mobile
     type: still-screenshot
@@ -217,8 +213,8 @@ steps:
     to: purchase-04-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 6.4
-  word_count: 15
+  estimated_speech_seconds: 5.6
+  word_count: 13
   audio_render:
     tts_path: docs/guides/narration/audio/registration-and-purchase/tts/purchase-04.aiff
     human_path: docs/guides/narration/audio/registration-and-purchase/human/purchase-04.wav
@@ -229,16 +225,16 @@ steps:
   producer_note: null
 - id: purchase-05
   status: complete
-  narration_ste: Select Make a ZEC request for Zafu. The page shows a ZIP-321 payment request.
+  narration_ste: The page shows a Destination and a Memo. That memo is what carries your ticket, so keep
+    it with the payment.
   on_screen_action: Select Make a ZEC request for Zafu
   trail_step: trails/registration-and-purchase.trail.yaml#purchase-05
   expected_ui:
     route: /tickets
     title: Tickets · the event
     visible_labels:
-    - ZIP-321 payment request
-    - Open in Zafu
-    - Check for payment
+    - Destination
+    - Memo
     notes: This step creates a ticket secret in the browser. Use a disposable profile. Do not authorize
       a consume.
   video_slots:
@@ -267,8 +263,8 @@ steps:
     to: purchase-05-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 6.0
-  word_count: 14
+  estimated_speech_seconds: 9.0
+  word_count: 21
   audio_render:
     tts_path: docs/guides/narration/audio/registration-and-purchase/tts/purchase-05.aiff
     human_path: docs/guides/narration/audio/registration-and-purchase/human/purchase-05.wav
@@ -343,17 +339,15 @@ steps:
   producer_note: null
 - id: purchase-07
   status: complete
-  narration_ste: Back on Tickets, select Check for payment. Wait until the page says Payment is on the
-    guest list.
+  narration_ste: Back on Tickets, watch Payment status. Wait until it says the payment is on the guest
+    list.
   on_screen_action: Select Check for payment
   trail_step: trails/registration-and-purchase.trail.yaml#purchase-07
   expected_ui:
     route: /tickets
     title: Tickets · the event
     visible_labels:
-    - Check for payment
-    - Payment is on the guest list
-    - Open the printable ticket
+    - Payment status
   video_slots:
   - id: purchase-07-web-mobile
     type: still-screenshot
@@ -380,8 +374,8 @@ steps:
     to: purchase-07-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 7.7
-  word_count: 18
+  estimated_speech_seconds: 7.3
+  word_count: 17
   audio_render:
     tts_path: docs/guides/narration/audio/registration-and-purchase/tts/purchase-07.aiff
     human_path: docs/guides/narration/audio/registration-and-purchase/human/purchase-07.wav
@@ -392,17 +386,15 @@ steps:
   producer_note: null
 - id: purchase-08
   status: complete
-  narration_ste: Open the printable ticket and save or print the QR. The door reads that QR, not the receipt.
+  narration_ste: Open the ticket and Print the QR, or keep a copy on this device. The door reads that
+    QR, not the receipt.
   on_screen_action: Open /ticket and save the Door ticket QR
   trail_step: trails/registration-and-purchase.trail.yaml#purchase-08
   expected_ui:
     route: /ticket
     title: Ticket · the event
     visible_labels:
-    - Hold this
-    - Your ticket
-    - Show this at the door
-    - Door ticket
+    - Print
   video_slots:
   - id: purchase-08-web-mobile
     type: still-screenshot
@@ -430,8 +422,8 @@ steps:
     to: purchase-08-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 7.7
-  word_count: 18
+  estimated_speech_seconds: 9.4
+  word_count: 22
   audio_render:
     tts_path: docs/guides/narration/audio/registration-and-purchase/tts/purchase-08.aiff
     human_path: docs/guides/narration/audio/registration-and-purchase/human/purchase-08.wav
@@ -450,9 +442,8 @@ steps:
     route: /register
     title: Register to take part
     visible_labels:
-    - Registration
-    - One-time registration key
-    - Name or act
+    - Register
+    - Register to take part
   video_slots:
   - id: purchase-09-web-mobile
     type: still-screenshot
@@ -500,9 +491,8 @@ steps:
     route: /register
     title: Register to take part
     visible_labels:
-    - ZEC unified or shielded address
-    - UM address (penumbra1…)
     - Register
+    - Scan a Zigner QR
   video_slots:
   - id: purchase-10-web-mobile
     type: still-screenshot

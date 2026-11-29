@@ -21,7 +21,7 @@ event:
   venue: the venue
   source: event record
 timing:
-  estimated_speech_seconds: 45.9
+  estimated_speech_seconds: 45.4
   words_per_minute: 140
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
@@ -72,7 +72,7 @@ steps:
     take: null
 - id: zirc-02
   status: complete
-  narration_ste: Open Admin and choose Usher chat. Look for the Usher channel panel.
+  narration_ste: Open Admin and choose Usher chat. That section is the staff channel.
   on_screen_action: Open /admin and find Usher chat
   trail_step: trails/usher-zirc-chat.trail.yaml#zirc-02
   expected_ui:
@@ -80,8 +80,6 @@ steps:
     title: Admin · The event
     visible_labels:
     - Usher chat
-    - Usher channel
-    - Sign in with ZID
   video_slots:
   - id: zirc-02-web-mobile
     type: still-screenshot
@@ -121,17 +119,14 @@ steps:
   producer_note: null
 - id: zirc-03
   status: complete
-  narration_ste: Select Sign in with ZID, then enter the Usher seat. Select Register ZID on the usher
-    set.
+  narration_ste: Pick your Seat. The session you signed in with decides whether the channel opens.
   on_screen_action: Sign in with ZID and register the seat
   trail_step: trails/usher-zirc-chat.trail.yaml#zirc-03
   expected_ui:
     route: /admin
     title: Admin · The event
     visible_labels:
-    - Sign in with ZID
-    - Usher seat
-    - Register ZID on the usher set
+    - Seat
   video_slots:
   - id: zirc-03-web-mobile
     type: still-screenshot
@@ -172,8 +167,8 @@ steps:
     to: zirc-03-wallet
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 7.3
-  word_count: 17
+  estimated_speech_seconds: 6.0
+  word_count: 14
   audio_render:
     tts_path: docs/guides/narration/audio/usher-zirc-chat/tts/zirc-03.aiff
     human_path: docs/guides/narration/audio/usher-zirc-chat/human/zirc-03.wav
@@ -184,15 +179,14 @@ steps:
   producer_note: null
 - id: zirc-04
   status: complete
-  narration_ste: Select Create or rotate sealed room. Wait until the panel shows a current room.
+  narration_ste: Wait for the panel to leave Locked. The app seals the room; you don't create it by hand.
   on_screen_action: Select Create or rotate sealed room
   trail_step: trails/usher-zirc-chat.trail.yaml#zirc-04
   expected_ui:
     route: /admin
     title: Admin · The event
     visible_labels:
-    - Create or rotate sealed room
-    - Room is current
+    - Locked
     notes: openLabRoom in apps/sezs/src/zafu/zirc-lab.mjs. Membership change means a new room.
   video_slots:
   - id: zirc-04-web-mobile
@@ -221,8 +215,8 @@ steps:
     to: zirc-04-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 6.0
-  word_count: 14
+  estimated_speech_seconds: 7.7
+  word_count: 18
   audio_render:
     tts_path: docs/guides/narration/audio/usher-zirc-chat/tts/zirc-04.aiff
     human_path: docs/guides/narration/audio/usher-zirc-chat/human/zirc-04.wav
@@ -233,16 +227,14 @@ steps:
   producer_note: null
 - id: zirc-05
   status: complete
-  narration_ste: Type an Usher message and select Send. Read the reply in the usher log, and never send
-    a ticket secret.
+  narration_ste: Type a Message and send it. Read replies in the same panel, and never send a ticket secret.
   on_screen_action: Enter Usher message and select Send
   trail_step: trails/usher-zirc-chat.trail.yaml#zirc-05
   expected_ui:
     route: /admin
     title: Admin · The event
     visible_labels:
-    - Usher message
-    - Send
+    - Message
   video_slots:
   - id: zirc-05-web-mobile
     type: still-screenshot
@@ -270,8 +262,8 @@ steps:
     to: zirc-05-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 8.6
-  word_count: 20
+  estimated_speech_seconds: 7.7
+  word_count: 18
   audio_render:
     tts_path: docs/guides/narration/audio/usher-zirc-chat/tts/zirc-05.aiff
     human_path: docs/guides/narration/audio/usher-zirc-chat/human/zirc-05.wav

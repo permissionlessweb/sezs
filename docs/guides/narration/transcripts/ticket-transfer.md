@@ -12,7 +12,7 @@ You're the guest holding a ticket in this browser. This guide sends a sealed cop
 
 ## transfer-02  (step)
 
-Open the ticket page and find the Tickets and transfers section.
+Open the ticket page and find the ticket you want to send.
 
 *On screen:* Open /ticket
 *Route:* `/ticket`
@@ -26,7 +26,7 @@ If the ticket isn't sealed yet, select Keep a copy for this device. Confirm the 
 
 ## transfer-04  (step)
 
-Enter your friend's ZID pubkey under Send a copy to a friend's ZID. Select Send copy.
+Enter your friend's ZID pubkey, then select Send copy.
 
 *On screen:* Enter Friend ZID pubkey and select Send copy
 *Route:* `/ticket`
@@ -38,4 +38,4 @@ The sealed copy is on its way. Your original ticket still works on this device.
 *On screen:* Title card
 
 ---
-Estimated speech: 33.0s at 140 wpm
+Estimated speech: 30.4s at 140 wpm

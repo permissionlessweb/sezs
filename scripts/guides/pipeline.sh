@@ -44,6 +44,9 @@ python3 scripts/narration-validate.py
 log "voice lint"
 python3 scripts/narration-lint.py docs/guides/narration
 
+log "ui accuracy (routes + labels against app source)"
+python3 scripts/guides/ui-audit.py --strict
+
 log "transcripts"
 python3 scripts/guides/transcript.py "${guides[@]}"
 

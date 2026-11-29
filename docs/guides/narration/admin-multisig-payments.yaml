@@ -23,7 +23,7 @@ event:
   venue: the venue
   source: event record
 timing:
-  estimated_speech_seconds: 45.8
+  estimated_speech_seconds: 44.2
   words_per_minute: 140
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
@@ -75,16 +75,15 @@ steps:
     take: null
 - id: admin-02
   status: complete
-  narration_ste: Open Admin, then the Holders tab. The page tells you how many holders must agree.
+  narration_ste: Open Admin and choose Roster. The seats show how many holders must agree on a payout.
   on_screen_action: Open /admin and the Holders tab
   trail_step: trails/admin-multisig-payments.trail.yaml#admin-02
   expected_ui:
     route: /admin
     title: Admin · The event
     visible_labels:
-    - Holders
-    - Participants
-    - group key
+    - Roster
+    - Seat
   video_slots:
   - id: admin-02-web-mobile
     type: still-screenshot
@@ -112,8 +111,8 @@ steps:
     to: admin-02-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 6.4
-  word_count: 15
+  estimated_speech_seconds: 6.9
+  word_count: 16
   audio_render:
     tts_path: docs/guides/narration/audio/admin-multisig-payments/tts/admin-02.aiff
     human_path: docs/guides/narration/audio/admin-multisig-payments/human/admin-02.wav
@@ -124,8 +123,7 @@ steps:
   producer_note: null
 - id: admin-03
   status: complete
-  narration_ste: Open Participants to see the payout addresses on the roster. When you're ready, select
-    Propose batch.
+  narration_ste: Open Participants to review payout addresses, then open Payout batch.
   on_screen_action: Open Participants and select Propose batch
   trail_step: trails/admin-multisig-payments.trail.yaml#admin-03
   expected_ui:
@@ -134,7 +132,6 @@ steps:
     visible_labels:
     - Participants
     - Payout batch
-    - Propose batch
   video_slots:
   - id: admin-03-web-mobile
     type: still-screenshot
@@ -162,8 +159,8 @@ steps:
     to: admin-03-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 6.9
-  word_count: 16
+  estimated_speech_seconds: 4.3
+  word_count: 10
   audio_render:
     tts_path: docs/guides/narration/audio/admin-multisig-payments/tts/admin-03.aiff
     human_path: docs/guides/narration/audio/admin-multisig-payments/human/admin-03.wav
@@ -174,16 +171,16 @@ steps:
   producer_note: null
 - id: admin-04
   status: complete
-  narration_ste: Select Sign with FROST, then confirm the signature on the device. Once the batch shows
-    signed, select Execute payouts.
+  narration_ste: Sign the batch with FROST and watch Status. The batch moves on when every holder has
+    signed.
   on_screen_action: Select Sign with FROST, then Execute payouts
   trail_step: trails/admin-multisig-payments.trail.yaml#admin-04
   expected_ui:
     route: /admin
     title: Admin · The event
     visible_labels:
-    - Sign with FROST
-    - Execute payouts
+    - Payout batch
+    - Status
   video_slots:
   - id: admin-04-web-mobile
     type: still-screenshot
@@ -225,8 +222,8 @@ steps:
     to: admin-04-wallet
     type: cut
     duration_seconds: 0.5
-  estimated_speech_seconds: 8.1
-  word_count: 19
+  estimated_speech_seconds: 7.3
+  word_count: 17
   audio_render:
     tts_path: docs/guides/narration/audio/admin-multisig-payments/tts/admin-04.aiff
     human_path: docs/guides/narration/audio/admin-multisig-payments/human/admin-04.wav
@@ -237,16 +234,15 @@ steps:
   producer_note: null
 - id: admin-05
   status: gap
-  narration_ste: There's no DAO payout screen, and you don't need one. You propose from Admin, sign with
-    FROST, then execute.
+  narration_ste: There's no DAO payout screen, and you don't need one. You propose from Payout batch,
+    sign with FROST, then the batch moves.
   on_screen_action: No DAO payout UI in the current app
   trail_step: trails/admin-multisig-payments.trail.yaml#admin-05
   expected_ui:
     route: /admin
     title: Admin · The event
     visible_labels:
-    - Holders
-    - Participants
+    - Payout batch
   video_slots:
   - id: admin-05-title
     type: title-card
@@ -288,8 +284,8 @@ steps:
     to: admin-05-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 8.1
-  word_count: 19
+  estimated_speech_seconds: 9.4
+  word_count: 22
   audio_render:
     tts_path: docs/guides/narration/audio/admin-multisig-payments/tts/admin-05.aiff
     human_path: docs/guides/narration/audio/admin-multisig-payments/human/admin-05.wav

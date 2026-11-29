@@ -12,28 +12,28 @@ You're the holder who approves payouts. This guide takes one FROST batch from pr
 
 ## admin-02  (step)
 
-Open Admin, then the Holders tab. The page tells you how many holders must agree.
+Open Admin and choose Roster. The seats show how many holders must agree on a payout.
 
 *On screen:* Open /admin and the Holders tab
 *Route:* `/admin`
 
 ## admin-03  (step)
 
-Open Participants to see the payout addresses on the roster. When you're ready, select Propose batch.
+Open Participants to review payout addresses, then open Payout batch.
 
 *On screen:* Open Participants and select Propose batch
 *Route:* `/admin`
 
 ## admin-04  (step)
 
-Select Sign with FROST, then confirm the signature on the device. Once the batch shows signed, select Execute payouts.
+Sign the batch with FROST and watch Status. The batch moves on when every holder has signed.
 
 *On screen:* Select Sign with FROST, then Execute payouts
 *Route:* `/admin`
 
 ## admin-05  (step)
 
-There's no DAO payout screen, and you don't need one. You propose from Admin, sign with FROST, then execute.
+There's no DAO payout screen, and you don't need one. You propose from Payout batch, sign with FROST, then the batch moves.
 
 *On screen:* No DAO payout UI in the current app
 *Route:* `/admin`
@@ -46,4 +46,4 @@ When the batch shows executed, the payouts are done. Come back to Admin any time
 *On screen:* Title card
 
 ---
-Estimated speech: 45.8s at 140 wpm
+Estimated speech: 44.2s at 140 wpm

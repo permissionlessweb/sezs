@@ -22,7 +22,7 @@ event:
   venue: the venue
   source: event record
 timing:
-  estimated_speech_seconds: 33.0
+  estimated_speech_seconds: 30.4
   words_per_minute: 140
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
@@ -74,16 +74,14 @@ steps:
     take: null
 - id: transfer-02
   status: complete
-  narration_ste: Open the ticket page and find the Tickets and transfers section.
+  narration_ste: Open the ticket page and find the ticket you want to send.
   on_screen_action: Open /ticket
   trail_step: trails/ticket-transfer.trail.yaml#transfer-02
   expected_ui:
     route: /ticket
     title: Ticket · the event
     visible_labels:
-    - Tickets and transfers
-    - Keep a copy for this device
-    - Send a copy to a friend’s ZID
+    - Tickets
   video_slots:
   - id: transfer-02-web-mobile
     type: still-screenshot
@@ -111,8 +109,8 @@ steps:
     to: transfer-02-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 4.7
-  word_count: 11
+  estimated_speech_seconds: 5.1
+  word_count: 12
   audio_render:
     tts_path: docs/guides/narration/audio/ticket-transfer/tts/transfer-02.aiff
     human_path: docs/guides/narration/audio/ticket-transfer/human/transfer-02.wav
@@ -132,7 +130,6 @@ steps:
     title: Ticket · the event
     visible_labels:
     - Keep a copy for this device
-    - This ticket can be opened again with your passkey.
   video_slots:
   - id: transfer-03-web-mobile
     type: still-screenshot
@@ -185,15 +182,13 @@ steps:
   producer_note: null
 - id: transfer-04
   status: complete
-  narration_ste: Enter your friend's ZID pubkey under Send a copy to a friend's ZID. Select Send copy.
+  narration_ste: Enter your friend's ZID pubkey, then select Send copy.
   on_screen_action: Enter Friend ZID pubkey and select Send copy
   trail_step: trails/ticket-transfer.trail.yaml#transfer-04
   expected_ui:
     route: /ticket
     title: Ticket · the event
     visible_labels:
-    - Send a copy to a friend’s ZID
-    - Friend ZID pubkey
     - Send copy
   video_slots:
   - id: transfer-04-web-mobile
@@ -222,8 +217,8 @@ steps:
     to: transfer-04-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 6.9
-  word_count: 16
+  estimated_speech_seconds: 3.9
+  word_count: 9
   audio_render:
     tts_path: docs/guides/narration/audio/ticket-transfer/tts/transfer-04.aiff
     human_path: docs/guides/narration/audio/ticket-transfer/human/transfer-04.wav

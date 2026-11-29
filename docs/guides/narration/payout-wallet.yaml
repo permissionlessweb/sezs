@@ -74,7 +74,7 @@ steps:
     take: null
 - id: payout-02
   status: complete
-  narration_ste: Open Participants on Admin. Under Issue a registration key, enter the act or name, then
+  narration_ste: Open Participants on Admin. Under Issue a registration key, enter the name or act, then
     issue the key.
   on_screen_action: Issue a registration key on Admin Participants
   trail_step: trails/payout-wallet.trail.yaml#payout-02
@@ -84,7 +84,7 @@ steps:
     visible_labels:
     - Participants
     - Issue a registration key
-    - act or name
+    - Name
     notes: The plaintext key is shown once and is not stored. Do not leave it in a published still.
   video_slots:
   - id: payout-02-web-mobile
@@ -133,8 +133,8 @@ steps:
     route: /register
     title: Register to take part
     visible_labels:
-    - One-time registration key
-    - Name or act
+    - Register
+    - Register to take part
     - Scan a Zigner QR
   video_slots:
   - id: payout-03-web-mobile
@@ -183,8 +183,6 @@ steps:
     route: /register
     title: Register to take part
     visible_labels:
-    - ZEC unified or shielded address
-    - UM address (penumbra1…)
     - Register
   video_slots:
   - id: payout-04-web-mobile

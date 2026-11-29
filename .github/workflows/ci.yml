@@ -195,6 +195,8 @@ jobs:
         run: node --test tools/release/test/release.test.mjs
       - name: release exercise (s3 stub)
         run: node tools/release/local/exercise.mjs
+      - name: guide ui audit (routes + labels)
+        run: .venv/bin/python scripts/guides/ui-audit.py --strict
       - name: guide pipeline (schema, voice, transcripts, studio)
         run: .venv/bin/python scripts/narration-validate.py && .venv/bin/python scripts/narration-lint.py docs/guides/narration && python3 scripts/guides/transcript.py && python3 scripts/studio-generate.py && python3 scripts/studio-lint.py
         env:

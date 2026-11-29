@@ -158,10 +158,8 @@ steps:
     route: /keys
     title: Keys · the event
     visible_labels:
+    - Keys
     - Ways to sign in
-    - Zafu
-    - Zafu passkey
-    - This browser
   video_slots:
   - id: install-04-web-mobile
     type: still-screenshot
@@ -213,11 +211,6 @@ steps:
     title: Keys · the event
     visible_labels:
     - Sign in
-    - Log in with Zafu
-    - Zafu passkey
-    - This browser
-    - Your devices
-    - Unlock policy
   video_slots:
   - id: install-05-web-mobile
     type: still-screenshot

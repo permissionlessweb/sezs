@@ -26,14 +26,14 @@ Choose ZEC as the payment method. Set the ticket count to one.
 
 ## purchase-04  (step)
 
-Select Continue to checkout. The panel shows Shielded ZEC and the price for your tier.
+Select Checkout. The panel shows the Price and the Method before you pay.
 
 *On screen:* Select Continue to checkout
 *Route:* `/tickets`
 
 ## purchase-05  (step)
 
-Select Make a ZEC request for Zafu. The page shows a ZIP-321 payment request.
+The page shows a Destination and a Memo. That memo is what carries your ticket, so keep it with the payment.
 
 *On screen:* Select Make a ZEC request for Zafu
 *Route:* `/tickets`
@@ -47,14 +47,14 @@ Open the request in Zafu, or scan it with Zashi or Ywallet. Confirm the payment 
 
 ## purchase-07  (step)
 
-Back on Tickets, select Check for payment. Wait until the page says Payment is on the guest list.
+Back on Tickets, watch Payment status. Wait until it says the payment is on the guest list.
 
 *On screen:* Select Check for payment
 *Route:* `/tickets`
 
 ## purchase-08  (step)
 
-Open the printable ticket and save or print the QR. The door reads that QR, not the receipt.
+Open the ticket and Print the QR, or keep a copy on this device. The door reads that QR, not the receipt.
 
 *On screen:* Open /ticket and save the Door ticket QR
 *Route:* `/ticket`
@@ -80,4 +80,4 @@ You have a ticket QR for the door. If you registered payout addresses, they're o
 *On screen:* Title card
 
 ---
-Estimated speech: 76.6s at 140 wpm
+Estimated speech: 80.1s at 140 wpm

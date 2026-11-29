@@ -253,7 +253,8 @@ steps:
     route: /tickets
     title: Tickets · the event
     visible_labels:
-    - Pay with ZEC
+    - Tickets
+    - Choose a payment method
   video_slots:
   - id: peer-07-web-desktop
     type: still-screenshot

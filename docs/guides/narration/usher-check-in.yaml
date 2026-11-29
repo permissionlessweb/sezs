@@ -29,7 +29,7 @@ event:
   venue: the venue
   source: event record
 timing:
-  estimated_speech_seconds: 60.0
+  estimated_speech_seconds: 60.5
   words_per_minute: 140
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
@@ -87,11 +87,7 @@ steps:
   expected_ui:
     route: /ticket
     title: Ticket · the event
-    visible_labels:
-    - Hold this
-    - Your ticket
-    - Show this at the door
-    - Door ticket
+    visible_labels: []
   video_slots:
   - id: checkin-02-web-mobile
     type: still-screenshot
@@ -131,18 +127,16 @@ steps:
   producer_note: null
 - id: checkin-03
   status: complete
-  narration_ste: On your device, open Check-in. Use the Door panel once your usher session is open.
+  narration_ste: On your device, open Check-in and find the Door panel. Your usher session is already
+    signed in.
   on_screen_action: Usher opens /check-in
   trail_step: trails/sezs-speakeasy/usher-checkin/trail.yaml#checkin-03
   expected_ui:
     route: /check-in
     title: Check-in · the event
     visible_labels:
-    - Check-in
-    - Your ticket
     - Door
-    - Open camera
-    - Scan a ticket photo
+    - Scan guest ticket QR
     notes: UsherDoor renders only when isSignedInUsher is true. Guests still see CheckInPanel and TicketVault
       with intent door.
   video_slots:
@@ -172,8 +166,8 @@ steps:
     to: checkin-03-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 6.4
-  word_count: 15
+  estimated_speech_seconds: 7.3
+  word_count: 17
   audio_render:
     tts_path: docs/guides/narration/audio/usher-check-in/tts/checkin-03.aiff
     human_path: docs/guides/narration/audio/usher-check-in/human/checkin-03.wav
@@ -191,9 +185,9 @@ steps:
     route: /check-in
     title: Check-in · the event
     visible_labels:
+    - Scan guest ticket QR
     - Open camera
     - Scan a ticket photo
-    - Scan guest ticket QR
   video_slots:
   - id: checkin-04-web-mobile
     type: still-screenshot
@@ -248,7 +242,7 @@ steps:
   producer_note: null
 - id: checkin-05
   status: complete
-  narration_ste: The page builds the door proof on this phone. Give it a few seconds.
+  narration_ste: The panel shows Building the door proof… and works for a few seconds.
   on_screen_action: Wait for Building the door proof…
   trail_step: trails/sezs-speakeasy/usher-checkin/trail.yaml#checkin-05
   expected_ui:
@@ -284,8 +278,8 @@ steps:
     to: checkin-05-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 6.0
-  word_count: 14
+  estimated_speech_seconds: 5.6
+  word_count: 13
   audio_render:
     tts_path: docs/guides/narration/audio/usher-check-in/tts/checkin-05.aiff
     human_path: docs/guides/narration/audio/usher-check-in/human/checkin-05.wav
@@ -359,15 +353,15 @@ steps:
   producer_note: null
 - id: checkin-07
   status: complete
-  narration_ste: Read the door note. Success means you admit the guest. A refusal means the ticket is
-    unpaid, already used, or you're not authorized.
+  narration_ste: Read the door note. Admitted means you let the guest in. A refusal means the ticket is
+    unpaid, used, or you're not authorized.
   on_screen_action: Read the door note (admitted or refused)
   trail_step: trails/sezs-speakeasy/usher-checkin/trail.yaml#checkin-07
   expected_ui:
     route: /check-in
     title: Check-in · the event
     visible_labels:
-    - Door
+    - Admitted
     notes: The note is in data-door-note. Classes is-admitted and is-refused style the card.
   video_slots:
   - id: checkin-07-web-mobile
@@ -416,8 +410,6 @@ steps:
     title: Check-in · the event
     visible_labels:
     - Next guest
-    - Open camera
-    - Scan a ticket photo
   video_slots:
   - id: checkin-08-web-mobile
     type: still-screenshot
