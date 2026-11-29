@@ -7,18 +7,18 @@ pointer". It covers the web app, the docs site, and the runtime binaries.
 Nothing here needs a store credential on the machine that builds. The broker
 owns writes; the zigner owns authorization.
 
-## 0a. Reach deploy-host (tunnel)
+## 0a. Reach the deploy host (tunnel)
 
-deploy-host binds its services to loopback, so drive a release through a tunnel
+the deploy host binds its services to loopback, so drive a release through a tunnel
 rather than exposing them. The CLI prefers the LAN, then falls back to the WAN
 chain (`jump-a`, then `jump-b` for redundancy):
 
 ```bash
 tools/ops/install.sh                  # links sezs-tunnel / sezs-release-static
-sezs-tunnel up                        # LAN if reachable, else ssh -J <wan> deploy-host
+sezs-tunnel up                        # LAN if reachable, else ssh -J <wan> the deploy host
 eval "$(sezs-tunnel env)"             # SEZS_BROKER_URL, SEZS_S3_ENDPOINT, SEZS_HEALTH_URL
 sezs-tunnel status                    # pid, route, per-port reachability
-sezs-tunnel exec -- sudo nginx -t     # run a command on deploy-host through the route
+sezs-tunnel exec -- sudo nginx -t     # run a command on the deploy host through the route
 sezs-tunnel down
 ```
 
@@ -38,12 +38,12 @@ SEZS_TUNNEL_WAN_MODE=direct sezs-tunnel up   # when the WAN alias IS the box
 Host jump-a
   HostName <wan-host-or-ip>
   User <user>
-  IdentityFile ~/.ssh/id_ed25519_deploy_20261024
+  IdentityFile ~/.ssh/id_ed25519_the deploy host_20261024
 
 Host jump-b
   HostName <second-wan-host>
   User <user>
-  IdentityFile ~/.ssh/id_ed25519_deploy_20261024
+  IdentityFile ~/.ssh/id_ed25519_the deploy host_20261024
 ```
 
 `tools/ops/test-tunnel.sh` covers the selection order with a stub `ssh`, so the

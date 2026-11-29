@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Broker entrypoint. All configuration comes from the environment so the same
- * code runs in the local harness and on deploy-host.
+ * code runs in the local harness and on the deploy host.
  */
 import { readFileSync } from 'node:fs'
 

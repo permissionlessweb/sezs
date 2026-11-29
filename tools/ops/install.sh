@@ -4,7 +4,7 @@
 #   tools/ops/install.sh
 #
 # Links, never copies, so the repo stays the source of truth:
-#   sezs-tunnel          loopback tunnel to deploy-host (LAN or WAN jump)
+#   sezs-tunnel          loopback tunnel to the deploy host (optional jump host)
 #   sezs-release-static  publish app + docs through the broker
 #   sezs-release         manifest/sign/upload/promote/rollback CLI
 set -euo pipefail

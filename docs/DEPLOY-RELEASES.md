@@ -5,12 +5,12 @@ Local-only branch; nothing pushed.
 
 ## 1. What exists today
 
-Evidence is from this tree; deploy-host itself was not inspected. Items inferred from
+Evidence is from this tree; the deploy host itself was not inspected. Items inferred from
 checked-in deployment files are marked.
 
 | Surface | Served by | Evidence |
 | --- | --- | --- |
-| `https://permissionless.money/alpha/sezs/` | nginx on **deploy-host** → MinIO object proxy | `sezs-app/deploy/nginx/deploy-host-alpha-sezs.inc` lines 150-190 |
+| `https://permissionless.money/alpha/sezs/` | nginx on **the deploy host** → MinIO object proxy | `deploy/release/nginx/alpha-sezs.template.conf` lines 150-190 |
 | `https://permissionless.money/alpha/sezs/docs/` | same | ib. lines 103-148 |
 | `https://permissionless.money/alpha/sezs/api/*` | nginx → `127.0.0.1:3058` (sezs-server) | ib. lines 11-101 |
 | Object store | MinIO at `127.0.0.1:9000`, buckets `snapshots static upgrades releases` | `terp-core/crates/minio-ipfs/rootfs/usr/local/bin/bootstrap.sh:24` |
@@ -47,7 +47,7 @@ hosts, and replacing MinIO. Also not in v1: automatic DB migrations.
 | G3 | Deploys overwrite live objects in place. No version directory, no pointer. | inc lines 103-190 are fixed paths | No atomic publish; rollback = re-upload; users can see mixed versions mid-upload |
 | G4 | `static-site.sh` is written for AWS (`aws s3 sync --delete`, OIDC). | `scripts/deploy/static-site.sh` | Wrong target, and `--delete` against a live prefix is the opposite of atomic |
 | G5 | CI holds standing credentials: `AWS_ROLE_ARN` and `SEZS_SSH_KEY`. | `.github/workflows/deploy.yml` | Violates the stated posture; a leaked secret can publish or restart prod |
-| G6 | The only systemd unit in the tree runs the **Node** server, not the Rust `sezs-server` our swap script ships. Confirm against deploy-host before Phase 4. | `sezs-session.service` `ExecStart=/opt/sezs-session/bin/node ...` | The swap would deploy a binary nothing runs |
+| G6 | The only systemd unit in the tree runs the **Node** server, not the Rust `sezs-server` our swap script ships. Confirm against the deploy host before Phase 4. | `sezs-session.service` `ExecStart=/opt/sezs-session/bin/node ...` | The swap would deploy a binary nothing runs |
 | G7 | No verification after upload, no signed record of what was deployed. | — | A truncated upload or a mutation in the store is undetectable |
 | G8 | nginx hardcodes the object path; 7 static `proxy_pass` lines must change for any layout change. | inc | Layout migration is error-prone; no channel (canary/beta/stable) |
 | G9 | ~~Client API base escapes the alpha prefix.~~ **Fixed:** every call goes through `apiUrl()` (`src/api/base.ts`), which adds `<base>/api`; a guard test fails on any bare `fetch('/sezs/...')`. | The app builds with `basePath=/alpha/sezs` and fetches absolute `/sezs/v2/...`; nginx maps only `/alpha/sezs/api/…` → `127.0.0.1:3058/`. A build that does not set `NEXT_PUBLIC_SEZS_FROST_INBOX=/alpha/sezs/api` therefore calls `permissionless.money/sezs/...`. | `next.config.js:3-12`, `src/auth/session.ts:134-149`, `src/pay/invoice.ts:35`, inc lines 80-101 | Checkout/payroll 404 in production unless the env is set; a deploy could ship this silently |
@@ -60,7 +60,7 @@ hosts, and replacing MinIO. Also not in v1: automatic DB migrations.
 ### 4.1 Components
 
 ```
- CI (hot, no write key)                    deploy-host (trusted host)
+ CI (hot, no write key)                    the deploy host (trusted host)
  ─────────────────────                     ─────────────────────────────────
  build + hash files                        release-broker  (loopback :9444)
    │ release.json                                 │ verify signature
@@ -175,8 +175,8 @@ for; the shared `static` bucket is untouched.
 | --- | --- | --- |
 | GitHub Actions | AWS role (S3 write) + SSH key (root-ish) | **none** of these; only a short-lived `upload_token` from the broker, plus OIDC to reach the broker if it is behind an IdP |
 | Zigner | chain grants only | also signs release digests; key never leaves the device |
-| deploy-host broker | — | MinIO root or a `sezs-static/*` + `releases/sezs/*` writer key, root-owned file |
-| deploy-host agent | — | sudoers entry limited to `systemctl restart sezs-*` and `ln`/`mv` under `/srv/sezs` |
+| the deploy host broker | — | MinIO root or a `sezs-static/*` + `releases/sezs/*` writer key, root-owned file |
+| the deploy host agent | — | sudoers entry limited to `systemctl restart sezs-*` and `ln`/`mv` under `/srv/sezs` |
 
 ## 5. Rollout plan
 
@@ -187,7 +187,7 @@ Phase 3.
 | --- | --- | --- |
 | **0. Local exercise** | `docker compose` MinIO (exists) + broker + `sezs-zigner --dev` (software key) + nginx container; `scripts/deploy/release.sh --local` | deploy, promote, rollback, tamper, replay, and scope tests pass (see §6) |
 | **1. Fix the client base path (G9)** | one `apiBase()` in the app; build with `base_path` in the smoke gate | `tsc`, unit tests, and a served-page check that every fetch resolves under `/alpha/sezs/api` |
-| **2. deploy-host canary** | broker on `:9444`, `sezs-static` bucket, nginx `/alpha/sezs-next/` location + channel file, docs built separately (G10) | canary serves the same pages as prod; digest verification passes; `nginx -t` clean |
+| **2. the deploy host canary** | broker on `:9444`, `sezs-static` bucket, nginx `/alpha/sezs-next/` location + channel file, docs built separately (G10) | canary serves the same pages as prod; digest verification passes; `nginx -t` clean |
 | **3. Cutover** | switch `/alpha/sezs/` and `/docs/` to the channel variables; keep old objects for one cycle | zero 5xx during cutover; rollback drill < 10 s |
 | **4. Backend** | `release-agent` + a unit that actually runs the Rust `sezs-server` (G6); first deploy is a no-op version | health gate passes; rollback restores the previous unit |
 | **5. Retire** | delete `AWS_ROLE_ARN` / `SEZS_SSH_KEY` usage, drop the AWS path or keep as a mirror | CI has no write credential to prod |
@@ -210,10 +210,10 @@ Local (Phase 0), all automated:
 8. **nginx safety:** write an invalid channel file; `nginx -t` fails and the
    reload is skipped, leaving the previous channel serving.
 
-deploy-host (Phase 2-4):
+the deploy host (Phase 2-4):
 
 9. Canary path serves byte-identical pages to prod for the same release.
-10. Promotion on deploy-host under load (a simple `hey`/`ab` loop against the canary)
+10. Promotion on the deploy host under load (a simple `hey`/`ab` loop against the canary)
     shows no 5xx and no mixed-version asset pairs.
 11. Backend no-op deploy with a forced health failure to prove the rollback.
 
@@ -238,7 +238,7 @@ promoted, automatic rollback to the previous version.
 | --- | --- |
 | Store endpoint | the public `s3.terp.network` API (the broker still runs next to the store, not in CI) |
 | Signing algorithm | both: ed25519 (ZID, derived from the seed) and secp256k1 (ADR-036). The verifier supports either per key |
-| Broker placement | split: broker near the store, a pointer agent on deploy-host for the nginx include |
+| Broker placement | split: broker near the store, a pointer agent on the deploy host for the nginx include |
 | Buckets | `sezs-static` for web; `releases/sezs/<version>/` for runtime binaries |
 | Version | semver plus build counter (`0.1.0+b412`) |
 | One signature authorizes | `upload` **and** `promote:beta`; `stable` needs its own signature |
@@ -274,7 +274,7 @@ and slots 1-2 = the two devices. Our encoder emits that exact prefix and the
 verifier reconstructs the same message, so no new screen is needed. Remaining:
 enroll the device release pubkeys, and a MinIO image for the SigV4-against-real-
 server check (this registry denies pulls; the stub covers the client path and
-deploy-host will cover the server path).
+the deploy host will cover the server path).
 
 ## 8. Open decisions (blocking)
 
@@ -285,8 +285,8 @@ deploy-host will cover the server path).
    reuse the existing page with the digest in the memo. The verifier already
    accepts either; the page is the remaining work.
 2. **Where the broker runs.** Same pod as MinIO (like push-daemon, not exposed)
-   or on deploy-host loopback? It needs to write the nginx include, which argues for
-   deploy-host; it needs store credentials, which argues for the pod. Split into
+   or on the deploy host loopback? It needs to write the nginx include, which argues for
+   the deploy host; it needs store credentials, which argues for the pod. Split into
    broker (store) + a 20-line pointer agent (nginx) is the likely answer.
 3. **Bucket name**: `sezs-static` (proposed) vs `sezs` holding both web and
    binaries.
@@ -308,12 +308,12 @@ deploy-host will cover the server path).
 | nginx reload fails mid-promotion | `nginx -t` before reload; channel file rewritten atomically; previous file kept |
 | Cold key loss | two authorized keys (release + promote) enrolled at bootstrap, documented recovery |
 | Broker compromise | it can only write `sezs-static`/`releases/sezs` and rewrite one include; no shell, no systemd beyond the agent's narrow rule |
-| CI cannot reach deploy-host | broker also accepts a tarball over an authenticated tunnel; the token model is transport-independent |
+| CI cannot reach the deploy host | broker also accepts a tarball over an authenticated tunnel; the token model is transport-independent |
 
 ## 10. What this retires
 
 - `AWS_ROLE_ARN` for deploys, and `aws s3 sync --delete` against a live prefix.
 - `SEZS_SSH_KEY` for the backend swap (the agent replaces it).
 - The three-pass cache policy in `static-site.sh` (immutable versioned paths).
-- The seven hardcoded object paths in `deploy-host-alpha-sezs.inc`.
+- The seven hardcoded object paths in the hand-written include.
 - The Node `http-server.mjs` unit, once Phase 4 lands.

@@ -146,4 +146,4 @@ stable, and a bad upload token never reaches the store.
 Phase 0 of the rollout. Working today: manifest, verifier (both algs), broker,
 SigV4 store client, pointer with `nginx -t` gate, CLI, tests, exercise.
 Not yet: the real zigner signing page (blocking question 1 in the plan), the
-production key enrollment, and the deploy-host canary cutover.
+production key enrollment, and the canary cutover on the deploy host.

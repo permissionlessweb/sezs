@@ -310,7 +310,7 @@ guide-voice-setup *args:
 
 # Upload the built static surfaces to S3 (never mutates the live backend).
 # ---------------------------------------------------------------------------
-# Ops: tunnel to deploy-host
+# Ops: tunnel to the deploy host
 # ---------------------------------------------------------------------------
 
 # Open/close the loopback tunnel the release flow needs (LAN or WAN jump).

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Open a loopback tunnel to deploy-host so a release can be driven from a laptop.
+# Open a loopback tunnel to the deploy host so a release can be driven remotely.
 #
 #   tools/ops/tunnel.sh up                 # direct if on the LAN, else via WAN
 #   eval "$(tools/ops/tunnel.sh env)"      # export SEZS_BROKER_URL / SEZS_S3_ENDPOINT
@@ -7,18 +7,11 @@
 #   tools/ops/tunnel.sh status
 #   tools/ops/tunnel.sh down
 #
-# Host selection, in order:
-#   1. --direct / SEZS_TUNNEL_MODE=direct      -> ssh <direct>
-#   2. the LAN alias answers                    -> ssh <direct>
-#   3. each WAN host in SEZS_TUNNEL_HOSTS:
-#        jump mode (default) -> ssh -J <wan> <direct>
-#        direct mode         -> ssh <wan>
+# The host comes from SEZS_TUNNEL_HOST, or from ~/.config/sezs/deploy.env
+# (not in the repo). Any routing belongs in your ssh config: if the alias
+# needs a jump host, put `ProxyJump` there, or set SEZS_TUNNEL_JUMP.
 #
-# Defaults: direct `deploy-host`, WAN chain `jump-a jump-b`. The LAN check
-# comes first so nothing changes when you are on site; the WAN chain is the
-# fallback and tries each host in order (redundancy).
-#
-# Forwards (local -> remote on deploy-host):
+# Forwards (local -> remote on the deploy host):
 #   19444 -> 9444   release broker
 #   19000 -> 9000   MinIO / S3 API
 #   13058 -> 3058   sezs-server health
@@ -32,12 +25,24 @@ PIDFILE="$STATE/pid"
 PLANFILE="$STATE/plan"
 LOG="$STATE/tunnel.log"
 
-DIRECT="${SEZS_TUNNEL_DIRECT:-deploy-host}"
-WAN_HOSTS="${SEZS_TUNNEL_HOSTS:-jump-a jump-b}"
+# Local, untracked defaults (host alias, jump host, ports). An explicit
+# environment variable always wins over the file.
+_cfg="${XDG_CONFIG_HOME:-$HOME/.config}/sezs/deploy.env"
+if [ -f "$_cfg" ]; then
+  while IFS='=' read -r _k _v; do
+    case "$_k" in ''|'#'*) continue ;; esac
+    [ -n "$(eval "printf '%s' \"\${$_k:-}\"")" ] || export "$_k=$_v"
+  done <"$_cfg"
+fi
+unset _cfg _k _v
+DIRECT="${SEZS_TUNNEL_HOST:-}"
+JUMP="${SEZS_TUNNEL_JUMP:-}"
 MODE="${SEZS_TUNNEL_MODE:-auto}"          # auto | direct
-WAN_MODE="${SEZS_TUNNEL_WAN_MODE:-jump}"  # jump | direct
 PORTS="${SEZS_TUNNEL_PORTS:-19444:9444 19000:9000 13058:3058 19900:9999}"
 DRY=0
+# macOS rejects LAN connections from the Homebrew ssh build (local-network
+# policy) while the system one works; prefer it when present.
+if [ -z "${SSH_BIN:-}" ] && [ -x /usr/bin/ssh ]; then SSH_BIN=/usr/bin/ssh; fi
 SSH_BIN="${SSH_BIN:-ssh}"
 
 CMD="${1:-status}"; shift || true
@@ -45,8 +50,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --direct) MODE=direct; shift ;;
     --host) DIRECT="${2:?}"; shift 2 ;;
-    --via) WAN_HOSTS="${2:?}"; shift 2 ;;
-    --wan-mode) WAN_MODE="${2:?}"; shift 2 ;;
+    --jump) JUMP="${2:?}"; shift 2 ;;
     --ports) PORTS="${2:?}"; shift 2 ;;
     --dry-run) DRY=1; shift ;;
     -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
@@ -55,7 +59,8 @@ while [ $# -gt 0 ]; do
   esac
 done
 
-log() { printf '[tunnel] %s\n' "$*"; }
+# Diagnostics go to stderr so stdout stays machine-readable (env, print-cmd).
+log() { printf '[tunnel] %s\n' "$*" >&2; }
 mkdir -p "$STATE"
 
 reachable() { # ssh args...
@@ -64,24 +69,17 @@ reachable() { # ssh args...
 
 # Build the ssh "destination" arguments for the chosen route.
 choose_route() {
-  local jump=""
-  if [ "$MODE" = "direct" ]; then
-    printf '%s\n' "$DIRECT"; return 0
+  if [ -z "$DIRECT" ]; then
+    printf '[tunnel] no host configured. Set SEZS_TUNNEL_HOST (or ~/.config/sezs/deploy.env).\n' >&2
+    return 1
   fi
-  if reachable "$DIRECT"; then
-    printf '%s\n' "$DIRECT"; return 0
+  if [ -n "$JUMP" ]; then
+    reachable -J "$JUMP" "$DIRECT" || return 1
+    printf '%s\n' "-J $JUMP $DIRECT"
+    return 0
   fi
-  local wan
-  for wan in $WAN_HOSTS; do
-    reachable "$wan" || continue
-    if [ "$WAN_MODE" = "direct" ]; then
-      printf '%s\n' "$wan"; return 0
-    fi
-    if reachable -J "$wan" "$DIRECT"; then
-      printf '%s\n' "-J $wan $DIRECT"; return 0
-    fi
-  done
-  return 1
+  reachable "$DIRECT" || return 1
+  printf '%s\n' "$DIRECT"
 }
 
 build_forward_args() {
@@ -122,12 +120,8 @@ case "$CMD" in
     route="$(choose_route)" || {
       cat >&2 <<EOF
 [tunnel] no route to $DIRECT.
-  tried LAN: $DIRECT
-  tried WAN: $WAN_HOSTS (mode=$WAN_MODE)
-  Set them explicitly, for example:
-    SEZS_TUNNEL_HOSTS="jump-a jump-b" tools/ops/tunnel.sh up
-    SEZS_TUNNEL_WAN_MODE=direct tools/ops/tunnel.sh up
-  Or add the aliases to ~/.ssh/config.
+  host: $DIRECT${JUMP:+ (jump $JUMP)}
+  Check the alias in ~/.ssh/config, or set SEZS_TUNNEL_HOST.
 EOF
       exit 1
     }
