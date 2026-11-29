@@ -71,8 +71,14 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
 
+      # websites/sezs-docs is its own pnpm project (own lockfile), outside the
+      # root workspace, so it needs its own install.
+      - name: install docs deps
+        working-directory: websites/sezs-docs
+        run: pnpm install --frozen-lockfile
       - name: build docs site
-        run: pnpm --filter sezs-docs build
+        working-directory: websites/sezs-docs
+        run: pnpm build
       - name: build app export
         run: pnpm build
         env:

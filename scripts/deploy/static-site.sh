@@ -7,8 +7,9 @@
 #   SEZS_CLOUDFRONT_DISTRIBUTION=E123 scripts/deploy/static-site.sh --yes
 #
 # Layout in the bucket
-#   docs/   websites/sezs-docs/dist/public   (vocs build output)
-#   app/    apps/sezs/out                    (next static export)
+#   docs/             websites/sezs-docs/dist/public   (vocs build output)
+#   alpha/sezs/       apps/sezs/out                    (next static export,
+#                      built with NEXT_PUBLIC_BASE_PATH=/alpha/sezs)
 #
 # Cache policy
 #   hashed assets (_next/static, assets/*.js|css|woff2) -> immutable, 1 year
@@ -106,7 +107,9 @@ sync_dir() { # local subprefix
 }
 
 sync_dir "websites/sezs-docs/dist/public" "docs"
-sync_dir "apps/sezs/out" "app"
+# The app export is built with NEXT_PUBLIC_BASE_PATH=/alpha/sezs, so it must
+# live under that prefix or every asset URL 404s.
+sync_dir "apps/sezs/out" "${SEZS_APP_PREFIX:-alpha/sezs}"
 
 if [ -n "$DIST_ID" ] && [ -z "$DRYRUN" ]; then
   log "invalidating CloudFront $DIST_ID"

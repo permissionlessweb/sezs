@@ -12,8 +12,8 @@ is opt-in.
 | `rust` | push, PR | `cargo test --workspace` in `crates/` (82 tests), clippy (report-only), and a release `sezs-frost-payroll` binary uploaded as an artifact. |
 | `contracts` | push, PR | `cargo test` in `contracts/` plus a `wasm32-unknown-unknown` check. |
 | `deny` | push, PR | `cargo deny check` in both workspaces and `scripts/ci/check-ship-safe.sh`. |
-| `specs` | push, PR | Quint typecheck + tests + invariant runs (`just specs-quint`), narration lint. |
-| `e2e-unit` | push, PR | The FROST DKG ceremony actually runs (no silent skip), then `scripts/e2e/run.sh mock`. |
+| `specs` | push, PR | Quint typecheck + tests + invariant runs, the full guide pipeline, and the static deploy plan against a stub `aws`. |
+| `e2e-unit` | push, PR | The FROST DKG ceremony actually runs (no silent skip), then `scripts/e2e/run.sh mock` including `user-journeys`. |
 | `ict-ci` | dispatch, nightly | Resolves the pooled `ict-ci` binary from `deploy/BINARIES.toml [ict_ci]`. Best effort: never fails the pipeline. |
 | `e2e-chain` | dispatch, nightly | `scripts/e2e/run.sh chain` against a loopback session. Skips what the runner cannot provide unless `e2e_strict` is checked. |
 
@@ -26,13 +26,13 @@ Do not push to find out. `scripts/ci/local.sh` runs the same command lines as
 the workflow, on this host, against warm caches:
 
 ```bash
-just ci-local                    # js, contracts, deny, specs, rust, e2e-unit
+just ci-local                    # js, contracts, deny, specs, guides, deploy, rust, e2e-unit
 just ci-local js deny            # named jobs only
 scripts/ci/local.sh --fast       # lint + unit only, no build, no e2e
 scripts/ci/local.sh all          # adds e2e-chain (real terpd session)
 ```
 
-Typical warm run: **~45-60 s for the whole push matrix**, versus minutes-to-
+Typical warm run: **~30 s for the whole push matrix**, versus minutes-to-
 tens-of-minutes for a containerised run. It catches the failures that actually
 block a push: stale lockfile, wildcard dep, red unit test, missing e2e binary,
 failing Quint invariant, ship-safe violation, red mock e2e.

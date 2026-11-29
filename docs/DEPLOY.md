@@ -20,9 +20,12 @@ SEZS_S3_BUCKET=sezs-static ./scripts/deploy/static-site.sh --yes
 Bucket layout:
 
 ```
-docs/   <- websites/sezs-docs/dist/public   (vocs build)
-app/    <- apps/sezs/out                    (next static export)
+docs/         <- websites/sezs-docs/dist/public   (vocs build)
+alpha/sezs/   <- apps/sezs/out                    (next export, base path /alpha/sezs)
 ```
+
+The app export is built with `NEXT_PUBLIC_BASE_PATH=/alpha/sezs`, so it must
+live under that prefix or every asset URL 404s. `SEZS_APP_PREFIX` overrides it.
 
 Cache policy is split by object class:
 
@@ -32,8 +35,10 @@ Cache policy is split by object class:
 | `*.html`, `*.json`, `*.txt`, `*.xml` | `no-cache,must-revalidate` |
 | everything else | `public,max-age=3600` |
 
-`--delete` is scoped to `docs/` and `app/`, so a bucket shared with other keys
-is safe. Set `SEZS_CLOUDFRONT_DISTRIBUTION` to invalidate after the sync.
+`--delete` is scoped to `docs/` and `alpha/sezs/`, so a bucket shared with
+other keys is safe. `scripts/deploy/test-static-site.sh` proves that with a
+stub `aws`: six sync passes, the three cache classes, and no `--delete` outside
+the prefixes. Set `SEZS_CLOUDFRONT_DISTRIBUTION` to invalidate after the sync.
 
 Why three passes instead of one: a single `aws s3 sync` can only set one
 `Cache-Control` per run, and mixing hashed and unhashed objects is how stale

@@ -187,6 +187,8 @@ jobs:
         run: |
           python3 -m venv .venv
           .venv/bin/pip install --quiet pyyaml
+      - name: static deploy plan (stub aws)
+        run: bash scripts/deploy/test-static-site.sh
       - name: guide pipeline (schema, voice, transcripts, studio)
         run: .venv/bin/python scripts/narration-validate.py && .venv/bin/python scripts/narration-lint.py docs/guides/narration && python3 scripts/guides/transcript.py && python3 scripts/studio-generate.py && python3 scripts/studio-lint.py
         env:
