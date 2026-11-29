@@ -12,9 +12,9 @@ uses, and it is green in the job named in the last column.
 | 4 | Guest pays; paid leaf is appended and root published | SEZS-0010, 0011 | `user-journeys` invoice→paid→leaves; `p128_pow5t3_tree_root_parity.rs` | `e2e-unit` |
 | 5 | Public leaf list leaks no invoice link or secret | SEZS-0010 | `user-journeys`; `ticketing_parity.rs` paid leaves are append-only | `e2e-unit` |
 | 6 | Door refuses anonymous and forged authority | SEZS-0010 (P2) | `user-journeys` "door refuses anonymous and forged authority"; `tests/p2_ushers_cannot_issue_or_forge.rs` | `e2e-unit` |
-| 7 | Usher admits a paid ticket exactly once | SEZS-0010 (P1) | `user-journeys` (gated on `SEZS_E2E_USHER=1` + contract); `tests/p1_admit_at_most_once.rs` | `e2e-chain` (`strict`) |
+| 7 | Usher admits a paid ticket exactly once | SEZS-0010 (P1) | `user-journeys` usher leg (`SEZS_E2E_USHER=1` + instantiated contract); `tests/p1_admit_at_most_once.rs` | `e2e-chain` where a terpd is present |
 | 8 | Cancel / refund removes a ticket from the valid set | SEZS-0010 (P3) | `user-journeys`; `tests/p3_cancel_refund_exclusive.rs` | `e2e-unit` |
-| 9 | Staff signs in (ZID/ADR-036, passkey) and sees a role | SEZS-0003 | `e2e/user-journeys` usher leg via `e2e/staff-login.mjs`; `tests/session_parity.rs` | `e2e-chain` |
+| 9 | Staff signs in (ZID/ADR-036, passkey) and sees a role | SEZS-0003 | `e2e/user-journeys` usher leg via `e2e/staff-login.mjs`; `tests/session_parity.rs` | `e2e-chain` where a terpd is present |
 | 10 | Session challenge is single-use and origin-bound | SEZS-0003 | `tests/session_parity.rs`; `user-journeys` uses the real origin policy | `rust` |
 | 11 | Non-members cannot read or move payroll | SEZS-0022 | `user-journeys` "payroll refuses non-members"; `tests/session_role_authz.rs` | `e2e-unit` |
 | 12 | Coordinator runs invites → register → amounts → batch → FROST → execute | SEZS-0022 | `tests/session_role_authz.rs`; `src/frost/admin-set.test.mjs` (DKG + sign) | `rust`, `e2e-unit` |
@@ -68,7 +68,14 @@ supports:
    `refunded`. That satisfies the spec text ("never valid *and* refunded") but
    not "cancel/refund exclusive". The Quint model has the same rule
    (`docs/specs/quint/ticket_lifecycle.qnt`). Flagged, not changed.
-4. The legacy JS Poseidon (`src/ticket/poseidon.mjs`) produces different
+4. `apps/sezs/dev/localterp/upgrade-v2.mjs` instantiated the manifold but threw
+   before writing the address back, so `terp-boot.json` stayed
+   `contract: ""` and the session could never read its own roles. It now
+   persists `contract`, `coordinators`, `ushers` and `guestRootVk` immediately
+   after instantiation. Verified: a chain run reports
+   `contract=terp1kj8q8...`, and the usher leg passes (admit once, replay
+   refused) with roles read from that contract.
+5. The legacy JS Poseidon (`src/ticket/poseidon.mjs`) produces different
    commitments than the circuit's P128Pow5T3 suite
    (`crates/sezs-server/tests/p128_pow5t3_tree_root_parity.rs`). Anything that
    recomputes `C` from a secret in JS (for example `parseQr` in

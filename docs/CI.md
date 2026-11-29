@@ -129,3 +129,8 @@ available; the removed Node desk).
 6. `src/auth/e2e-{node,http}.mjs`, `src/gallery/e2e-node.mjs` and
    `src/event/door-e2e.mjs` need the front end on `:3051`. They are excluded
    from the unit set (`*.test.mjs` only) and are not yet in CI.
+7. `e2e-chain` on GitHub's runners has Docker but no `terpd`, so the usher
+   admit leg skips there (it passes locally: `SEZS_E2E_USHER=1 just
+   e2e-chain`). Pooling a terpd binary the way `ict-ci` is pooled would close
+   it; the binary is ~250 MB, so it needs the MinIO bucket rather than a
+   release asset.
