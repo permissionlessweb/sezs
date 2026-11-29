@@ -27,7 +27,7 @@ itself comes from `scripts/env/sezs_session_env.sh`.
 | pnpm store | `setup-node` `cache: pnpm` | `pnpm-lock.yaml` keyed store. |
 | `crates` rust cache | `Swatinem/rust-cache` `workspaces: crates -> crates/target` | Compiler artifacts for the host workspace. |
 | `contracts` rust cache | `workspaces: contracts -> contracts/target` | Compiler artifacts for the wasm workspace. |
-| `ict-ci` | `ict-ci-${{ runner.os }}-${{ commit }}` | Extracted `ict-ci` + `examples/` tarball contents. |
+| `ict-ci` | `ict-ci-${{ runner.os }}-${{ commit }}` | Extracted `ict-ci` + `examples/` from the pinned release asset. |
 
 The two Rust workspaces have separate lockfiles and target dirs; sharing one
 cache key would thrash.
@@ -47,17 +47,30 @@ minutes to build. `crates/ict-rs` already publishes a commit-keyed tarball:
 
 1. `$ICT_CI_DEST/ict-ci` already executable (cache hit)
 2. `ICT_CI_TARBALL=/path/to.tar.gz` (local file, still sha256-checked)
-3. `ICT_CI_TARBALL_URL=https://...` (release asset or mirror)
-4. `$ICT_CI_BASE_URL/commits/<sha>/<tarball>`
+3. `ICT_CI_TARBALL_URL=https://...` (mirror)
+4. the pinned `url` in `deploy/BINARIES.toml` (release asset), else
+   `$ICT_CI_BASE_URL/commits/<sha>/<tarball>`
 5. `SEZS_ICT_CI_REBUILD=1` + `ICT_RS_SRC` (Docker build, opt-in only)
 
-Refresh the pin after publishing a new tarball
-(`cd crates/ict-rs && just ci-checkpoint`, then copy the new `commit`/`sha256`
-into `deploy/BINARIES.toml`).
+The current pin is published as an immutable release asset:
 
-**Known gap:** `https://minio.terp.network/...` currently returns 404, so step 4
-does not work yet. Until the bucket is reachable, provide `ICT_CI_TARBALL_URL`
-(release asset) or set the `SEZS_ICT_CI_REBUILD` repository variable.
+```
+https://github.com/permissionlessweb/sezs/releases/download/ict-ci-8a37a5ab5490/ict-ci-linux-x86_64.tar.gz
+sha256 e383c5fea2dbd04fc6f6c40596b6e8bbc2bc88edb1b521f71f7d005b1b6a6c41
+```
+
+Rotation procedure when the harness changes:
+
+```bash
+cd crates/ict-rs
+just ci-build            # or just ci-build-docker for linux/amd64
+just ci-pack             # dist/ict-ci-linux-x86_64.tar.gz + .sha256
+gh release create ict-ci-<sha12> dist/ict-ci-linux-x86_64.tar.gz -t "..." -n "..."
+# then update commit/sha256/url in deploy/BINARIES.toml
+```
+
+Never edit a published asset in place: bump the tag and the sha256 together so
+a stale cache entry fails verification instead of silently running old code.
 
 ## Running e2e locally
 

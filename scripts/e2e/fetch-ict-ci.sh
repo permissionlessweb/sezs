@@ -54,7 +54,14 @@ if [ -z "$commit" ] || [ -z "$sha256" ] || [ -z "$tarball" ]; then
 fi
 
 base_url="${ICT_CI_BASE_URL:-${host%/}/releases/ict-rs/commits/$commit}"
-tarball_url="${ICT_CI_TARBALL_URL:-$base_url/$tarball}"
+pin_url="$(read_pin url)"
+if [ -n "${ICT_CI_TARBALL_URL:-}" ]; then
+  tarball_url="$ICT_CI_TARBALL_URL"
+elif [ -n "$pin_url" ]; then
+  tarball_url="$pin_url"
+else
+  tarball_url="$base_url/$tarball"
+fi
 
 host_os=$(uname -s | tr '[:upper:]' '[:lower:]')
 case "$host_os" in darwin) host_os=darwin ;; linux) host_os=linux ;; *) : ;; esac
