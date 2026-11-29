@@ -70,7 +70,12 @@ done
 
 # Docker may be installed but not running; that is what usually bites.
 if have_cmd docker; then
-  if timeout 10 docker info >/dev/null 2>&1; then
+  if command -v timeout >/dev/null 2>&1; then
+    docker_ok() { timeout 10 docker info >/dev/null 2>&1; }
+  else
+    docker_ok() { docker info >/dev/null 2>&1; }
+  fi
+  if docker_ok; then
     add_row "$(printf 'ok\tdocker-daemon\tchain')"
   else
     add_row "$(printf 'missing\tdocker-daemon\tchain')"
