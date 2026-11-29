@@ -218,6 +218,28 @@ const contract = attr(inst, '_contract_address')
 log(`contract=${contract} gas=${inst.gas_used}`)
 if (!contract) throw new Error('no contract address')
 
+// Persist what the session needs to read roles. This happens before the
+// circuit-registration step below, which is deliberately retired here: the
+// manifold is live and its groups exist, so terp-boot.json must describe it
+// even when the rest of the deploy is skipped. sezs_session_env.sh reads this
+// file in export_event_env.
+try {
+  const boot = {
+    ...(existsSync(BOOT) ? JSON.parse(readFileSync(BOOT, 'utf8')) : {}),
+    contract,
+    coordinators: coordGroup,
+    ushers: usherGroup,
+    guestRootVk: process.env.SEZS_GUEST_ROOT_VK || '',
+    lcd: LCD,
+    rpc: 'http://127.0.0.1:26657',
+    chainId: CHAIN,
+  }
+  writeFileSync(BOOT, JSON.stringify(boot, null, 2) + '\n', { mode: 0o600 })
+  log(`boot written ${BOOT}`)
+} catch (e) {
+  log(`boot write failed: ${e.message}`)
+}
+
 const exec = (msg, from = 'coord') => tx(['tx', 'wasm', 'execute', contract, JSON.stringify(msg)], from)
 
 // seed programme from fixture

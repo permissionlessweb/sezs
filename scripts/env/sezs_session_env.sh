@@ -778,10 +778,14 @@ do_up() {
   start_terp || true
   instantiate_event || true
   export_event_env
-  start_zakura || true
-  start_lightwalletd || true
-  start_penumbra || true
-  start_hermes || true
+  if [[ "${SEZS_SKIP_OPTIONAL_CHAINS:-0}" == "1" ]]; then
+    log "SEZS_SKIP_OPTIONAL_CHAINS=1 — skipping zcash/penumbra/hermes (terp only)"
+  else
+    start_zakura || true
+    start_lightwalletd || true
+    start_penumbra || true
+    start_hermes || true
+  fi
   start_backends
   write_session
   if wait_core && do_health; then
