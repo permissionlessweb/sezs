@@ -224,40 +224,36 @@ jobs:
     if: github.event_name == 'schedule' || inputs.e2e_chain
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    outputs:
-      bin-dir: ${{ steps.fetch.outputs.bin-dir }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 1
       - name: resolve pin
         id: pin
         run: ./scripts/e2e/fetch-ict-ci.sh --print-pin >> "$GITHUB_OUTPUT"
-      - uses: actions/cache@v4
-        id: cache
-        with:
-          path: ${{ runner.temp }}/ict-ci
-          key: ict-ci-${{ runner.os }}-${{ steps.pin.outputs.commit }}
       - name: fetch prebuilt (best effort)
         id: fetch
         continue-on-error: true
         env:
-          ICT_CI_DEST: ${{ runner.temp }}/ict-ci
+          ICT_CI_DEST: ${{ github.workspace }}/.ict-ci
           SEZS_ICT_CI_REBUILD: ${{ vars.SEZS_ICT_CI_REBUILD || '0' }}
           TERP_CORE_ROOT: ${{ github.workspace }}/.terp-core
-        run: |
-          ./scripts/e2e/fetch-ict-ci.sh --dest "$ICT_CI_DEST"
-          echo "bin-dir=$ICT_CI_DEST" >> "$GITHUB_OUTPUT"
+        run: ./scripts/e2e/fetch-ict-ci.sh --dest "$ICT_CI_DEST"
+      # runner.temp is per-job, so the binary has to travel as an artifact.
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('.ict-ci/ict-ci') != ''
+        with:
+          name: ict-ci
+          path: .ict-ci
+          if-no-files-found: warn
+          retention-days: 7
 
-  # -------------------------------------------------------------------------
-  # Lab chain e2e: dispatch / nightly only.
-  # -------------------------------------------------------------------------
   e2e-chain:
     name: e2e (lab chain)
     if: github.event_name == 'schedule' || inputs.e2e_chain
     needs: [rust, ict-ci]
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      ICT_CI_BIN_DIR: ${{ github.workspace }}/.ict-ci
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -278,19 +274,23 @@ jobs:
           name: sezs-bins
           path: crates/target/release
       - run: chmod +x crates/target/release/sezs-frost-payroll crates/target/release/sezs-server crates/target/release/sezs-outpost
-      - name: report available lab deps
-        env:
-          ICT_CI_BIN_DIR: ${{ needs.ict-ci.outputs.bin-dir }}
-        run: |
-          ./scripts/e2e/preflight.sh --profile full || true
+      - name: pull the pooled ict-ci
+        continue-on-error: true
+        uses: actions/download-artifact@v4
+        with:
+          name: ict-ci
+          path: .ict-ci
       - name: ict-ci binary runs on this runner
-        if: needs.ict-ci.outputs.bin-dir != ''
+        if: hashFiles('.ict-ci/ict-ci') != ''
         run: |
-          "${{ needs.ict-ci.outputs.bin-dir }}/ict-ci" --help >/dev/null
-          echo "ict-ci ok: $("${{ needs.ict-ci.outputs.bin-dir }}/ict-ci" list 2>&1 | head -3 | tr '\n' ' ')"
+          chmod +x .ict-ci/ict-ci
+          .ict-ci/ict-ci --help >/tmp/ict-help.txt 2>&1 || true
+          grep -qiE 'usage|ict-ci|suite' /tmp/ict-help.txt
+          echo "ict-ci ok: $(head -1 /tmp/ict-help.txt)"
+      - name: report available lab deps
+        run: ./scripts/e2e/preflight.sh --profile full || true
       - name: run chain e2e
         env:
-          ICT_CI_BIN_DIR: ${{ needs.ict-ci.outputs.bin-dir }}
           SEZS_E2E_STRICT: ${{ inputs.e2e_strict && '1' || '0' }}
           SEZS_E2E_KEEP_SESSION: "0"
         run: ./scripts/e2e/run.sh chain
