@@ -57,8 +57,13 @@ legacy_modern=(
 
 status=0
 for pkg in sezs-server sezs-frost-payroll; do
+  # Keep only `crate vX.Y.Z`. cargo tree appends markers such as `(*)`,
+  # `(proc-macro)`, and a `(git+…)` source; the column count and spacing differ
+  # between cargo versions, so take the first two fields instead of trimming
+  # the tail.
   graph=$(cargo tree --manifest-path "$manifest" -p "$pkg" -e normal --prefix none 2>/dev/null \
-          | sed -E 's/^[^a-zA-Z0-9]+//' | sed -E 's/ \(\*\)$//' | sort -u)
+          | sed -E 's/^[^a-zA-Z0-9]+//' \
+          | awk 'NF >= 2 { print $1 " " $2 }' | sort -u)
   if [ -z "$graph" ]; then
     echo "FAIL: could not resolve the dependency graph for $pkg" >&2
     status=1
@@ -83,7 +88,8 @@ for pkg in sezs-server sezs-frost-payroll; do
     fi
   done
 
-  # Any tracing-subscriber / crypto-bigint line must be an accepted pin.
+  # Legacy crates that are reachable today must be an accepted pin, so a
+  # silent version move cannot slip through with an ignore entry.
   for crate in tracing-subscriber crypto-bigint curve25519-dalek; do
     while IFS= read -r line; do
       [ -z "$line" ] && continue
