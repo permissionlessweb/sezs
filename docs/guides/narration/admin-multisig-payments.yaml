@@ -23,7 +23,7 @@ event:
   venue: the venue
   source: event record
 timing:
-  estimated_speech_seconds: 42.9
+  estimated_speech_seconds: 45.8
   words_per_minute: 140
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
@@ -44,8 +44,8 @@ steps:
   status: complete
   role: intro
   gap: null
-  narration_ste: Let's walk through signing and accepting payouts. We will use the FROST holder set on
-    Admin.
+  narration_ste: You're the holder who approves payouts. This guide takes one FROST batch from proposal
+    to the executed transfer.
   on_screen_action: Title card
   producer_note: null
   flow_node: Admin
@@ -67,15 +67,15 @@ steps:
     - 'Use the dark field background #07070a and hot accent #ffb347.'
     - Do not put a seeded event name or a list price on the card.
   transitions: []
-  estimated_speech_seconds: 6.9
-  word_count: 16
+  estimated_speech_seconds: 7.7
+  word_count: 18
   audio_render:
     tts_path: docs/guides/narration/audio/admin-multisig-payments/tts/admin-intro.aiff
     human_path: docs/guides/narration/audio/admin-multisig-payments/human/admin-intro.wav
     take: null
 - id: admin-02
   status: complete
-  narration_ste: We open Admin. We open the Holders tab. We read how many holders must agree.
+  narration_ste: Open Admin, then the Holders tab. The page tells you how many holders must agree.
   on_screen_action: Open /admin and the Holders tab
   trail_step: trails/admin-multisig-payments.trail.yaml#admin-02
   expected_ui:
@@ -124,8 +124,8 @@ steps:
   producer_note: null
 - id: admin-03
   status: complete
-  narration_ste: We open the Participants tab. We review registered payout addresses. We select Propose
-    batch.
+  narration_ste: Open Participants to see the payout addresses on the roster. When you're ready, select
+    Propose batch.
   on_screen_action: Open Participants and select Propose batch
   trail_step: trails/admin-multisig-payments.trail.yaml#admin-03
   expected_ui:
@@ -162,8 +162,8 @@ steps:
     to: admin-03-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 6.0
-  word_count: 14
+  estimated_speech_seconds: 6.9
+  word_count: 16
   audio_render:
     tts_path: docs/guides/narration/audio/admin-multisig-payments/tts/admin-03.aiff
     human_path: docs/guides/narration/audio/admin-multisig-payments/human/admin-03.wav
@@ -174,8 +174,8 @@ steps:
   producer_note: null
 - id: admin-04
   status: complete
-  narration_ste: We select Sign with FROST. We confirm the signature on the usher device. We select Execute
-    payouts.
+  narration_ste: Select Sign with FROST, then confirm the signature on the device. Once the batch shows
+    signed, select Execute payouts.
   on_screen_action: Select Sign with FROST, then Execute payouts
   trail_step: trails/admin-multisig-payments.trail.yaml#admin-04
   expected_ui:
@@ -225,8 +225,8 @@ steps:
     to: admin-04-wallet
     type: cut
     duration_seconds: 0.5
-  estimated_speech_seconds: 7.3
-  word_count: 17
+  estimated_speech_seconds: 8.1
+  word_count: 19
   audio_render:
     tts_path: docs/guides/narration/audio/admin-multisig-payments/tts/admin-04.aiff
     human_path: docs/guides/narration/audio/admin-multisig-payments/human/admin-04.wav
@@ -237,8 +237,8 @@ steps:
   producer_note: null
 - id: admin-05
   status: gap
-  narration_ste: 'There is no DAO payout screen. We send payouts from Admin: propose a batch, sign with
-    FROST, execute.'
+  narration_ste: There's no DAO payout screen, and you don't need one. You propose from Admin, sign with
+    FROST, then execute.
   on_screen_action: No DAO payout UI in the current app
   trail_step: trails/admin-multisig-payments.trail.yaml#admin-05
   expected_ui:
@@ -288,8 +288,8 @@ steps:
     to: admin-05-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 7.7
-  word_count: 18
+  estimated_speech_seconds: 8.1
+  word_count: 19
   audio_render:
     tts_path: docs/guides/narration/audio/admin-multisig-payments/tts/admin-05.aiff
     human_path: docs/guides/narration/audio/admin-multisig-payments/human/admin-05.wav
@@ -303,7 +303,7 @@ steps:
   status: complete
   role: outro
   gap: null
-  narration_ste: When the batch shows executed, the payouts are done. We can come back to Admin to check
+  narration_ste: When the batch shows executed, the payouts are done. Come back to Admin any time to check
     holders and participants.
   on_screen_action: Title card
   producer_note: null

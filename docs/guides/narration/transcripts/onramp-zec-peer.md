@@ -6,26 +6,26 @@ _Audience: A guest without an exchange account who buys ZEC from a seller on pee
 
 ## peer-01  (intro)
 
-Let's look at a peer onramp for guests who have no exchange account.
+You're the guest without an exchange account. This guide buys ZEC from a seller on peer.xyz instead.
 
 *On screen:* Title card for the peer onramp
 
 ## peer-02  (step)
 
-We copy the shielded ZEC address from the wallet before we talk to a seller.
+Copy the shielded ZEC address from your wallet before you talk to anyone.
 
 *On screen:* Wallet receive screen with the shielded address copied
 
 ## peer-03  (step)
 
-On peer.xyz we pick an offer that pays ZEC. We read the seller limits and the payment methods.
+On peer.xyz, pick an offer that pays ZEC. Read the seller limits and the payment methods first.
 
 *On screen:* peer.xyz offer list filtered to offers paying ZEC
 *Gap:* ZEC offers depend on who is selling that day. If no live offer pays ZEC, stop and use an exchange guide.
 
 ## peer-04  (step)
 
-We open the offer and follow its payment steps. We keep the payment inside the platform flow.
+Open the offer and follow its payment steps. Keep the payment inside the platform flow.
 
 *On screen:* Peer trade screen with the payment instructions
 *Gap:* Escrow, dispute, and release rules are the platform terms. Read them on camera only if they are visible.
@@ -33,22 +33,22 @@ We open the offer and follow its payment steps. We keep the payment inside the p
 
 ## peer-05  (step)
 
-The seller sends ZEC to the address we pasted. We check the shielded balance in the wallet.
+The seller sends ZEC to the address you pasted. Check the shielded balance in your wallet.
 
 *On screen:* Wallet showing the incoming shielded amount
 
 ## peer-06  (step)
 
-We wait for one confirmation, then we finish the trade on the platform.
+After one confirmation, finish the trade on the platform.
 
 *On screen:* Peer trade marked complete after the ZEC arrives
 
 ## peer-07  (outro)
 
-We return to Tickets with shielded ZEC. The payment guide takes it from here.
+With ZEC in the wallet, go back to Tickets. The payment guide takes it from here.
 
 *On screen:* Tickets page with the ZEC rail selected
 *Route:* `/tickets`
 
 ---
-Estimated speech: 45.9s at 140 wpm
+Estimated speech: 44.3s at 140 wpm

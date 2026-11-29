@@ -20,7 +20,7 @@ event:
   venue: the venue
   source: event record
 timing:
-  estimated_speech_seconds: 49.2
+  estimated_speech_seconds: 50.3
   words_per_minute: 140
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
@@ -41,7 +41,8 @@ steps:
   status: complete
   role: intro
   gap: null
-  narration_ste: Let's get ready to use Speak-Ez Sessions. We will install a wallet and start a site session.
+  narration_ste: 'You''re setting up Speak-Ez Sessions for the first time. Tell me who you are as we go:
+    guest, usher, or artist. This guide covers the wallet and the site session.'
   on_screen_action: Title card
   producer_note: null
   flow_node: Start
@@ -63,15 +64,15 @@ steps:
     - 'Use the dark field background #07070a and hot accent #ffb347.'
     - Do not put a seeded event name or a list price on the card.
   transitions: []
-  estimated_speech_seconds: 7.7
-  word_count: 18
+  estimated_speech_seconds: 12.9
+  word_count: 30
   audio_render:
     tts_path: docs/guides/narration/audio/install/tts/install-intro.aiff
     human_path: docs/guides/narration/audio/install/human/install-intro.wav
     take: null
 - id: install-02
   status: gap
-  narration_ste: We install the Zafu browser extension from the wallet site. This app does not include
+  narration_ste: Install the Zafu extension from the wallet's own site. Speak-Ez Sessions doesn't ship
     a Zafu installer.
   on_screen_action: Off-site Zafu install (no in-app surface)
   trail_step: trails/install.trail.yaml#install-02
@@ -105,8 +106,8 @@ steps:
     to: install-02-wallet
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 7.7
-  word_count: 18
+  estimated_speech_seconds: 6.9
+  word_count: 16
   audio_render:
     tts_path: docs/guides/narration/audio/install/tts/install-02.aiff
     human_path: docs/guides/narration/audio/install/human/install-02.wav
@@ -117,8 +118,7 @@ steps:
   producer_note: null
 - id: install-03
   status: gap
-  narration_ste: We install a ZIP-321 wallet on the phone, from the wallet's own site. We can pick Zashi
-    or Ywallet.
+  narration_ste: On your phone, install a ZIP-321 wallet from its own site. Zashi or Ywallet both work.
   on_screen_action: Off-site ZIP-321 wallet install (no in-app surface)
   trail_step: trails/install.trail.yaml#install-03
   expected_ui:
@@ -138,8 +138,8 @@ steps:
     - Do not capture seed words or spending keys.
     - 'Name the wallet in the filename: zashi or ywallet.'
   transitions: []
-  estimated_speech_seconds: 8.1
-  word_count: 19
+  estimated_speech_seconds: 6.9
+  word_count: 16
   audio_render:
     tts_path: docs/guides/narration/audio/install/tts/install-03.aiff
     human_path: docs/guides/narration/audio/install/human/install-03.wav
@@ -151,7 +151,7 @@ steps:
   producer_note: null
 - id: install-04
   status: gap
-  narration_ste: We open the Keys page. We read the movement titled Ways to sign in.
+  narration_ste: Open the Keys page and look for the Ways to sign in section.
   on_screen_action: Open /keys and read Ways to sign in
   trail_step: trails/install.trail.yaml#install-04
   expected_ui:
@@ -204,8 +204,8 @@ steps:
   producer_note: Retune before regeneration. Labels are Zafu, Zafu passkey, This browser.
 - id: install-05
   status: gap
-  narration_ste: We select Sign in. We choose Log in with Zafu or a passkey, and we complete that method.
-    We confirm the session on the Keys page.
+  narration_ste: Select Sign in, then choose Zafu or a passkey and finish that step. The Keys page shows
+    your session when it's live.
   on_screen_action: Sign in from the Keys page
   trail_step: trails/install.trail.yaml#install-05
   expected_ui:
@@ -246,8 +246,8 @@ steps:
     to: install-05-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 12.0
-  word_count: 28
+  estimated_speech_seconds: 9.4
+  word_count: 22
   audio_render:
     tts_path: docs/guides/narration/audio/install/tts/install-05.aiff
     human_path: docs/guides/narration/audio/install/human/install-05.wav
@@ -261,8 +261,8 @@ steps:
   status: complete
   role: outro
   gap: null
-  narration_ste: We now have a wallet and a site session. Let's continue to a ticket purchase or to the
-    door.
+  narration_ste: You now have a wallet and a session. Next, buy a ticket, or head to the door if you're
+    ushering.
   on_screen_action: Title card
   producer_note: null
   flow_node: Session
@@ -284,8 +284,8 @@ steps:
     - 'Use the dark field background #07070a and hot accent #ffb347.'
     - Do not put a seeded event name or a list price on the card.
   transitions: []
-  estimated_speech_seconds: 8.1
-  word_count: 19
+  estimated_speech_seconds: 8.6
+  word_count: 20
   audio_render:
     tts_path: docs/guides/narration/audio/install/tts/install-outro.aiff
     human_path: docs/guides/narration/audio/install/human/install-outro.wav

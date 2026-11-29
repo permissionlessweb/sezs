@@ -6,36 +6,36 @@ _Audience: A guest who already holds a ticket in this browser and wants to send 
 
 ## transfer-intro  (intro)
 
-Let's send a sealed copy of a ticket to a friend.
+You're the guest holding a ticket in this browser. This guide sends a sealed copy to a friend.
 
 *On screen:* Title card
 
 ## transfer-02  (step)
 
-We open the ticket page. We find the movement titled Tickets and transfers.
+Open the ticket page and find the Tickets and transfers section.
 
 *On screen:* Open /ticket
 *Route:* `/ticket`
 
 ## transfer-03  (step)
 
-If this ticket is not sealed yet, we select Keep a copy for this device. We confirm the passkey prompt.
+If the ticket isn't sealed yet, select Keep a copy for this device. Confirm the passkey prompt.
 
 *On screen:* Select Keep a copy for this device
 *Route:* `/ticket`
 
 ## transfer-04  (step)
 
-We enter the friend's ZID pubkey in the field labeled Send a copy to a friend's ZID. We select Send copy.
+Enter your friend's ZID pubkey under Send a copy to a friend's ZID. Select Send copy.
 
 *On screen:* Enter Friend ZID pubkey and select Send copy
 *Route:* `/ticket`
 
 ## transfer-outro  (outro)
 
-A sealed copy is on its way. The original ticket still works on this device.
+The sealed copy is on its way. Your original ticket still works on this device.
 
 *On screen:* Title card
 
 ---
-Estimated speech: 34.3s at 140 wpm
+Estimated speech: 33.0s at 140 wpm

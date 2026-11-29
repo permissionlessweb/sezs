@@ -6,29 +6,29 @@ _Audience: A guest who has a ZIP-321 wallet but does not yet hold shielded ZEC f
 
 ## onramp-intro  (intro)
 
-Let's talk about getting shielded ZEC before we buy a ticket.
+You're the guest who has a wallet but no shielded ZEC yet. Here's what to do before checkout.
 
 *On screen:* Title card
 
 ## onramp-02  (step)
 
-This app has no onramp. We add shielded ZEC in the ZIP-321 wallet, then return here.
+There's no onramp inside the app. You add shielded ZEC in your ZIP-321 wallet, then come back.
 
 *On screen:* No in-app onramp surface
 *Gap:* No in-app ZEC onramp, buy, or exchange UI exists in the current routes.
 
 ## onramp-03  (step)
 
-We return to the Tickets page when the wallet holds ZEC.
+When your wallet holds ZEC, return to the Tickets page.
 
 *On screen:* Open /tickets after the wallet holds ZEC
 *Route:* `/tickets`
 
 ## onramp-outro  (outro)
 
-When the wallet holds ZEC, we are ready to buy a ticket.
+Once the wallet holds ZEC, you're ready to buy a ticket.
 
 *On screen:* Title card
 
 ---
-Estimated speech: 21.4s at 140 wpm
+Estimated speech: 24.0s at 140 wpm

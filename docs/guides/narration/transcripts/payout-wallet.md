@@ -6,36 +6,36 @@ _Audience: A coordinator who issues a one-time key, and an artist or vendor who 
 
 ## payout-intro  (intro)
 
-Let's register a payout wallet for an artist or vendor.
+You're the coordinator issuing a payout slot. This guide covers the one-time key and the artist's side of registration.
 
 *On screen:* Title card
 
 ## payout-02  (step)
 
-We open the Participants tab on Admin. We enter an act or name under Issue a registration key. We issue the key.
+Open Participants on Admin. Under Issue a registration key, enter the act or name, then issue the key.
 
 *On screen:* Issue a registration key on Admin Participants
 *Route:* `/admin`
 
 ## payout-03  (step)
 
-We open Register to take part. We enter the one-time registration key and the name or act.
+On the artist's side, open Register to take part. Enter the one-time key and the name or act.
 
 *On screen:* Open /register and enter the key
 *Route:* `/register`
 
 ## payout-04  (step)
 
-We enter the ZEC unified or shielded address. We enter the UM address that starts with penumbra1. We select Register. We keep a copy of the addresses we submitted.
+Enter the ZEC unified or shielded address, then the UM address that starts with penumbra1. Select Register, then keep a copy of what you submitted.
 
 *On screen:* Enter addresses and select Register
 *Route:* `/register`
 
 ## payout-outro  (outro)
 
-The payout addresses are on the roster. We can review them later on Admin.
+The payout addresses are on the roster. You can review them later on Admin.
 
 *On screen:* Title card
 
 ---
-Estimated speech: 39.8s at 140 wpm
+Estimated speech: 40.2s at 140 wpm

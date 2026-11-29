@@ -1,13 +1,16 @@
 #!/usr/bin/env python3
 """STE-style lint for SEZS narration transcripts (YAML).
 
-Rules (a small ASD-STE100-like subset, adapted for first-person narration):
+Rules (a small ASD-STE100-like subset, adapted for conversational narration):
 - Descriptive sentences: 25 words or fewer
 - Procedural sentences: 20 words or fewer
 - Active voice (passive-voice heuristic)
 - Banned filler words
-- First-person plural openings (Let's, We, To …, we …) are allowed and
-  preferred. Bare approved imperatives are still allowed.
+- The speaker talks to the listener: second person ("you", "your") is the
+  default, first-person plural ("Let's", "We") and bare approved imperatives
+  are allowed. Third person ("the user", "users") is refused.
+- Every guide opens with a role check: the intro step must say which role the
+  listener is in for this walkthrough.
 - narration_ste must not contain development or seeded-demo terms
 """
 from __future__ import annotations
@@ -38,10 +41,21 @@ APPROVED_IMPERATIVE = {
     "walk",
 }
 
-# First-person / first-person-plural openings preferred for spoken lines.
+# Spoken lines talk to the listener. First-person plural stays welcome.
 FIRST_PERSON = {
     "let's", "lets", "let", "we", "we'll", "we're", "we've",
     "i", "i'll", "i'm", "i've",
+}
+SECOND_PERSON = {"you", "you're", "you'll", "you've", "your", "yours"}
+CONVERSATIONAL_OPENERS = {"if", "when", "once", "before", "after", "to", "for", "at", "on", "so"}
+
+# Third person in a spoken line reads like documentation, not a walkthrough.
+THIRD_PERSON = {"the user", "end user", "users", "user's", "the end user"}
+
+# Role nouns a guide may use for the opening role check.
+ROLE_WORDS = {
+    "guest", "attendee", "holder", "usher", "coordinator", "artist", "vendor",
+    "sponsor", "admin", "organizer", "staff", "operator", "buyer",
 }
 
 BANNED = {
@@ -117,24 +131,33 @@ def is_first_person(s: str) -> bool:
 
 
 def is_procedural(s: str) -> bool:
-    if is_first_person(s):
+    if is_first_person(s) or is_second_person(s):
         return True
     return first_word(s) in APPROVED_IMPERATIVE
 
 
+# Verbs that can start an instruction. An opener in APPROVED_IMPERATIVE is
+# fine; one in UNREVIEWED_VERBS is a command we have not put in the lexicon.
+UNREVIEWED_VERBS = {
+    "click", "navigate", "utilize", "leverage", "proceed", "press", "hit",
+    "access", "launch", "trigger", "invoke", "toggle",
+}
+VERB_OPENERS = APPROVED_IMPERATIVE | UNREVIEWED_VERBS
+
+
 def is_command_like(s: str) -> bool:
-    """True when the sentence looks like a bare instruction to the operator."""
+    """True only when the sentence opens with a verb we can judge.
+
+    Adverbial openers ("Back on Tickets, select …", "On your device, open …")
+    and sentences with a subject ("Success means …") are conversation, not
+    bare instructions, so they are not judged here.
+    """
     first = (WORD.findall(s) or [""])[0]
     if not first:
         return False
-    if is_first_person(s):
+    if is_first_person(s) or is_second_person(s):
         return False
-    skip = {
-        "the", "a", "an", "this", "that", "these", "those", "there", "it",
-        "they", "we", "you", "when", "if", "after", "before", "each", "one",
-        "no", "not", "now", "that",
-    }
-    if first.lower() in skip:
+    if first.lower() not in VERB_OPENERS:
         return False
     return first[:1].isupper()
 
@@ -169,6 +192,14 @@ def lint_sentence(s: str, loc: str) -> list[str]:
     return issues
 
 
+def is_second_person(s: str) -> bool:
+    first = (WORD.findall(s) or [""])[0].lower()
+    if first in SECOND_PERSON:
+        return True
+    low = s.lower()
+    return any(re.match(rf"^(if|when|once|before|after)\s+{w}\b", low) for w in SECOND_PERSON)
+
+
 def lint_guide(path: Path) -> list[str]:
     data = load_yaml(path)
     issues: list[str] = []
@@ -187,9 +218,13 @@ def lint_guide(path: Path) -> list[str]:
             if step.get("status") != "gap":
                 if is_command_like(sent) and not is_procedural(sent):
                     issues.append(
-                        f"{loc}: procedural line must start with Let's / We "
+                        f"{loc}: procedural line must start with You / Let's / We "
                         f"or an approved verb: {sent}"
                     )
+                low = sent.lower()
+                for phrase in THIRD_PERSON:
+                    if re.search(r"\b" + re.escape(phrase) + r"\b", low):
+                        issues.append(f"{loc}: third person {phrase!r} in a spoken line: {sent}")
         action = step.get("on_screen_action") or ""
         for sent in sentences(action if action.endswith((".", "!", "?")) else action + "."):
             wc = word_count(sent)
@@ -200,6 +235,19 @@ def lint_guide(path: Path) -> list[str]:
                 if re.search(r"\b" + re.escape(ban) + r"\b", low):
                     issues.append(f"{loc}: banned word {ban!r} in on_screen_action")
         # producer_note is not spoken; do not lint it for first-person or dev terms.
+
+    # The first spoken line must tell the listener which role this walkthrough
+    # is for, so the rest can address them directly.
+    intro = next((st for st in steps if isinstance(st, dict) and st.get("role") == "intro"), None)
+    if intro is not None:
+        text = (intro.get("narration_ste") or "").lower()
+        if "you" not in text:
+            issues.append(f"{path.name}:{intro.get('id')}: intro must address the listener (say \"you\")")
+        elif not any(re.search(rf"\b{w}\b", text) for w in ROLE_WORDS):
+            issues.append(
+                f"{path.name}:{intro.get('id')}: intro must name the role the listener is in "
+                f"({', '.join(sorted(ROLE_WORDS))})"
+            )
     return issues
 
 

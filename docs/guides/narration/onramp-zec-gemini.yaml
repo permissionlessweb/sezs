@@ -23,7 +23,7 @@ event:
   venue: the venue
   source: event record
 timing:
-  estimated_speech_seconds: 36.9
+  estimated_speech_seconds: 38.6
   words_per_minute: 140
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
@@ -44,7 +44,8 @@ producer_note: 'Same account hygiene as the Coinbase take: lab funds, no identit
 steps:
 - id: gemini-01
   status: complete
-  narration_ste: Let's run the same onramp through Gemini instead.
+  narration_ste: 'You''re the guest again, and this time the onramp goes through Gemini. Same goal: shielded
+    ZEC in your wallet.'
   on_screen_action: Title card for the Gemini onramp
   trail_step: trails/sezs-speakeasy/onramp-zec-gemini/trail.yaml#gemini-01
   expected_ui:
@@ -63,8 +64,8 @@ steps:
     - Use the product title card style.
     - Do not put an event name or a price on the card.
   transitions: []
-  estimated_speech_seconds: 3.4
-  word_count: 8
+  estimated_speech_seconds: 8.1
+  word_count: 19
   audio_render:
     tts_path: docs/guides/narration/audio/onramp-zec-gemini/tts/gemini-01.aiff
     human_path: docs/guides/narration/audio/onramp-zec-gemini/human/gemini-01.wav
@@ -75,7 +76,8 @@ steps:
   producer_note: null
 - id: gemini-02
   status: complete
-  narration_ste: We copy the shielded ZEC address from the wallet first, so the exchange has a destination.
+  narration_ste: Copy the shielded ZEC address from your wallet first. That's where the exchange will
+    send it.
   on_screen_action: Wallet receive screen with the shielded address copied
   trail_step: trails/sezs-speakeasy/onramp-zec-gemini/trail.yaml#gemini-02
   expected_ui:
@@ -109,7 +111,7 @@ steps:
   producer_note: null
 - id: gemini-03
   status: gap
-  narration_ste: We open Gemini, then Buy, and choose Zcash. We fund the order from the bank account.
+  narration_ste: Open Gemini, choose Buy, and pick Zcash. Fund the order from your bank account.
   on_screen_action: Gemini buy screen with Zcash selected
   trail_step: trails/sezs-speakeasy/onramp-zec-gemini/trail.yaml#gemini-03
   expected_ui:
@@ -131,8 +133,8 @@ steps:
     - Blur balances, bank details, and the account menu.
     - If Zcash is not listed, stop and use the peer onramp guide.
   transitions: []
-  estimated_speech_seconds: 6.9
-  word_count: 16
+  estimated_speech_seconds: 6.0
+  word_count: 14
   audio_render:
     tts_path: docs/guides/narration/audio/onramp-zec-gemini/tts/gemini-03.aiff
     human_path: docs/guides/narration/audio/onramp-zec-gemini/human/gemini-03.wav
@@ -143,8 +145,8 @@ steps:
   producer_note: null
 - id: gemini-04
   status: gap
-  narration_ste: We open Withdraw and paste the shielded address. We pick Zcash as the network and we
-    review the fee.
+  narration_ste: Open Withdraw and paste the shielded address. Choose Zcash as the network, then check
+    the fee.
   on_screen_action: Gemini withdraw form with the shielded address pasted
   trail_step: trails/sezs-speakeasy/onramp-zec-gemini/trail.yaml#gemini-04
   expected_ui:
@@ -165,8 +167,8 @@ steps:
     - Show the pasted address and the network field.
     - Do not show the full account identifier or a bank account.
   transitions: []
-  estimated_speech_seconds: 8.1
-  word_count: 19
+  estimated_speech_seconds: 6.9
+  word_count: 16
   audio_render:
     tts_path: docs/guides/narration/audio/onramp-zec-gemini/tts/gemini-04.aiff
     human_path: docs/guides/narration/audio/onramp-zec-gemini/human/gemini-04.wav
@@ -177,7 +179,7 @@ steps:
   producer_note: null
 - id: gemini-05
   status: complete
-  narration_ste: We check the wallet. The shielded balance appears after one confirmation.
+  narration_ste: Check your wallet. The shielded balance lands after one confirmation.
   on_screen_action: Wallet balance updated with a shielded amount
   trail_step: trails/sezs-speakeasy/onramp-zec-gemini/trail.yaml#gemini-05
   expected_ui:
@@ -197,8 +199,8 @@ steps:
     - Use the lab amount only.
     - Do not show a transaction id that resolves to a real wallet.
   transitions: []
-  estimated_speech_seconds: 4.7
-  word_count: 11
+  estimated_speech_seconds: 4.3
+  word_count: 10
   audio_render:
     tts_path: docs/guides/narration/audio/onramp-zec-gemini/tts/gemini-05.aiff
     human_path: docs/guides/narration/audio/onramp-zec-gemini/human/gemini-05.wav
@@ -209,7 +211,7 @@ steps:
   producer_note: null
 - id: gemini-06
   status: complete
-  narration_ste: We go back to Tickets and pick the ZEC rail. The payment guide covers the rest.
+  narration_ste: Go back to Tickets and choose the ZEC rail. The payment guide covers the rest.
   on_screen_action: Tickets page with the ZEC rail selected
   trail_step: trails/sezs-speakeasy/onramp-zec-gemini/trail.yaml#gemini-06
   expected_ui:
@@ -230,8 +232,8 @@ steps:
     - Use a local session with no real funds.
     - Stop before the invoice is paid.
   transitions: []
-  estimated_speech_seconds: 6.9
-  word_count: 16
+  estimated_speech_seconds: 6.4
+  word_count: 15
   audio_render:
     tts_path: docs/guides/narration/audio/onramp-zec-gemini/tts/gemini-06.aiff
     human_path: docs/guides/narration/audio/onramp-zec-gemini/human/gemini-06.wav

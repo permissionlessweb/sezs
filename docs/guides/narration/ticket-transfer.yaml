@@ -22,7 +22,7 @@ event:
   venue: the venue
   source: event record
 timing:
-  estimated_speech_seconds: 34.3
+  estimated_speech_seconds: 33.0
   words_per_minute: 140
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
@@ -43,7 +43,8 @@ steps:
   status: complete
   role: intro
   gap: null
-  narration_ste: Let's send a sealed copy of a ticket to a friend.
+  narration_ste: You're the guest holding a ticket in this browser. This guide sends a sealed copy to
+    a friend.
   on_screen_action: Title card
   producer_note: null
   flow_node: TicketPage
@@ -65,15 +66,15 @@ steps:
     - 'Use the dark field background #07070a and hot accent #ffb347.'
     - Do not put a seeded event name or a list price on the card.
   transitions: []
-  estimated_speech_seconds: 4.7
-  word_count: 11
+  estimated_speech_seconds: 7.7
+  word_count: 18
   audio_render:
     tts_path: docs/guides/narration/audio/ticket-transfer/tts/transfer-intro.aiff
     human_path: docs/guides/narration/audio/ticket-transfer/human/transfer-intro.wav
     take: null
 - id: transfer-02
   status: complete
-  narration_ste: We open the ticket page. We find the movement titled Tickets and transfers.
+  narration_ste: Open the ticket page and find the Tickets and transfers section.
   on_screen_action: Open /ticket
   trail_step: trails/ticket-transfer.trail.yaml#transfer-02
   expected_ui:
@@ -110,8 +111,8 @@ steps:
     to: transfer-02-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 5.6
-  word_count: 13
+  estimated_speech_seconds: 4.7
+  word_count: 11
   audio_render:
     tts_path: docs/guides/narration/audio/ticket-transfer/tts/transfer-02.aiff
     human_path: docs/guides/narration/audio/ticket-transfer/human/transfer-02.wav
@@ -122,8 +123,8 @@ steps:
   producer_note: null
 - id: transfer-03
   status: complete
-  narration_ste: If this ticket is not sealed yet, we select Keep a copy for this device. We confirm the
-    passkey prompt.
+  narration_ste: If the ticket isn't sealed yet, select Keep a copy for this device. Confirm the passkey
+    prompt.
   on_screen_action: Select Keep a copy for this device
   trail_step: trails/ticket-transfer.trail.yaml#transfer-03
   expected_ui:
@@ -172,8 +173,8 @@ steps:
     to: transfer-03-wallet
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 8.6
-  word_count: 20
+  estimated_speech_seconds: 7.3
+  word_count: 17
   audio_render:
     tts_path: docs/guides/narration/audio/ticket-transfer/tts/transfer-03.aiff
     human_path: docs/guides/narration/audio/ticket-transfer/human/transfer-03.wav
@@ -184,8 +185,7 @@ steps:
   producer_note: null
 - id: transfer-04
   status: complete
-  narration_ste: We enter the friend's ZID pubkey in the field labeled Send a copy to a friend's ZID.
-    We select Send copy.
+  narration_ste: Enter your friend's ZID pubkey under Send a copy to a friend's ZID. Select Send copy.
   on_screen_action: Enter Friend ZID pubkey and select Send copy
   trail_step: trails/ticket-transfer.trail.yaml#transfer-04
   expected_ui:
@@ -222,8 +222,8 @@ steps:
     to: transfer-04-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 9.0
-  word_count: 21
+  estimated_speech_seconds: 6.9
+  word_count: 16
   audio_render:
     tts_path: docs/guides/narration/audio/ticket-transfer/tts/transfer-04.aiff
     human_path: docs/guides/narration/audio/ticket-transfer/human/transfer-04.wav
@@ -236,7 +236,7 @@ steps:
   status: complete
   role: outro
   gap: null
-  narration_ste: A sealed copy is on its way. The original ticket still works on this device.
+  narration_ste: The sealed copy is on its way. Your original ticket still works on this device.
   on_screen_action: Title card
   producer_note: null
   flow_node: Envelope

@@ -2,8 +2,7 @@ schema_version: 1.1.0
 id: payout-wallet
 title: Artist and vendor payout wallet
 status: complete
-audience: A coordinator who issues a one-time key, and an artist or vendor who registers payout
-  addresses.
+audience: A coordinator who issues a one-time key, and an artist or vendor who registers payout addresses.
 prerequisites:
 - An admin or coordinator session is available for issuing the key.
 - The artist or vendor has ZEC and UM addresses.
@@ -23,7 +22,7 @@ event:
   venue: the venue
   source: event record
 timing:
-  estimated_speech_seconds: 39.8
+  estimated_speech_seconds: 40.2
   words_per_minute: 140
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
@@ -44,7 +43,8 @@ steps:
   status: complete
   role: intro
   gap: null
-  narration_ste: Let's register a payout wallet for an artist or vendor.
+  narration_ste: You're the coordinator issuing a payout slot. This guide covers the one-time key and
+    the artist's side of registration.
   on_screen_action: Title card
   producer_note: null
   flow_node: Issue
@@ -66,16 +66,16 @@ steps:
     - 'Use the dark field background #07070a and hot accent #ffb347.'
     - Do not put a seeded event name or a list price on the card.
   transitions: []
-  estimated_speech_seconds: 4.3
-  word_count: 10
+  estimated_speech_seconds: 8.1
+  word_count: 19
   audio_render:
     tts_path: docs/guides/narration/audio/payout-wallet/tts/payout-intro.aiff
     human_path: docs/guides/narration/audio/payout-wallet/human/payout-intro.wav
     take: null
 - id: payout-02
   status: complete
-  narration_ste: We open the Participants tab on Admin. We enter an act or name under Issue a
-    registration key. We issue the key.
+  narration_ste: Open Participants on Admin. Under Issue a registration key, enter the act or name, then
+    issue the key.
   on_screen_action: Issue a registration key on Admin Participants
   trail_step: trails/payout-wallet.trail.yaml#payout-02
   expected_ui:
@@ -113,8 +113,8 @@ steps:
     to: payout-02-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 9.4
-  word_count: 22
+  estimated_speech_seconds: 7.7
+  word_count: 18
   audio_render:
     tts_path: docs/guides/narration/audio/payout-wallet/tts/payout-02.aiff
     human_path: docs/guides/narration/audio/payout-wallet/human/payout-02.wav
@@ -125,8 +125,8 @@ steps:
   producer_note: null
 - id: payout-03
   status: complete
-  narration_ste: We open Register to take part. We enter the one-time registration key and the
-    name or act.
+  narration_ste: On the artist's side, open Register to take part. Enter the one-time key and the name
+    or act.
   on_screen_action: Open /register and enter the key
   trail_step: trails/payout-wallet.trail.yaml#payout-03
   expected_ui:
@@ -175,8 +175,8 @@ steps:
   producer_note: null
 - id: payout-04
   status: complete
-  narration_ste: We enter the ZEC unified or shielded address. We enter the UM address that starts
-    with penumbra1. We select Register. We keep a copy of the addresses we submitted.
+  narration_ste: Enter the ZEC unified or shielded address, then the UM address that starts with penumbra1.
+    Select Register, then keep a copy of what you submitted.
   on_screen_action: Enter addresses and select Register
   trail_step: trails/payout-wallet.trail.yaml#payout-04
   expected_ui:
@@ -227,8 +227,8 @@ steps:
     to: payout-04-wallet
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 12.4
-  word_count: 29
+  estimated_speech_seconds: 10.7
+  word_count: 25
   audio_render:
     tts_path: docs/guides/narration/audio/payout-wallet/tts/payout-04.aiff
     human_path: docs/guides/narration/audio/payout-wallet/human/payout-04.wav
@@ -241,7 +241,7 @@ steps:
   status: complete
   role: outro
   gap: null
-  narration_ste: The payout addresses are on the roster. We can review them later on Admin.
+  narration_ste: The payout addresses are on the roster. You can review them later on Admin.
   on_screen_action: Title card
   producer_note: null
   flow_node: Roster
@@ -269,5 +269,5 @@ steps:
     tts_path: docs/guides/narration/audio/payout-wallet/tts/payout-outro.aiff
     human_path: docs/guides/narration/audio/payout-wallet/human/payout-outro.wav
     take: null
-producer_note: 'Recorder: pages/artist.tsx only redirects to the gallery studio. Addresses are
-  entered on /register. Do not speak seeded event names.'
+producer_note: 'Recorder: pages/artist.tsx only redirects to the gallery studio. Addresses are entered
+  on /register. Do not speak seeded event names.'

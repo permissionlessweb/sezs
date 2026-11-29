@@ -11,28 +11,36 @@ trail step reference, the expected UI, earmarked video slots, transitions,
 timing, a surface-flow node, optional recorder notes, and empty audio render
 fields for TTS and human takes.
 
-The spoken line is for the person reading the guide aloud to viewers. It is
-first-person and product-facing. Recorder notes are never spoken.
+The spoken line is for the person reading the guide aloud. It speaks to one
+listener in second person, opens with a role check, and stays product-facing.
+Recorder notes are never spoken.
 
 ## Voice
 
-Speak as the person walking the viewer through the product:
+Talk to one listener, as if you were sitting next to them:
 
-- Prefer first-person plural: "Let's walk through…", "We open…", "To access
-  the door, we…".
-- Keep the language clear and plain.
-- Address the product flow as a user experiences it.
+- **Second person is the default:** "You open Tickets…", "Your wallet shows…".
+  First-person plural ("Let's…", "We…") is still fine for a shared step.
+- **Open with a role check.** The intro step says who this walkthrough is for:
+  "You're the guest buying a ticket…", "You're the usher at the door…". The
+  rest of the lines can then speak to that role directly.
+- **Never say "the user", "users", or "end user".** It reads like
+  documentation, not a walkthrough. Say "you", or name the role.
+- **Let the UI carry the nouns.** Name a label once when the viewer must find
+  it; do not read headings and chrome back to them.
+- Keep the language clear and plain, with contractions where they sound
+  natural. `narration-lint.py` enforces the role check and the third-person
+  ban.
 
 ## STE style
 
 Follow a small ASD-STE100-like subset ([ASD-STE100](https://www.asd-ste100.org/)),
-adapted for this voice:
+adapted for this voice (short sentences, active voice, approved verbs):
 
 - Short sentences. One action in each procedural sentence.
 - Active voice.
-- First-person plural is allowed and preferred for narration. Bare
-  imperatives ("Select Open camera.") are still allowed, but "We select Open
-  camera." is the usual form.
+- Second person is the default: "You select Open camera." First-person plural
+  ("We select Open camera.") and bare imperatives are allowed.
 - Descriptive sentences: 25 words or fewer.
 - Procedural sentences: 20 words or fewer.
 - Use the approved verb list in [`ste-lexicon.yaml`](ste-lexicon.yaml) for

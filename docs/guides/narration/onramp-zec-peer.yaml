@@ -24,7 +24,7 @@ event:
   venue: the venue
   source: event record
 timing:
-  estimated_speech_seconds: 45.9
+  estimated_speech_seconds: 44.3
   words_per_minute: 140
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
@@ -45,7 +45,8 @@ producer_note: Record only a lab trade with a cooperative seller. Stop before an
 steps:
 - id: peer-01
   status: complete
-  narration_ste: Let's look at a peer onramp for guests who have no exchange account.
+  narration_ste: You're the guest without an exchange account. This guide buys ZEC from a seller on peer.xyz
+    instead.
   on_screen_action: Title card for the peer onramp
   trail_step: trails/sezs-speakeasy/onramp-zec-peer/trail.yaml#peer-01
   expected_ui:
@@ -64,8 +65,8 @@ steps:
     - Use the product title card style.
     - Do not put an event name or a price on the card.
   transitions: []
-  estimated_speech_seconds: 5.6
-  word_count: 13
+  estimated_speech_seconds: 7.3
+  word_count: 17
   audio_render:
     tts_path: docs/guides/narration/audio/onramp-zec-peer/tts/peer-01.aiff
     human_path: docs/guides/narration/audio/onramp-zec-peer/human/peer-01.wav
@@ -76,7 +77,7 @@ steps:
   producer_note: null
 - id: peer-02
   status: complete
-  narration_ste: We copy the shielded ZEC address from the wallet before we talk to a seller.
+  narration_ste: Copy the shielded ZEC address from your wallet before you talk to anyone.
   on_screen_action: Wallet receive screen with the shielded address copied
   trail_step: trails/sezs-speakeasy/onramp-zec-peer/trail.yaml#peer-02
   expected_ui:
@@ -98,8 +99,8 @@ steps:
     - Show the address only after it is copied.
     - Do not show the seed phrase.
   transitions: []
-  estimated_speech_seconds: 6.4
-  word_count: 15
+  estimated_speech_seconds: 5.6
+  word_count: 13
   audio_render:
     tts_path: docs/guides/narration/audio/onramp-zec-peer/tts/peer-02.aiff
     human_path: docs/guides/narration/audio/onramp-zec-peer/human/peer-02.wav
@@ -110,8 +111,8 @@ steps:
   producer_note: null
 - id: peer-03
   status: gap
-  narration_ste: On peer.xyz we pick an offer that pays ZEC. We read the seller limits and the payment
-    methods.
+  narration_ste: On peer.xyz, pick an offer that pays ZEC. Read the seller limits and the payment methods
+    first.
   on_screen_action: peer.xyz offer list filtered to offers paying ZEC
   trail_step: trails/sezs-speakeasy/onramp-zec-peer/trail.yaml#peer-03
   expected_ui:
@@ -132,8 +133,8 @@ steps:
     - Pick an offer for a lab amount.
     - Blur usernames and any reputation detail that identifies a person.
   transitions: []
-  estimated_speech_seconds: 7.7
-  word_count: 18
+  estimated_speech_seconds: 7.3
+  word_count: 17
   audio_render:
     tts_path: docs/guides/narration/audio/onramp-zec-peer/tts/peer-03.aiff
     human_path: docs/guides/narration/audio/onramp-zec-peer/human/peer-03.wav
@@ -145,8 +146,7 @@ steps:
   producer_note: null
 - id: peer-04
   status: gap
-  narration_ste: We open the offer and follow its payment steps. We keep the payment inside the platform
-    flow.
+  narration_ste: Open the offer and follow its payment steps. Keep the payment inside the platform flow.
   on_screen_action: Peer trade screen with the payment instructions
   trail_step: trails/sezs-speakeasy/onramp-zec-peer/trail.yaml#peer-04
   expected_ui:
@@ -167,8 +167,8 @@ steps:
     - Never show a bank account number, a card, or a payment handle.
     - Stop if the seller asks to move the trade off the platform.
   transitions: []
-  estimated_speech_seconds: 7.3
-  word_count: 17
+  estimated_speech_seconds: 6.4
+  word_count: 15
   audio_render:
     tts_path: docs/guides/narration/audio/onramp-zec-peer/tts/peer-04.aiff
     human_path: docs/guides/narration/audio/onramp-zec-peer/human/peer-04.wav
@@ -181,7 +181,7 @@ steps:
     the trade.
 - id: peer-05
   status: complete
-  narration_ste: The seller sends ZEC to the address we pasted. We check the shielded balance in the wallet.
+  narration_ste: The seller sends ZEC to the address you pasted. Check the shielded balance in your wallet.
   on_screen_action: Wallet showing the incoming shielded amount
   trail_step: trails/sezs-speakeasy/onramp-zec-peer/trail.yaml#peer-05
   expected_ui:
@@ -201,8 +201,8 @@ steps:
     - Use the lab amount only.
     - Do not show a transaction id that resolves to a real wallet.
   transitions: []
-  estimated_speech_seconds: 7.3
-  word_count: 17
+  estimated_speech_seconds: 6.9
+  word_count: 16
   audio_render:
     tts_path: docs/guides/narration/audio/onramp-zec-peer/tts/peer-05.aiff
     human_path: docs/guides/narration/audio/onramp-zec-peer/human/peer-05.wav
@@ -213,7 +213,7 @@ steps:
   producer_note: null
 - id: peer-06
   status: complete
-  narration_ste: We wait for one confirmation, then we finish the trade on the platform.
+  narration_ste: After one confirmation, finish the trade on the platform.
   on_screen_action: Peer trade marked complete after the ZEC arrives
   trail_step: trails/sezs-speakeasy/onramp-zec-peer/trail.yaml#peer-06
   expected_ui:
@@ -234,8 +234,8 @@ steps:
     - Show only the lab trade.
     - Stop the recording before personal messages appear.
   transitions: []
-  estimated_speech_seconds: 5.6
-  word_count: 13
+  estimated_speech_seconds: 3.9
+  word_count: 9
   audio_render:
     tts_path: docs/guides/narration/audio/onramp-zec-peer/tts/peer-06.aiff
     human_path: docs/guides/narration/audio/onramp-zec-peer/human/peer-06.wav
@@ -246,7 +246,7 @@ steps:
   producer_note: null
 - id: peer-07
   status: complete
-  narration_ste: We return to Tickets with shielded ZEC. The payment guide takes it from here.
+  narration_ste: With ZEC in the wallet, go back to Tickets. The payment guide takes it from here.
   on_screen_action: Tickets page with the ZEC rail selected
   trail_step: trails/sezs-speakeasy/onramp-zec-peer/trail.yaml#peer-07
   expected_ui:
@@ -266,8 +266,8 @@ steps:
     - Use a local session with no real funds.
     - Stop before the invoice is paid.
   transitions: []
-  estimated_speech_seconds: 6.0
-  word_count: 14
+  estimated_speech_seconds: 6.9
+  word_count: 16
   audio_render:
     tts_path: docs/guides/narration/audio/onramp-zec-peer/tts/peer-07.aiff
     human_path: docs/guides/narration/audio/onramp-zec-peer/human/peer-07.wav

@@ -21,7 +21,7 @@ event:
   venue: the venue
   source: event record
 timing:
-  estimated_speech_seconds: 49.4
+  estimated_speech_seconds: 45.9
   words_per_minute: 140
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
@@ -42,7 +42,7 @@ steps:
   status: complete
   role: intro
   gap: null
-  narration_ste: Let's open the sealed usher channel for door staff.
+  narration_ste: You're door staff and you need a sealed channel during check-in. This guide opens one.
   on_screen_action: Title card
   producer_note: null
   flow_node: Admin
@@ -64,15 +64,15 @@ steps:
     - 'Use the dark field background #07070a and hot accent #ffb347.'
     - Do not put a seeded event name or a list price on the card.
   transitions: []
-  estimated_speech_seconds: 3.9
-  word_count: 9
+  estimated_speech_seconds: 6.4
+  word_count: 15
   audio_render:
     tts_path: docs/guides/narration/audio/usher-zirc-chat/tts/zirc-intro.aiff
     human_path: docs/guides/narration/audio/usher-zirc-chat/human/zirc-intro.wav
     take: null
 - id: zirc-02
   status: complete
-  narration_ste: We open Admin. We open the movement titled Usher chat. The panel heading is Usher channel.
+  narration_ste: Open Admin and choose Usher chat. Look for the Usher channel panel.
   on_screen_action: Open /admin and find Usher chat
   trail_step: trails/usher-zirc-chat.trail.yaml#zirc-02
   expected_ui:
@@ -109,8 +109,8 @@ steps:
     to: zirc-02-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 6.9
-  word_count: 16
+  estimated_speech_seconds: 5.1
+  word_count: 12
   audio_render:
     tts_path: docs/guides/narration/audio/usher-zirc-chat/tts/zirc-02.aiff
     human_path: docs/guides/narration/audio/usher-zirc-chat/human/zirc-02.wav
@@ -121,7 +121,7 @@ steps:
   producer_note: null
 - id: zirc-03
   status: complete
-  narration_ste: We select Sign in with ZID. We enter the Usher seat. We select Register ZID on the usher
+  narration_ste: Select Sign in with ZID, then enter the Usher seat. Select Register ZID on the usher
     set.
   on_screen_action: Sign in with ZID and register the seat
   trail_step: trails/usher-zirc-chat.trail.yaml#zirc-03
@@ -172,8 +172,8 @@ steps:
     to: zirc-03-wallet
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 8.1
-  word_count: 19
+  estimated_speech_seconds: 7.3
+  word_count: 17
   audio_render:
     tts_path: docs/guides/narration/audio/usher-zirc-chat/tts/zirc-03.aiff
     human_path: docs/guides/narration/audio/usher-zirc-chat/human/zirc-03.wav
@@ -184,7 +184,7 @@ steps:
   producer_note: null
 - id: zirc-04
   status: complete
-  narration_ste: We select Create or rotate sealed room. We wait until the panel shows a current room.
+  narration_ste: Select Create or rotate sealed room. Wait until the panel shows a current room.
   on_screen_action: Select Create or rotate sealed room
   trail_step: trails/usher-zirc-chat.trail.yaml#zirc-04
   expected_ui:
@@ -221,8 +221,8 @@ steps:
     to: zirc-04-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 6.9
-  word_count: 16
+  estimated_speech_seconds: 6.0
+  word_count: 14
   audio_render:
     tts_path: docs/guides/narration/audio/usher-zirc-chat/tts/zirc-04.aiff
     human_path: docs/guides/narration/audio/usher-zirc-chat/human/zirc-04.wav
@@ -233,8 +233,8 @@ steps:
   producer_note: null
 - id: zirc-05
   status: complete
-  narration_ste: We enter an Usher message. We select Send. We read the message in the usher log. We do
-    not send a ticket secret.
+  narration_ste: Type an Usher message and select Send. Read the reply in the usher log, and never send
+    a ticket secret.
   on_screen_action: Enter Usher message and select Send
   trail_step: trails/usher-zirc-chat.trail.yaml#zirc-05
   expected_ui:
@@ -270,8 +270,8 @@ steps:
     to: zirc-05-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 9.9
-  word_count: 23
+  estimated_speech_seconds: 8.6
+  word_count: 20
   audio_render:
     tts_path: docs/guides/narration/audio/usher-zirc-chat/tts/zirc-05.aiff
     human_path: docs/guides/narration/audio/usher-zirc-chat/human/zirc-05.wav
@@ -282,7 +282,7 @@ steps:
   producer_note: null
 - id: zirc-06
   status: gap
-  narration_ste: The room secret stays in this page for now. We open the channel on a staff device only.
+  narration_ste: The room secret stays in this page for now. Keep the channel on a staff device.
   on_screen_action: No in-app close of the page-held room secret
   trail_step: trails/usher-zirc-chat.trail.yaml#zirc-06
   expected_ui:
@@ -317,8 +317,8 @@ steps:
     to: zirc-06-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 7.7
-  word_count: 18
+  estimated_speech_seconds: 6.9
+  word_count: 16
   audio_render:
     tts_path: docs/guides/narration/audio/usher-zirc-chat/tts/zirc-06.aiff
     human_path: docs/guides/narration/audio/usher-zirc-chat/human/zirc-06.wav
@@ -332,7 +332,7 @@ steps:
   status: complete
   role: outro
   gap: null
-  narration_ste: The usher channel is open. We can send staff messages here during the event.
+  narration_ste: The usher channel is open. Use it for staff messages during the event.
   on_screen_action: Title card
   producer_note: null
   flow_node: Log
@@ -354,8 +354,8 @@ steps:
     - 'Use the dark field background #07070a and hot accent #ffb347.'
     - Do not put a seeded event name or a list price on the card.
   transitions: []
-  estimated_speech_seconds: 6.0
-  word_count: 14
+  estimated_speech_seconds: 5.6
+  word_count: 13
   audio_render:
     tts_path: docs/guides/narration/audio/usher-zirc-chat/tts/zirc-outro.aiff
     human_path: docs/guides/narration/audio/usher-zirc-chat/human/zirc-outro.wav

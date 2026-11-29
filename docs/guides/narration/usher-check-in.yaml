@@ -29,7 +29,7 @@ event:
   venue: the venue
   source: event record
 timing:
-  estimated_speech_seconds: 71.5
+  estimated_speech_seconds: 60.0
   words_per_minute: 140
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
@@ -50,8 +50,8 @@ steps:
   status: complete
   role: intro
   gap: null
-  narration_ste: Let's walk through check-in at the door. We scan a guest ticket. We admit the guest when
-    the door accepts it.
+  narration_ste: You're the usher at the door, and the guest is in front of you. This guide scans their
+    ticket and admits them once.
   on_screen_action: Title card
   producer_note: null
   flow_node: GuestTicket
@@ -73,16 +73,15 @@ steps:
     - 'Use the dark field background #07070a and hot accent #ffb347.'
     - Do not put a seeded event name or a list price on the card.
   transitions: []
-  estimated_speech_seconds: 9.4
-  word_count: 22
+  estimated_speech_seconds: 9.9
+  word_count: 23
   audio_render:
     tts_path: docs/guides/narration/audio/usher-check-in/tts/checkin-intro.aiff
     human_path: docs/guides/narration/audio/usher-check-in/human/checkin-intro.wav
     take: null
 - id: checkin-02
   status: complete
-  narration_ste: We start with the guest at the door. The guest opens the ticket page and holds the QR.
-    We scan that QR.
+  narration_ste: Start with the guest. They open the ticket page and hold up the QR.
   on_screen_action: Guest opens /ticket and holds the ticket QR
   trail_step: trails/sezs-speakeasy/usher-checkin/trail.yaml#checkin-02
   expected_ui:
@@ -120,8 +119,8 @@ steps:
     to: checkin-02-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 9.4
-  word_count: 22
+  estimated_speech_seconds: 6.0
+  word_count: 14
   audio_render:
     tts_path: docs/guides/narration/audio/usher-check-in/tts/checkin-02.aiff
     human_path: docs/guides/narration/audio/usher-check-in/human/checkin-02.wav
@@ -132,8 +131,7 @@ steps:
   producer_note: null
 - id: checkin-03
   status: complete
-  narration_ste: We open Check-in on the usher device. We use the Door panel after an usher session is
-    open.
+  narration_ste: On your device, open Check-in. Use the Door panel once your usher session is open.
   on_screen_action: Usher opens /check-in
   trail_step: trails/sezs-speakeasy/usher-checkin/trail.yaml#checkin-03
   expected_ui:
@@ -174,8 +172,8 @@ steps:
     to: checkin-03-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 8.1
-  word_count: 19
+  estimated_speech_seconds: 6.4
+  word_count: 15
   audio_render:
     tts_path: docs/guides/narration/audio/usher-check-in/tts/checkin-03.aiff
     human_path: docs/guides/narration/audio/usher-check-in/human/checkin-03.wav
@@ -186,8 +184,7 @@ steps:
   producer_note: null
 - id: checkin-04
   status: complete
-  narration_ste: We select Open camera. We can also select Scan a ticket photo. We point the camera at
-    the guest ticket QR.
+  narration_ste: Select Open camera, or Scan a ticket photo. Point it at the guest's QR.
   on_screen_action: Select Open camera or Scan a ticket photo
   trail_step: trails/sezs-speakeasy/usher-checkin/trail.yaml#checkin-04
   expected_ui:
@@ -239,8 +236,8 @@ steps:
     to: checkin-04-camera
     type: cut
     duration_seconds: 0.5
-  estimated_speech_seconds: 9.0
-  word_count: 21
+  estimated_speech_seconds: 6.0
+  word_count: 14
   audio_render:
     tts_path: docs/guides/narration/audio/usher-check-in/tts/checkin-04.aiff
     human_path: docs/guides/narration/audio/usher-check-in/human/checkin-04.wav
@@ -251,7 +248,7 @@ steps:
   producer_note: null
 - id: checkin-05
   status: complete
-  narration_ste: The page builds the door proof on this phone. It takes a few seconds.
+  narration_ste: The page builds the door proof on this phone. Give it a few seconds.
   on_screen_action: Wait for Building the door proof…
   trail_step: trails/sezs-speakeasy/usher-checkin/trail.yaml#checkin-05
   expected_ui:
@@ -299,7 +296,7 @@ steps:
   producer_note: null
 - id: checkin-06
   status: complete
-  narration_ste: We select Authorize with Zafu. We confirm the signature on the usher device.
+  narration_ste: Select Authorize with Zafu, then confirm the signature on the usher device.
   on_screen_action: Select Authorize with Zafu and confirm in Zafu
   trail_step: trails/sezs-speakeasy/usher-checkin/trail.yaml#checkin-06
   expected_ui:
@@ -350,8 +347,8 @@ steps:
     to: checkin-06-wallet
     type: cut
     duration_seconds: 0.5
-  estimated_speech_seconds: 5.6
-  word_count: 13
+  estimated_speech_seconds: 5.1
+  word_count: 12
   audio_render:
     tts_path: docs/guides/narration/audio/usher-check-in/tts/checkin-06.aiff
     human_path: docs/guides/narration/audio/usher-check-in/human/checkin-06.wav
@@ -362,8 +359,8 @@ steps:
   producer_note: null
 - id: checkin-07
   status: complete
-  narration_ste: We read the door note. A success note means we admit the guest. A refused note means
-    the ticket is unpaid, used, or the usher lacks permission.
+  narration_ste: Read the door note. Success means you admit the guest. A refusal means the ticket is
+    unpaid, already used, or you're not authorized.
   on_screen_action: Read the door note (admitted or refused)
   trail_step: trails/sezs-speakeasy/usher-checkin/trail.yaml#checkin-07
   expected_ui:
@@ -399,8 +396,8 @@ steps:
     to: checkin-07-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 11.6
-  word_count: 27
+  estimated_speech_seconds: 9.9
+  word_count: 23
   audio_render:
     tts_path: docs/guides/narration/audio/usher-check-in/tts/checkin-07.aiff
     human_path: docs/guides/narration/audio/usher-check-in/human/checkin-07.wav
@@ -411,7 +408,7 @@ steps:
   producer_note: null
 - id: checkin-08
   status: complete
-  narration_ste: We select Next guest when we are ready to scan another ticket.
+  narration_ste: Select Next guest when you're ready for the next ticket.
   on_screen_action: Select Next guest
   trail_step: trails/sezs-speakeasy/usher-checkin/trail.yaml#checkin-08
   expected_ui:
@@ -448,8 +445,8 @@ steps:
     to: checkin-08-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 5.1
-  word_count: 12
+  estimated_speech_seconds: 4.3
+  word_count: 10
   audio_render:
     tts_path: docs/guides/narration/audio/usher-check-in/tts/checkin-08.aiff
     human_path: docs/guides/narration/audio/usher-check-in/human/checkin-08.wav
@@ -462,7 +459,7 @@ steps:
   status: complete
   role: outro
   gap: null
-  narration_ste: That is the door flow. Let's move to the next guest when a new ticket is ready.
+  narration_ste: That's the door flow. Move to the next guest whenever a new QR is ready.
   on_screen_action: Title card
   producer_note: null
   flow_node: Next
@@ -484,8 +481,8 @@ steps:
     - 'Use the dark field background #07070a and hot accent #ffb347.'
     - Do not put a seeded event name or a list price on the card.
   transitions: []
-  estimated_speech_seconds: 7.3
-  word_count: 17
+  estimated_speech_seconds: 6.4
+  word_count: 15
   audio_render:
     tts_path: docs/guides/narration/audio/usher-check-in/tts/checkin-outro.aiff
     human_path: docs/guides/narration/audio/usher-check-in/human/checkin-outro.wav

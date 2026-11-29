@@ -5,6 +5,11 @@ file is the taste the linter cannot check.
 
 ## Rules
 
+0. **Say who you are talking to, first.** The intro step names the listener's
+   role ("You're the guest buying a ticket"), so the guide can address them
+   directly instead of narrating in third person. The linter checks that the
+   intro says "you" and names a role, and refuses "the user" anywhere in a
+   spoken line.
 1. **Open with what the viewer is about to do, not the widget you touch.**
    Good: "We get the ticket onto this phone."
    Bad: "We select Keep a copy for this device."
@@ -39,8 +44,10 @@ file is the taste the linter cannot check.
 11. **Cut rationale asides.** The viewer needs the action.
     Good: "We set Number of tickets to 1."
     Bad: "We only need one method."
-12. **Vary the opener.** Keep "We" under roughly two thirds of sentences; a
-    run of identical openers reads like a metronome.
+12. **Talk, do not present.** "You open", "your wallet shows", "give it a few
+    seconds" all read like a person. "The user opens" does not.
+13. **Vary the opener.** Keep any single opener under roughly half the
+    sentences; a run of identical openers reads like a metronome.
 
 ## Tics to avoid
 
@@ -57,14 +64,14 @@ file is the taste the linter cannot check.
 
 ## Golden sample
 
-1. "Let's buy a ticket. We start on the Tickets page and read the tiers."
-2. "We pick the tier, one ticket, and pay with shielded ZEC."
-3. "The page builds a payment request. We open it in Zafu and confirm."
-4. "Back on Tickets, we select Check for payment. The page says the payment is on the guest list."
-5. "We open the printable ticket. That QR is the ticket, so we save it to the phone."
-6. "At the door, the guest holds the QR. The usher opens Check-in and scans it."
-7. "The usher approves the door proof in Zafu. The note says admitted, and we admit the guest."
-8. "One scan, one guest. We select Next guest and the line keeps moving."
+1. "You're the guest buying a ticket with ZEC. Let's start on Tickets."
+2. "Pick your tier and one ticket. Choose ZEC as the payment method."
+3. "The page builds a payment request. Open it in Zafu and confirm."
+4. "Back on Tickets, select Check for payment. The page says the payment is on the guest list."
+5. "Open the printable ticket and save the QR. That QR is your ticket."
+6. "Now you're the usher. The guest holds the QR, and you open Check-in."
+7. "Scan it, then approve the door proof in Zafu. The note says admitted."
+8. "Select Next guest and the line keeps moving."
 
 ## Using this file
 

@@ -6,27 +6,27 @@ _Audience: A new guest or usher who needs a wallet and a site session before any
 
 ## install-intro  (intro)
 
-Let's get ready to use Speak-Ez Sessions. We will install a wallet and start a site session.
+You're setting up Speak-Ez Sessions for the first time. Tell me who you are as we go: guest, usher, or artist. This guide covers the wallet and the site session.
 
 *On screen:* Title card
 
 ## install-02  (step)
 
-We install the Zafu browser extension from the wallet site. This app does not include a Zafu installer.
+Install the Zafu extension from the wallet's own site. Speak-Ez Sessions doesn't ship a Zafu installer.
 
 *On screen:* Off-site Zafu install (no in-app surface)
 *Gap:* Zafu is installed from its own site. There is no installer inside this app.
 
 ## install-03  (step)
 
-We install a ZIP-321 wallet on the phone, from the wallet's own site. We can pick Zashi or Ywallet.
+On your phone, install a ZIP-321 wallet from its own site. Zashi or Ywallet both work.
 
 *On screen:* Off-site ZIP-321 wallet install (no in-app surface)
 *Gap:* There is no in-app installer for Zashi or Ywallet. These wallets are used later to pay a ZIP-321 request.
 
 ## install-04  (step)
 
-We open the Keys page. We read the movement titled Ways to sign in.
+Open the Keys page and look for the Ways to sign in section.
 
 *On screen:* Open /keys and read Ways to sign in
 *Route:* `/keys`
@@ -35,7 +35,7 @@ We open the Keys page. We read the movement titled Ways to sign in.
 
 ## install-05  (step)
 
-We select Sign in. We choose Log in with Zafu or a passkey, and we complete that method. We confirm the session on the Keys page.
+Select Sign in, then choose Zafu or a passkey and finish that step. The Keys page shows your session when it's live.
 
 *On screen:* Sign in from the Keys page
 *Route:* `/keys`
@@ -44,9 +44,9 @@ We select Sign in. We choose Log in with Zafu or a passkey, and we complete that
 
 ## install-outro  (outro)
 
-We now have a wallet and a site session. Let's continue to a ticket purchase or to the door.
+You now have a wallet and a session. Next, buy a ticket, or head to the door if you're ushering.
 
 *On screen:* Title card
 
 ---
-Estimated speech: 49.2s at 140 wpm
+Estimated speech: 50.3s at 140 wpm

@@ -22,7 +22,7 @@ event:
   venue: the venue
   source: event record
 timing:
-  estimated_speech_seconds: 21.4
+  estimated_speech_seconds: 24.0
   words_per_minute: 140
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
@@ -43,7 +43,7 @@ steps:
   status: complete
   role: intro
   gap: null
-  narration_ste: Let's talk about getting shielded ZEC before we buy a ticket.
+  narration_ste: You're the guest who has a wallet but no shielded ZEC yet. Here's what to do before checkout.
   on_screen_action: Title card
   producer_note: null
   flow_node: NeedZec
@@ -65,15 +65,16 @@ steps:
     - 'Use the dark field background #07070a and hot accent #ffb347.'
     - Do not put a seeded event name or a list price on the card.
   transitions: []
-  estimated_speech_seconds: 4.7
-  word_count: 11
+  estimated_speech_seconds: 7.7
+  word_count: 18
   audio_render:
     tts_path: docs/guides/narration/audio/onramp-zec/tts/onramp-intro.aiff
     human_path: docs/guides/narration/audio/onramp-zec/human/onramp-intro.wav
     take: null
 - id: onramp-02
   status: gap
-  narration_ste: This app has no onramp. We add shielded ZEC in the ZIP-321 wallet, then return here.
+  narration_ste: There's no onramp inside the app. You add shielded ZEC in your ZIP-321 wallet, then come
+    back.
   on_screen_action: No in-app onramp surface
   trail_step: trails/onramp-zec.trail.yaml#onramp-02
   expected_ui:
@@ -107,8 +108,8 @@ steps:
     to: onramp-02-wallet
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 6.9
-  word_count: 16
+  estimated_speech_seconds: 7.3
+  word_count: 17
   audio_render:
     tts_path: docs/guides/narration/audio/onramp-zec/tts/onramp-02.aiff
     human_path: docs/guides/narration/audio/onramp-zec/human/onramp-02.wav
@@ -119,7 +120,7 @@ steps:
   producer_note: null
 - id: onramp-03
   status: complete
-  narration_ste: We return to the Tickets page when the wallet holds ZEC.
+  narration_ste: When your wallet holds ZEC, return to the Tickets page.
   on_screen_action: Open /tickets after the wallet holds ZEC
   trail_step: trails/onramp-zec.trail.yaml#onramp-03
   expected_ui:
@@ -157,8 +158,8 @@ steps:
     to: onramp-03-web-desktop
     type: cut
     duration_seconds: 0.4
-  estimated_speech_seconds: 4.7
-  word_count: 11
+  estimated_speech_seconds: 4.3
+  word_count: 10
   audio_render:
     tts_path: docs/guides/narration/audio/onramp-zec/tts/onramp-03.aiff
     human_path: docs/guides/narration/audio/onramp-zec/human/onramp-03.wav
@@ -171,7 +172,7 @@ steps:
   status: complete
   role: outro
   gap: null
-  narration_ste: When the wallet holds ZEC, we are ready to buy a ticket.
+  narration_ste: Once the wallet holds ZEC, you're ready to buy a ticket.
   on_screen_action: Title card
   producer_note: null
   flow_node: Checkout
@@ -193,8 +194,8 @@ steps:
     - 'Use the dark field background #07070a and hot accent #ffb347.'
     - Do not put a seeded event name or a list price on the card.
   transitions: []
-  estimated_speech_seconds: 5.1
-  word_count: 12
+  estimated_speech_seconds: 4.7
+  word_count: 11
   audio_render:
     tts_path: docs/guides/narration/audio/onramp-zec/tts/onramp-outro.aiff
     human_path: docs/guides/narration/audio/onramp-zec/human/onramp-outro.wav

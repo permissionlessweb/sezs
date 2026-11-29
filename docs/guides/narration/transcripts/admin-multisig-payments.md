@@ -6,34 +6,34 @@ _Audience: Event holders who approve artist and vendor payouts with FROST. A DAO
 
 ## admin-intro  (intro)
 
-Let's walk through signing and accepting payouts. We will use the FROST holder set on Admin.
+You're the holder who approves payouts. This guide takes one FROST batch from proposal to the executed transfer.
 
 *On screen:* Title card
 
 ## admin-02  (step)
 
-We open Admin. We open the Holders tab. We read how many holders must agree.
+Open Admin, then the Holders tab. The page tells you how many holders must agree.
 
 *On screen:* Open /admin and the Holders tab
 *Route:* `/admin`
 
 ## admin-03  (step)
 
-We open the Participants tab. We review registered payout addresses. We select Propose batch.
+Open Participants to see the payout addresses on the roster. When you're ready, select Propose batch.
 
 *On screen:* Open Participants and select Propose batch
 *Route:* `/admin`
 
 ## admin-04  (step)
 
-We select Sign with FROST. We confirm the signature on the usher device. We select Execute payouts.
+Select Sign with FROST, then confirm the signature on the device. Once the batch shows signed, select Execute payouts.
 
 *On screen:* Select Sign with FROST, then Execute payouts
 *Route:* `/admin`
 
 ## admin-05  (step)
 
-There is no DAO payout screen. We send payouts from Admin: propose a batch, sign with FROST, execute.
+There's no DAO payout screen, and you don't need one. You propose from Admin, sign with FROST, then execute.
 
 *On screen:* No DAO payout UI in the current app
 *Route:* `/admin`
@@ -41,9 +41,9 @@ There is no DAO payout screen. We send payouts from Admin: propose a batch, sign
 
 ## admin-outro  (outro)
 
-When the batch shows executed, the payouts are done. We can come back to Admin to check holders and participants.
+When the batch shows executed, the payouts are done. Come back to Admin any time to check holders and participants.
 
 *On screen:* Title card
 
 ---
-Estimated speech: 42.9s at 140 wpm
+Estimated speech: 45.8s at 140 wpm
