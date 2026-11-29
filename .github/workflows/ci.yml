@@ -73,8 +73,8 @@ jobs:
       - name: unit tests
         working-directory: apps/sezs
         run: |
-          node --test dev/splash/*.test.mjs src/frost/*.test.mjs src/pay/*.test.mjs \
-            src/ticket/v2/*.test.mjs src/event/*.test.mjs
+          # Every *.test.mjs, so a stale golden cannot hide by being unlisted.
+          node --test $(git ls-files | grep -E '\.test\.mjs$')
       - name: build (production export)
         run: pnpm build
         env:
@@ -102,12 +102,18 @@ jobs:
         run: cargo clippy --locked --manifest-path crates/Cargo.toml --workspace --all-targets
       - name: cargo test
         run: cargo test --locked --manifest-path crates/Cargo.toml --workspace
-      - name: build frost payroll desk
-        run: cargo build --locked --release -p sezs-frost-payroll --manifest-path crates/Cargo.toml
+      - name: build e2e binaries
+        run: >-
+          cargo build --locked --release
+          -p sezs-frost-payroll -p sezs-server -p sezs-outpost
+          --manifest-path crates/Cargo.toml
       - uses: actions/upload-artifact@v4
         with:
-          name: sezs-frost-payroll
-          path: crates/target/release/sezs-frost-payroll
+          name: sezs-bins
+          path: |
+            crates/target/release/sezs-frost-payroll
+            crates/target/release/sezs-server
+            crates/target/release/sezs-outpost
           if-no-files-found: error
           retention-days: 7
 
@@ -196,9 +202,9 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - uses: actions/download-artifact@v4
         with:
-          name: sezs-frost-payroll
+          name: sezs-bins
           path: crates/target/release
-      - run: chmod +x crates/target/release/sezs-frost-payroll
+      - run: chmod +x crates/target/release/sezs-frost-payroll crates/target/release/sezs-server crates/target/release/sezs-outpost
       - name: frost ceremony must actually run (not skip)
         working-directory: apps/sezs
         run: |
@@ -269,11 +275,9 @@ jobs:
           key: ${{ runner.os }}-crates
       - uses: actions/download-artifact@v4
         with:
-          name: sezs-frost-payroll
+          name: sezs-bins
           path: crates/target/release
-      - run: chmod +x crates/target/release/sezs-frost-payroll
-      - name: build session backends
-        run: cargo build --locked --release -p sezs-server -p sezs-outpost --manifest-path crates/Cargo.toml
+      - run: chmod +x crates/target/release/sezs-frost-payroll crates/target/release/sezs-server crates/target/release/sezs-outpost
       - name: report available lab deps
         env:
           ICT_CI_BIN_DIR: ${{ needs.ict-ci.outputs.bin-dir }}

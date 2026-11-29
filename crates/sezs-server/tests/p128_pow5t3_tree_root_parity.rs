@@ -28,7 +28,9 @@ const WASM_ROOT_RAW_ONE: &str = "520b59440947c5dc5410ce8324e95ecfe39fc1482d54e1e
 const WASM_ROOT_RAW_THREE: &str =
     "9c8d76b9560f00d8b28d1936500dceebd77058a3cfcf86f2a9d9345bdc963a27";
 
-// Legacy custom-suite values from ticket.test.mjs. Do not "fix" these.
+// Divergence sentinel: values the pre-P128Pow5T3 JS suite used to claim.
+// They match no current implementation; the assertion below only proves the
+// production suite is a different hash. See apps/sezs/src/ticket/ticket.test.mjs.
 const STALE_C_SECRET1: &str = "5d0a9000ba970e7adb34477c2e327dc8d769aeb03abed95d94934299e0083a3a";
 const STALE_N_SECRET1: &str = "7a9f989d4d0de0a56cbd87c31f1ee102fbae6e21da14dbddfd5b2123bdc2181f";
 const STALE_EMPTY_ROOT: &str = "ae1b19a7651f5f06095c21e6c29e9b35926903ec973dec784e31fa43b2182b3d";

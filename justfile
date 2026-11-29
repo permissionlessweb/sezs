@@ -54,8 +54,10 @@ typecheck:
 build: typecheck
     cd "{{app}}" && NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 NEXT_PUBLIC_BASE_PATH=/alpha/sezs pnpm exec next build
 
+# Every app unit test, not a hand-picked subset: a stale golden in an
+# unlisted file stayed red for weeks (src/ticket/ticket.test.mjs).
 test:
-    cd "{{app}}" && node --test dev/splash/*.test.mjs src/frost/*.test.mjs src/pay/*.test.mjs src/ticket/v2/*.test.mjs src/event/*.test.mjs
+    cd "{{app}}" && node --test $(git ls-files | grep -E '\.test\.mjs$')
 
 # Rust session/ticketing/email/payroll loopback parity lives in crates/sezs-server.
 
