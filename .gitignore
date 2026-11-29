@@ -122,3 +122,6 @@ docs/guides/studio/media/
 # python bytecode
 __pycache__/
 *.pyc
+
+# release manifests and envelopes (scripts/deploy/release-static.sh)
+.release/

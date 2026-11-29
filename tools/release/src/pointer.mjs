@@ -10,6 +10,8 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
+import { STATIC_BUCKET } from './policy.mjs'
+
 const PREFIX_RE = /^sites\/permissionless\.money\/alpha\/sezs\/(docs\/)?r\/[A-Za-z0-9.+_-]+$/
 
 export const CHANNEL_VARS = {
@@ -34,6 +36,15 @@ export function confText(state) {
   return lines.join('\n') + '\n'
 }
 
+/**
+ * @param {object} opts
+ * @param {{template: string, file: string, channel: string, app?: 'sezs-app', docs?: 'sezs-docs'}} [opts.live]
+ * @param {{template: string, file: string, channel: string}} [opts.canary]
+ *
+ * The include is rendered with literal prefixes rather than `set $var`, because
+ * nginx cannot combine a URI part with a variable in proxy_pass. Same block
+ * structure as the hand-written include, only the object prefix changes.
+ */
 export function createPointer({
   dir,
   file = 'sezs-channels.conf',
@@ -42,6 +53,8 @@ export function createPointer({
   reload = false,
   run = spawnSync,
   log = () => {},
+  live = null,
+  canary = null,
 }) {
   mkdirSync(dir, { recursive: true })
   const confPath = join(dir, file)
@@ -59,6 +72,20 @@ export function createPointer({
     const tmp = `${path}.tmp-${process.pid}`
     writeFileSync(tmp, text)
     renameSync(tmp, path)
+  }
+
+  // nginx proxies to http://minio/<bucket>/<key>, so the rendered value is the
+  // bucket-joined object path, not the key alone.
+  const pathOf = (prefix) => (prefix ? `${STATIC_BUCKET}/${prefix}` : '')
+  const render = (spec, state) => {
+    if (!spec) return null
+    const appPath = pathOf(state?.['sezs-app']?.[spec.channel])
+    const docsPath = pathOf(state?.['sezs-docs']?.[spec.channel])
+    if (!appPath || !docsPath) return null
+    const text = readFileSync(spec.template, 'utf8')
+      .replaceAll('__SEZS_APP_PREFIX__', appPath)
+      .replaceAll('__SEZS_DOCS_PREFIX__', docsPath)
+    return { target: join(dir, spec.file), text }
   }
 
   const nginx = (args) => {
@@ -95,6 +122,7 @@ export function createPointer({
       assertPointerPrefix(prefix)
       if (!CHANNEL_VARS[component]) throw new Error(`no pointer for ${component}`)
       if (!CHANNELS.includes(channel)) throw new Error(`unknown channel: ${channel}`)
+
       const state = readState()
       const current = state?.[component]?.[channel]
       const next = {
@@ -107,10 +135,33 @@ export function createPointer({
           [channel]: current,
         }
       }
+
       const conf = confText(next)
-      validate(conf)
+      const rendered = [render(live, next), render(canary, next)].filter(Boolean)
+      const files = [{ target: confPath, text: conf }, ...rendered]
+
+      if (nginxTest) {
+        const backups = files.map((f) => {
+          try {
+            return [f.target, readFileSync(f.target, 'utf8')]
+          } catch {
+            return [f.target, null]
+          }
+        })
+        for (const f of files) writeAtomic(f.target, f.text)
+        const res = nginx(['-t'])
+        if (res.status !== 0) {
+          for (const [path, prev] of backups) {
+            if (prev === null) rmSync(path, { force: true })
+            else writeAtomic(path, prev)
+          }
+          throw new Error(`nginx -t rejected the channel file: ${res.stderr || res.stdout}`)
+        }
+      } else {
+        for (const f of files) writeAtomic(f.target, f.text)
+      }
+
       writeAtomic(stPath, JSON.stringify(next, null, 2) + '\n')
-      writeAtomic(confPath, conf)
       log(`pointer ${component}/${channel} -> ${prefix}`)
       if (reload) {
         const res = nginx(['-s', 'reload'])

@@ -1,0 +1,21 @@
+[Unit]
+Description=SEZS outpost (BLE helper, 127.0.0.1:3061) — release slot /srv/sezs/current
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sezs
+Group=sezs
+EnvironmentFile=/etc/sezs/outpost.env
+ExecStart=/srv/sezs/current/sezs-outpost
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressAllow=localhost
+IPAddressDeny=any

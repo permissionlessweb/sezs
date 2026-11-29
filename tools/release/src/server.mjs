@@ -41,6 +41,20 @@ const pointer = env.SEZS_POINTER_DIR
       nginxTest: bool('SEZS_NGINX_TEST'),
       reload: bool('SEZS_NGINX_RELOAD'),
       log: (m) => console.log(`[pointer] ${m}`),
+      live: env.SEZS_NGINX_LIVE_TEMPLATE
+        ? {
+            template: env.SEZS_NGINX_LIVE_TEMPLATE,
+            file: env.SEZS_NGINX_LIVE_FILE || 'alpha-sezs.conf',
+            channel: env.SEZS_NGINX_LIVE_CHANNEL || 'beta',
+          }
+        : null,
+      canary: env.SEZS_NGINX_CANARY_TEMPLATE
+        ? {
+            template: env.SEZS_NGINX_CANARY_TEMPLATE,
+            file: env.SEZS_NGINX_CANARY_FILE || 'alpha-sezs-next.conf',
+            channel: env.SEZS_NGINX_CANARY_CHANNEL || 'canary',
+          }
+        : null,
     })
   : null
 

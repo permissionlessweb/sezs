@@ -1,0 +1,20 @@
+[Unit]
+Description=SEZS release broker (loopback 9444) — verifies zigner release signatures
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sezs-release
+Group=sezs-release
+EnvironmentFile=/etc/sezs-release/broker.env
+WorkingDirectory=/opt/sezs-release
+ExecStart=/usr/bin/node /opt/sezs-release/src/server.mjs
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+DevicePolicy=closed
+ReadWritePaths=/var/lib/sezs-release /etc/nginx/sezs

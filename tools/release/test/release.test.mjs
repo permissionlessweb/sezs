@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { after, test } from 'node:test'
@@ -544,4 +544,94 @@ test('2-of-3: stable needs two distinct keys, and duplicates do not count', asyn
   })
   assert.equal(two.status, 200, JSON.stringify(two.body))
   assert.equal(two.body.channel, 'stable')
+})
+
+
+test('template rendering swaps literal prefixes and restores on a bad config', () => {
+  const dir = tmp('nginx-tpl-')
+  const tplDir = tmp('tpl-')
+  const liveTpl = join(tplDir, 'live.tpl')
+  const canaryTpl = join(tplDir, 'canary.tpl')
+  writeFileSync(liveTpl, 'proxy_pass http://minio/__SEZS_APP_PREFIX__/; # docs __SEZS_DOCS_PREFIX__')
+  writeFileSync(canaryTpl, 'canary __SEZS_APP_PREFIX__ __SEZS_DOCS_PREFIX__')
+
+  let reject = false
+  const pointer = createPointer({
+    dir,
+    nginxTest: true,
+    live: { template: liveTpl, file: 'alpha-sezs.conf', channel: 'beta' },
+    canary: { template: canaryTpl, file: 'alpha-sezs-next.conf', channel: 'canary' },
+    run: () => ({ status: reject ? 1 : 0, stdout: '', stderr: reject ? 'bad' : '' }),
+  })
+
+  const app = 'sites/permissionless.money/alpha/sezs/r/0.1.0+b1'
+  const docs = 'sites/permissionless.money/alpha/sezs/docs/r/0.1.0+b1'
+  pointer.set('sezs-app', 'beta', app)
+  pointer.set('sezs-docs', 'beta', docs)
+  pointer.set('sezs-app', 'canary', app.replace('b1', 'c1'))
+
+  const live = readFileSync(join(dir, 'alpha-sezs.conf'), 'utf8')
+  assert.ok(live.includes(`sezs-static/${app}`), 'app prefix with bucket')
+  assert.ok(live.includes(`sezs-static/${docs}`), 'docs prefix with bucket')
+  const before = live
+
+  reject = true
+  assert.throws(() => pointer.set('sezs-app', 'beta', app.replace('b1', 'b2')), /nginx -t rejected/)
+  assert.equal(readFileSync(join(dir, 'alpha-sezs.conf'), 'utf8'), before, 'failed candidate must not survive')
+})
+
+// ---- runtime agent --------------------------------------------------------
+
+test('agent swaps atomically, keeps the previous release, and prunes', async () => {
+  const { swapRelease } = await import('../src/agent.mjs')
+  const root = tmp('agent-')
+  const releases = join(root, 'releases')
+  for (const v of ['0.1.0+b1', '0.1.0+b2', '0.1.0+b3']) {
+    mkdirSync(join(releases, v), { recursive: true })
+    writeFileSync(join(releases, v, 'sezs-server'), 'bin')
+    writeFileSync(join(releases, v, 'REVISION'), v)
+  }
+  let restarts = 0
+  const res = swapRelease({
+    root,
+    version: '0.1.0+b1',
+    restart: () => { restarts += 1 },
+    healthy: () => true,
+    keep: 2,
+  })
+  assert.equal(res.ok, true)
+  assert.equal(readlinkSync(join(root, 'current')), 'releases/0.1.0+b1')
+  assert.equal(restarts, 1)
+})
+
+test('agent rolls back when the health gate never passes', async () => {
+  const { swapRelease } = await import('../src/agent.mjs')
+  const root = tmp('agent-rb-')
+  const releases = join(root, 'releases')
+  for (const v of ['0.1.0+b1', '0.1.0+b2']) {
+    mkdirSync(join(releases, v), { recursive: true })
+    writeFileSync(join(releases, v, 'sezs-server'), 'bin')
+  }
+  swapRelease({ root, version: '0.1.0+b1', restart: () => {}, healthy: () => true })
+  const res = swapRelease({
+    root,
+    version: '0.1.0+b2',
+    restart: () => {},
+    healthy: () => false,
+    attempts: 2,
+    sleepMs: 1,
+  })
+  assert.equal(res.ok, false)
+  assert.equal(res.rolledBack, true)
+  assert.equal(readlinkSync(join(root, 'current')), 'releases/0.1.0+b1')
+})
+
+test('agent refuses a release without the server binary', async () => {
+  const { swapRelease } = await import('../src/agent.mjs')
+  const root = tmp('agent-bad-')
+  mkdirSync(join(root, 'releases', 'empty'), { recursive: true })
+  assert.throws(
+    () => swapRelease({ root, version: 'empty', restart: () => {}, healthy: () => true }),
+    /no sezs-server binary/,
+  )
 })

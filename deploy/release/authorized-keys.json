@@ -1,0 +1,16 @@
+[
+  {
+    "name": "zigner-slot-1",
+    "alg": "ed25519",
+    "pubkey": "4602A56AAC494A3C7F6345C84C4F7636E416D0253777FA105FA5EE64335631B6",
+    "formats": ["zigner-module-v1"],
+    "scopes": ["upload", "promote:beta", "promote:stable", "promote:canary"]
+  },
+  {
+    "name": "zigner-slot-2",
+    "alg": "ed25519",
+    "pubkey": "CB5D0588E21B7C4E145A7A4C0AE8C4A456845D3838F5FD7F9BD82AF36983490D5",
+    "formats": ["zigner-module-v1"],
+    "scopes": ["upload", "promote:beta", "promote:stable", "promote:canary"]
+  }
+]

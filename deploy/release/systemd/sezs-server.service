@@ -1,0 +1,26 @@
+[Unit]
+Description=SEZS server (Rust, 127.0.0.1:3058) — release slot /srv/sezs/current
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=sezs
+Group=sezs
+EnvironmentFile=/etc/sezs/session.env
+ExecStart=/srv/sezs/current/sezs-server
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressAllow=localhost
+IPAddressDeny=any
+StateDirectory=sezs-server
+ReadWritePaths=/var/lib/sezs-server
