@@ -202,8 +202,12 @@ if [ "$profile" = "mock" ] && ! cap_server; then
     state_dir="${SEZS_STATE_DIR:-${TMPDIR:-/tmp}/sezs-e2e-state-$$}"
     mkdir -p "$state_dir"
     log "starting sezs-server on 127.0.0.1:$SEZS_SERVER_PORT (state: $state_dir)"
+    # Email auth is off unless asked; the journey suite drives the dev file
+    # sink, which is how SEZS-0012 sign-in is exercised without SMTP.
+    export SEZS_EMAIL_ENABLE=1
+    export SEZS_E2E_EMAIL_OUTBOX="$state_dir/email-outbox"
     SEZS_BIND="$SEZS_SERVER_PORT" SEZS_SESSION_HOST=127.0.0.1 SEZS_STATE_DIR="$state_dir" \
-      "$server_bin" >"$art/sezs-server.log" 2>&1 &
+      SEZS_EMAIL_ENABLE=1 "$server_bin" >"$art/sezs-server.log" 2>&1 &
     started_server=1
     started_server_pid=$!
     for _ in $(seq 1 50); do

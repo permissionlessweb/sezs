@@ -84,10 +84,12 @@ just frost-bin                # builds the FROST desk the JS test needs
 ```
 
 `just e2e` starts the already-built `crates/target/release/sezs-server`
-(never compiles), runs `e2e/user-journeys.e2e.mjs` against it, and stops it
-again. Journeys are the client-contract suite: invoice → paid → leaf, door
-refusal/forged authority, payroll refusal, cancel/refund, retired admin
-routes, payment-rail policy. See `docs/E2E-FLOWS.md` for the full matrix.
+(never compiles, email auth on with the dev file sink), runs
+`e2e/user-journeys.e2e.mjs` against it, and stops it again. Journeys are the
+client-contract suite: invoice → paid → leaf, door refusal/forged authority,
+payroll refusal, cancel/refund, retired admin routes, payment-rail policy and
+email sign-in (request → code → verify → session → logout).
+See `docs/E2E-FLOWS.md` for the full matrix.
 
 Chain runs resolve their inputs instead of assuming them:
 

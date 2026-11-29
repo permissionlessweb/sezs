@@ -20,7 +20,7 @@ uses, and it is green in the job named in the last column.
 | 12 | Coordinator runs invites → register → amounts → batch → FROST → execute | SEZS-0022 | `tests/session_role_authz.rs`; `src/frost/admin-set.test.mjs` (DKG + sign) | `rust`, `e2e-unit` |
 | 13 | Admin FROST set / jobs endpoints are gone, not half-exposed | SEZS-0022, admin.md | `user-journeys` "retired Node admin endpoints stay retired" | `e2e-unit` |
 | 14 | Payment rails stay loopback-only and never write "paid" from the browser | SEZS-0010 | `user-journeys` "payment rails"; `src/pay/browser-paid-forge.test.mjs` | `e2e-unit` |
-| 15 | Email login (request → verify → session) | SEZS-0012 | `tests/email_parity.rs`; `src/auth/emailAuth.test.mjs` | `rust`, `js` |
+| 15 | Email sign-in: request → code → verify → session → logout (and a used code cannot be replayed) | SEZS-0012 | `user-journeys` email leg against the dev file sink; `tests/email_parity.rs`; `src/auth/emailAuth.test.mjs` | `e2e-unit` |
 | 16 | Usher BLE outpost grant/consume framing | SEZS-0020, 0021 | `src/ble/{messages,verify}.test.mjs` (protocol only) | `js` |
 | 17 | Private auction | SEZS-0007 | none — spec is explicitly unimplemented | — |
 

@@ -14,6 +14,8 @@
  */
 import assert from 'node:assert/strict'
 import { randomBytes } from 'node:crypto'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { test } from 'node:test'
 
 // Backend base. SEZS_APP is the *front end* origin (3051) and is not
@@ -260,4 +262,78 @@ test('an usher session admits a paid ticket exactly once (P1)', async (t) => {
   const replay = await post('/sezs/v2/door/consume', { commitment: c }, { cookie: staff.header })
   assert.equal(replay.status, 400, JSON.stringify(replay.body))
   assert.equal(replay.body.error, 'cannot_admit')
+})
+
+/**
+ * SEZS-0012 email sign-in end to end, against the dev file sink. Only runs
+ * when the runner started the server with SEZS_EMAIL_ENABLE=1 and points
+ * SEZS_E2E_EMAIL_OUTBOX at the sink directory.
+ */
+const outbox = process.env.SEZS_E2E_EMAIL_OUTBOX || ''
+const CSRF = { 'x-sezs-csrf': '1', origin: 'http://127.0.0.1:3051' }
+
+const readCode = (email) => {
+  for (const name of readdirSync(outbox).sort().reverse()) {
+    if (!name.endsWith('.json')) continue
+    let msg
+    try {
+      msg = JSON.parse(readFileSync(join(outbox, name), 'utf8'))
+    } catch {
+      continue
+    }
+    if (msg.to !== email) continue
+    const m = /sign-in code is (\d{6})/.exec(msg.text || '')
+    if (m) return m[1]
+  }
+  return ''
+}
+
+test('email sign-in: request -> code -> verify -> session -> logout', async (t) => {
+  if (!outbox) {
+    t.skip('set SEZS_E2E_EMAIL_OUTBOX (server started with SEZS_EMAIL_ENABLE=1)')
+    return
+  }
+  const health = await get('/sezs/auth/email/health')
+  assert.equal(health.status, 200, JSON.stringify(health.body))
+  assert.equal(health.body.service, 'email-auth')
+
+  const email = `guest-${randomBytes(4).toString('hex')}@example.test`
+  const req = await post('/sezs/auth/email/request', { email }, CSRF)
+  assert.equal(req.status, 200, JSON.stringify(req.body))
+  assert.equal(req.body.status, 'awaiting')
+
+  let code = ''
+  for (let i = 0; i < 50 && !code; i += 1) {
+    code = readCode(email)
+    if (!code) await new Promise((r) => setTimeout(r, 100))
+  }
+  assert.match(code, /^\d{6}$/, 'no sign-in code reached the dev outbox')
+
+  const wrong = await post(
+    '/sezs/auth/email/verify',
+    { email, code: code === '000000' ? '111111' : '000000' },
+    CSRF,
+  )
+  assert.equal(wrong.body.ok, false, JSON.stringify(wrong.body))
+
+  const ok = await post('/sezs/auth/email/verify', { email, code }, CSRF)
+  assert.equal(ok.body.ok, true, JSON.stringify(ok.body))
+  assert.equal(ok.body.kind, 'email')
+  const cookie = /(sezs_splash=[A-Za-z0-9._-]+)/.exec(ok.setCookie || '')
+  assert.ok(cookie, 'verify did not set a session cookie')
+
+  const me = await get('/sezs/auth/email/session', { cookie: cookie[1] })
+  assert.equal(me.status, 200, JSON.stringify(me.body))
+  assert.equal(me.body.ok, true)
+  assert.equal(me.body.email, email)
+  assert.equal(me.body.kind, 'email')
+
+  // Replaying the same code must not mint a second session.
+  const replay = await post('/sezs/auth/email/verify', { email, code }, CSRF)
+  assert.equal(replay.body.ok, false, 'a used code was accepted twice')
+
+  const out = await post('/sezs/auth/email/logout', {}, { ...CSRF, cookie: cookie[1] })
+  assert.equal(out.status, 200)
+  const after = await get('/sezs/auth/email/session', { cookie: cookie[1] })
+  assert.equal(after.body.ok, false)
 })
