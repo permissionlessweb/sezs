@@ -224,6 +224,8 @@ jobs:
     if: github.event_name == 'schedule' || inputs.e2e_chain
     runs-on: ubuntu-latest
     timeout-minutes: 40
+    outputs:
+      pooled: ${{ steps.pool.outputs.pooled }}
     steps:
       - uses: actions/checkout@v4
       - name: resolve pin
@@ -237,9 +239,18 @@ jobs:
           SEZS_ICT_CI_REBUILD: ${{ vars.SEZS_ICT_CI_REBUILD || '0' }}
           TERP_CORE_ROOT: ${{ github.workspace }}/.terp-core
         run: ./scripts/e2e/fetch-ict-ci.sh --dest "$ICT_CI_DEST"
+      - name: mark pooled
+        id: pool
+        run: |
+          if [ -x .ict-ci/ict-ci ]; then
+            echo "pooled=1" >> "$GITHUB_OUTPUT"
+          else
+            echo "pooled=0" >> "$GITHUB_OUTPUT"
+            echo "::warning::ict-ci was not pooled; interchain suites will be skipped"
+          fi
       # runner.temp is per-job, so the binary has to travel as an artifact.
       - uses: actions/upload-artifact@v4
-        if: hashFiles('.ict-ci/ict-ci') != ''
+        if: steps.pool.outputs.pooled == '1'
         with:
           name: ict-ci
           path: .ict-ci
@@ -275,18 +286,22 @@ jobs:
           path: crates/target/release
       - run: chmod +x crates/target/release/sezs-frost-payroll crates/target/release/sezs-server crates/target/release/sezs-outpost
       - name: pull the pooled ict-ci
-        continue-on-error: true
+        if: needs.ict-ci.outputs.pooled == '1'
         uses: actions/download-artifact@v4
         with:
           name: ict-ci
-          path: .ict-ci
+          # upload-artifact keeps the `.ict-ci/` prefix, so extract at the root.
+          path: .
       - name: ict-ci binary runs on this runner
-        if: hashFiles('.ict-ci/ict-ci') != ''
+        if: needs.ict-ci.outputs.pooled == '1'
         run: |
-          chmod +x .ict-ci/ict-ci
+          test -x .ict-ci/ict-ci
           .ict-ci/ict-ci --help >/tmp/ict-help.txt 2>&1 || true
           grep -qiE 'usage|ict-ci|suite' /tmp/ict-help.txt
           echo "ict-ci ok: $(head -1 /tmp/ict-help.txt)"
+      - name: ict-ci not pooled
+        if: needs.ict-ci.outputs.pooled != '1'
+        run: echo "::notice::ict-ci was not pooled in this run; interchain suites are skipped"
       - name: report available lab deps
         run: ./scripts/e2e/preflight.sh --profile full || true
       - name: run chain e2e
