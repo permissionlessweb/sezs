@@ -145,6 +145,17 @@ deny:
 check-ship-safe:
     bash "{{root}}/scripts/ci/check-ship-safe.sh"
 
+# Pre-push gate: the same commands as .github/workflows/ci.yml, on this host,
+# with warm caches (~1 min). Pass job names: js contracts deny specs rust
+# e2e-unit e2e-chain. `scripts/ci/local.sh --fast` skips builds and e2e.
+ci-local *jobs:
+    bash "{{root}}/scripts/ci/local.sh" {{jobs}}
+
+# Faithful but slow: runs the workflow in a container via act. Use it only to
+# validate GitHub-specific plumbing (artifacts between jobs, action versions).
+ci-act *args:
+    bash "{{root}}/scripts/ci/act.sh" {{args}}
+
 # ---------------------------------------------------------------------------
 # Docs site
 # ---------------------------------------------------------------------------

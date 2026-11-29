@@ -20,6 +20,38 @@ is opt-in.
 `e2e-chain` needs `ict-ci` only for the interchain suites; the terpd session
 itself comes from `scripts/env/sezs_session_env.sh`.
 
+## Pre-push gate (fast)
+
+Do not push to find out. `scripts/ci/local.sh` runs the same command lines as
+the workflow, on this host, against warm caches:
+
+```bash
+just ci-local                    # js, contracts, deny, specs, rust, e2e-unit
+just ci-local js deny            # named jobs only
+scripts/ci/local.sh --fast       # lint + unit only, no build, no e2e
+scripts/ci/local.sh all          # adds e2e-chain (real terpd session)
+```
+
+Typical warm run: **~45-60 s for the whole push matrix**, versus minutes-to-
+tens-of-minutes for a containerised run. It catches the failures that actually
+block a push: stale lockfile, wildcard dep, red unit test, missing e2e binary,
+failing Quint invariant, ship-safe violation, red mock e2e.
+
+`scripts/ci/act.sh` (act) remains available for what only a real workflow run
+can prove: artifact handoff between jobs, action versions, runner-image
+packages. It is intentionally *not* the inner loop:
+
+* act copies the workspace per job; this checkout is 14 GB of
+  `node_modules`/`target`, so act.sh builds a pruned tree first,
+* on Apple Silicon an emulated amd64 container cannot untar
+  (`tar: Cannot open: Function not implemented`), so it runs linux/arm64 by
+  default; `ACT_ARCH=linux/amd64` matches CI when needed,
+* Docker Desktop must be reachable at `~/.docker/run/docker.sock`.
+
+Both paths found real problems during this work: act caught the `specs` job
+depending on the runner image shipping PyYAML, and a `runner.temp` artifact
+path that only exists inside the job that created it.
+
 ## Caches
 
 | Cache | Key | Contents |

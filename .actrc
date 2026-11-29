@@ -1,0 +1,14 @@
+# Local GitHub Actions runner (https://nektosact.com).
+#
+# Runs the linux/arm64 variant of the same image CI uses. Rationale: on Apple
+# Silicon an emulated linux/amd64 container cannot extract tarballs
+# (`tar: Cannot open: Function not implemented` from copy_file_range), so
+# actions/setup-node fails before the job starts. arm64 is native and runs the
+# same workflow logic. CI itself is x86_64; opt back in with
+# `ACT_ARCH=linux/amd64 scripts/ci/act.sh ...` when validating an amd64-only
+# artifact (for example the pooled ict-ci binary).
+#
+# Docker must be reachable at ~/.docker/run/docker.sock (Docker Desktop's
+# current context); scripts/ci/act.sh exports DOCKER_HOST for that.
+-P ubuntu-latest=catthehacker/ubuntu:act-latest
+--pull=false

@@ -109,3 +109,6 @@ crates/target/
 contracts/target/
 contracts/artifacts/*.wasm
 circuits/**/target/
+
+# act local artifact server (scripts/ci/act.sh)
+.act-artifacts/

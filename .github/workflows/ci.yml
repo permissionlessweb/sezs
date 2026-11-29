@@ -181,8 +181,14 @@ jobs:
         run: npm install --global @informalsystems/quint@0.32.0
       - name: quint typecheck, tests, invariants
         run: just specs-quint
+      # Do not rely on the runner image shipping PyYAML; it has been absent
+      # from images built from the same ubuntu-latest base.
+      - name: python deps for narration lint
+        run: |
+          python3 -m venv .venv
+          .venv/bin/pip install --quiet pyyaml
       - name: narration lint
-        run: python3 scripts/narration-lint.py docs/guides/narration
+        run: .venv/bin/python scripts/narration-lint.py docs/guides/narration
 
   # -------------------------------------------------------------------------
   # e2e that must pass on a clean machine (no chains, no Docker)
