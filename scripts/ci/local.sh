@@ -9,7 +9,7 @@
 #   scripts/ci/local.sh --install       # allow pnpm install to run
 #   scripts/ci/local.sh --keep-going    # run every job, report all failures
 #
-# Jobs: js contracts deny specs guides deploy rust e2e-unit e2e-chain
+# Jobs: js contracts deny specs guides deploy release rust e2e-unit e2e-chain
 #
 # Why this exists: act runs the workflow in a container, which means a full
 # workspace copy plus (on Apple Silicon) emulation or an arm64 rebuild. That is
@@ -37,12 +37,12 @@ for arg in "$@"; do
     --fast) fast=1 ;;
     -h|--help) sed -n '2,24p' "$0"; exit 0 ;;
     all) jobs=(js contracts deny specs guides rust e2e-unit e2e-chain) ;;
-    js|contracts|deny|specs|guides|deploy|rust|e2e-unit|e2e-chain) jobs+=("$arg") ;;
+    js|contracts|deny|specs|guides|deploy|release|rust|e2e-unit|e2e-chain) jobs+=("$arg") ;;
     *) echo "unknown argument: $arg" >&2; exit 2 ;;
   esac
 done
 if [ ${#jobs[@]} -eq 0 ]; then
-  jobs=(js contracts deny specs guides deploy rust e2e-unit)
+  jobs=(js contracts deny specs guides deploy release rust e2e-unit)
 fi
 
 declare -a results=()
@@ -135,6 +135,12 @@ run_job() {
     deploy)
       step "static deploy plan (stub aws)" \
         bash scripts/deploy/test-static-site.sh || { job_end 1; return; }
+      ;;
+    release)
+      step "release authorization tests" \
+        node --test tools/release/test/release.test.mjs || { job_end 1; return; }
+      step "release exercise (s3 stub)" \
+        node tools/release/local/exercise.mjs || { job_end 1; return; }
       ;;
     rust)
       step "cargo test --workspace" cargo test --locked --manifest-path crates/Cargo.toml --workspace || { job_end 1; return; }

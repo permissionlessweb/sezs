@@ -309,6 +309,22 @@ guide-voice-setup *args:
 # ---------------------------------------------------------------------------
 
 # Upload the built static surfaces to S3 (never mutates the live backend).
+# ---------------------------------------------------------------------------
+# Release authorization (cold signer)
+# ---------------------------------------------------------------------------
+
+# Unit tests for the manifest, verifier, broker, and pointer.
+release-test:
+    node --test "{{root}}/tools/release/test/*.test.mjs"
+
+# End-to-end exercise with an S3 stub: sign, upload, verify, promote, roll back.
+release-exercise:
+    node "{{root}}/tools/release/local/exercise.mjs"
+
+# Same flow against a real MinIO (needs the image); skips if unavailable.
+release-exercise-minio:
+    bash "{{root}}/tools/release/local/minio-exercise.sh"
+
 deploy-static *args:
     bash "{{root}}/scripts/deploy/static-site.sh" {{args}}
 

@@ -1,0 +1,420 @@
+/**
+ * Release authorization tests: the eight cases the plan calls for, plus the
+ * manifest/policy invariants they depend on.
+ *
+ *   happy, rollback, tamper, replay, scope, expiry, interrupted upload,
+ *   bad nginx include
+ */
+import assert from 'node:assert/strict'
+import { execFile } from 'node:child_process'
+import { promisify } from 'node:util'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve } from 'node:path'
+import { after, test } from 'node:test'
+
+import { buildManifest, collectObjects, manifestText, sha256, treeDigest } from '../src/manifest.mjs'
+import { createBroker } from '../src/broker.mjs'
+import { createPointer, confText } from '../src/pointer.mjs'
+import { memoryStore } from '../src/store.mjs'
+import { generateDevKey, signEnvelope } from '../src/devsign.mjs'
+import { verifyRelease } from '../src/verify.mjs'
+
+const HERE = import.meta.dirname
+const CLI = resolve(HERE, '../src/cli.mjs')
+const now = () => Math.floor(Date.now() / 1000)
+const run = promisify(execFile)
+
+const dirs = []
+const brokers = []
+after(async () => {
+  await Promise.all(brokers.map((b) => b.close()))
+  dirs.forEach((d) => rmSync(d, { recursive: true, force: true }))
+})
+
+function tmp(prefix = 'sezs-rel-') {
+  const d = mkdtempSync(join(tmpdir(), prefix))
+  dirs.push(d)
+  return d
+}
+
+function site(files) {
+  const d = join(tmp('site-'), 'dist')
+  for (const [path, body] of Object.entries(files)) {
+    const full = join(d, path)
+    mkdirSync(dirname(full), { recursive: true })
+    writeFileSync(full, body)
+  }
+  return d
+}
+
+function manifestFor(dir, overrides = {}) {
+  const objects = collectObjects(dir)
+  return buildManifest({
+    kind: 'static',
+    component: 'sezs-app',
+    version: '0.1.0+b1',
+    source: { repo: 'permissionlessweb/sezs', commit: 'abc123', ref: 'main' },
+    target: {
+      bucket: 'sezs-static',
+      prefix: 'sites/permissionless.money/alpha/sezs/r/0.1.0+b1',
+    },
+    channel: 'beta',
+    objects,
+    scope: ['upload', 'promote:beta'],
+    ...overrides,
+  })
+}
+
+async function brokerHarness({ keys, pointerOpts = {}, nowFn = now } = {}) {
+  const root = tmp('broker-')
+  const store = memoryStore()
+  const pointer = createPointer({ dir: join(root, 'nginx'), nginxTest: false, ...pointerOpts })
+  const b = createBroker({
+    store,
+    keys,
+    statePath: join(root, 'state.json'),
+    pointer,
+    now: nowFn,
+  })
+  const addr = await b.listen(0)
+  brokers.push(b)
+  return { base: `http://127.0.0.1:${addr.port}`, store, pointer, broker: b, root }
+}
+
+const api = async (base, path, { method = 'GET', body, headers = {} } = {}) => {
+  const res = await fetch(`${base}${path}`, {
+    method,
+    headers: { 'content-type': 'application/json', ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+  return { status: res.status, body: await res.json() }
+}
+
+async function uploadAll(base, manifest, token, dir, brokerToken) {
+  for (const obj of manifest.objects) {
+    const body = readFileSync(join(dir, obj.path))
+    const res = await fetch(
+      `${base}/v1/releases/${encodeURIComponent(manifest.component + '-' + manifest.version)}/blob?path=${encodeURIComponent(obj.path)}`,
+      {
+        method: 'PUT',
+        headers: {
+          'content-type': obj.content_type,
+          'x-upload-token': token,
+          ...(brokerToken ? { 'x-broker-token': brokerToken } : {}),
+        },
+        body,
+      },
+    )
+    const out = await res.json()
+    if (res.status >= 300) throw new Error(`upload ${obj.path}: ${out.error}`)
+  }
+}
+
+test('manifest text is canonical and the tree digest is order independent', () => {
+  const dir = site({ 'index.html': '<h1>hi</h1>', 'a/b.js': 'console.log(1)' })
+  const m = manifestFor(dir)
+  assert.match(manifestText(m), /^SEZS-RELEASE-V1\nkind: static\n/)
+  assert.equal(treeDigest(m.objects), treeDigest([...m.objects].reverse()))
+  assert.equal(m.objects.length, 2)
+  assert.equal(m.scope.join(','), 'promote:beta,upload')
+})
+
+test('unsafe object paths are refused', () => {
+  const dir = site({ 'ok.txt': 'x' })
+  const objects = collectObjects(dir)
+  assert.throws(
+    () => buildManifest({ ...manifestFor(dir), objects: [{ ...objects[0], path: '../escape' }] }),
+    /unsafe object path/,
+  )
+})
+
+test('verify accepts ed25519 and secp256k1 over the exact text', () => {
+  const dir = site({ 'index.html': 'hello' })
+  const m = manifestFor(dir)
+  for (const alg of ['ed25519', 'secp256k1']) {
+    const key = generateDevKey(alg)
+    const env = signEnvelope(m, key)
+    const res = verifyRelease({
+      manifest: m,
+      envelope: env,
+      keys: [{ name: `k-${alg}`, alg, pubkey: key.public_hex }],
+      now: now(),
+      nonceUsed: () => false,
+      action: 'upload',
+    })
+    assert.equal(res.ok, true, `${alg}: ${res.error}`)
+  }
+})
+
+test('a flipped byte in the manifest breaks the signature (tamper)', () => {
+  const dir = site({ 'index.html': 'hello' })
+  const m = manifestFor(dir)
+  const key = generateDevKey('ed25519')
+  const env = signEnvelope(m, key)
+  const tampered = {
+    ...m,
+    objects: m.objects.map((o) => ({ ...o, sha256: 'f'.repeat(64) })),
+  }
+  const res = verifyRelease({
+    manifest: tampered,
+    envelope: env,
+    keys: [{ name: 'k', alg: 'ed25519', pubkey: key.public_hex }],
+    now: now(),
+    nonceUsed: () => false,
+    action: 'upload',
+  })
+  assert.equal(res.ok, false)
+  assert.equal(res.code, 'tree')
+})
+
+test('an expired or over-long manifest is refused (expiry)', () => {
+  const dir = site({ 'index.html': 'x' })
+  const key = generateDevKey('ed25519')
+  const keys = [{ name: 'k', alg: 'ed25519', pubkey: key.public_hex }]
+  const expired = manifestFor(dir, { issuedAt: new Date((now() - 3600) * 1000), ttlSeconds: 60 })
+  const long = manifestFor(dir, { ttlSeconds: 7200 })
+  for (const [m, code] of [
+    [expired, 'expired'],
+    [long, 'bad_time'],
+  ]) {
+    const res = verifyRelease({
+      manifest: m,
+      envelope: signEnvelope(m, key),
+      keys,
+      now: now(),
+      nonceUsed: () => false,
+      action: 'upload',
+    })
+    assert.equal(res.ok, false)
+    assert.equal(res.code, code)
+  }
+})
+
+test('scope: an upload-only signature cannot promote', async () => {
+  const key = generateDevKey('ed25519')
+  const keys = [{ name: 'k', alg: 'ed25519', pubkey: key.public_hex }]
+  const dir = site({ 'index.html': 'x' })
+  const m = manifestFor(dir, { scope: ['upload'] })
+  const { base } = await brokerHarness({ keys })
+  const env = signEnvelope(m, key)
+  const created = await api(base, '/v1/releases', { method: 'POST', body: { manifest: m, envelope: env } })
+  assert.equal(created.status, 201, JSON.stringify(created.body))
+  await uploadAll(base, m, created.body.upload_token, dir)
+  await api(base, `/v1/releases/${m.component}-${m.version}/complete`, {
+    method: 'POST',
+    body: {},
+    headers: { 'x-upload-token': created.body.upload_token },
+  })
+  const promo = await api(base, `/v1/releases/${m.component}-${m.version}/promote`, {
+    method: 'POST',
+    body: { manifest: m, envelope: env, channel: 'beta' },
+  })
+  assert.equal(promo.status, 403)
+  assert.match(promo.body.error, /scope/)
+})
+
+test('happy path: authorize, upload, verify from the store, promote beta', async () => {
+  const key = generateDevKey('ed25519')
+  const keys = [{ name: 'k', alg: 'ed25519', pubkey: key.public_hex }]
+  const dir = site({ 'index.html': '<h1>v1</h1>', 'assets/app.js': 'console.log(1)' })
+  const m = manifestFor(dir)
+  const env = signEnvelope(m, key)
+  const { base, pointer } = await brokerHarness({ keys })
+
+  const created = await api(base, '/v1/releases', { method: 'POST', body: { manifest: m, envelope: env } })
+  assert.equal(created.status, 201, JSON.stringify(created.body))
+  await uploadAll(base, m, created.body.upload_token, dir)
+
+  const done = await api(base, `/v1/releases/${created.body.id}/complete`, {
+    method: 'POST',
+    body: {},
+    headers: { 'x-upload-token': created.body.upload_token },
+  })
+  assert.equal(done.status, 200, JSON.stringify(done.body))
+  assert.equal(done.body.verified, true)
+
+  const promo = await api(base, `/v1/releases/${created.body.id}/promote`, {
+    method: 'POST',
+    body: { manifest: m, envelope: env, channel: 'beta' },
+  })
+  assert.equal(promo.status, 200, JSON.stringify(promo.body))
+  assert.equal(pointer.snapshot()['sezs-app'].beta, m.target.prefix)
+  assert.match(readFileSync(pointer.path, 'utf8'), /set \$sezs_app_beta "sites\/permissionless/)
+})
+
+test('replay: the same signature cannot open a second release', async () => {
+  const key = generateDevKey('ed25519')
+  const keys = [{ name: 'k', alg: 'ed25519', pubkey: key.public_hex }]
+  const dir = site({ 'index.html': 'x' })
+  const m = manifestFor(dir)
+  const env = signEnvelope(m, key)
+  const { base } = await brokerHarness({ keys })
+  assert.equal(
+    (await api(base, '/v1/releases', { method: 'POST', body: { manifest: m, envelope: env } })).status,
+    201,
+  )
+  const again = await api(base, '/v1/releases', { method: 'POST', body: { manifest: m, envelope: env } })
+  assert.equal(again.status, 403)
+  assert.equal(again.body.code, 'replay')
+})
+
+test('interrupted upload never verifies and never promotes', async () => {
+  const key = generateDevKey('ed25519')
+  const keys = [{ name: 'k', alg: 'ed25519', pubkey: key.public_hex }]
+  const dir = site({ 'index.html': 'x', 'two.js': 'y' })
+  const m = manifestFor(dir)
+  const env = signEnvelope(m, key)
+  const { base, pointer } = await brokerHarness({ keys })
+  const created = await api(base, '/v1/releases', { method: 'POST', body: { manifest: m, envelope: env } })
+  const token = created.body.upload_token
+
+  // Only the first object lands.
+  const first = m.objects[0]
+  await fetch(`${base}/v1/releases/${created.body.id}/blob?path=${encodeURIComponent(first.path)}`, {
+    method: 'PUT',
+    headers: { 'x-upload-token': token, 'content-type': first.content_type },
+    body: readFileSync(join(dir, first.path)),
+  })
+
+  const done = await api(base, `/v1/releases/${created.body.id}/complete`, {
+    method: 'POST',
+    body: {},
+    headers: { 'x-upload-token': token },
+  })
+  assert.equal(done.status, 409)
+  assert.match(done.body.problems.join(' '), /missing/)
+
+  const promo = await api(base, `/v1/releases/${created.body.id}/promote`, {
+    method: 'POST',
+    body: { manifest: m, envelope: env, channel: 'beta' },
+  })
+  assert.equal(promo.status, 409)
+  assert.match(promo.body.error, /not verified/)
+  assert.equal(pointer.snapshot()['sezs-app'], undefined)
+})
+
+test('a tampered upload is rejected before it reaches the store', async () => {
+  const key = generateDevKey('ed25519')
+  const keys = [{ name: 'k', alg: 'ed25519', pubkey: key.public_hex }]
+  const dir = site({ 'index.html': 'real' })
+  const m = manifestFor(dir)
+  const { base } = await brokerHarness({ keys })
+  const created = await api(base, '/v1/releases', { method: 'POST', body: { manifest: m, envelope: signEnvelope(m, key) } })
+  const res = await fetch(`${base}/v1/releases/${created.body.id}/blob?path=index.html`, {
+    method: 'PUT',
+    headers: { 'x-upload-token': created.body.upload_token, 'content-type': 'text/html' },
+    body: Buffer.from('evil'),
+  })
+  assert.equal(res.status, 400)
+  assert.match((await res.json()).error, /mismatch/)
+})
+
+test('rollback moves the channel pointer back one version', async () => {
+  const key = generateDevKey('ed25519')
+  const keys = [{ name: 'k', alg: 'ed25519', pubkey: key.public_hex }]
+  const { base, pointer } = await brokerHarness({ keys })
+
+  const publish = async (version, body) => {
+    const dir = site({ 'index.html': body })
+    const m = manifestFor(dir, {
+      version,
+      target: { bucket: 'sezs-static', prefix: `sites/permissionless.money/alpha/sezs/r/${version}` },
+    })
+    const env = signEnvelope(m, key)
+    const created = await api(base, '/v1/releases', { method: 'POST', body: { manifest: m, envelope: env } })
+    await uploadAll(base, m, created.body.upload_token, dir)
+    await api(base, `/v1/releases/${created.body.id}/complete`, {
+      method: 'POST',
+      body: {},
+      headers: { 'x-upload-token': created.body.upload_token },
+    })
+    const promo = await api(base, `/v1/releases/${created.body.id}/promote`, {
+      method: 'POST',
+      body: { manifest: m, envelope: env, channel: 'beta' },
+    })
+    assert.equal(promo.status, 200, JSON.stringify(promo.body))
+    return m
+  }
+
+  const v1 = await publish('0.1.0+b1', 'one')
+  const v2 = await publish('0.1.0+b2', 'two')
+  assert.equal(pointer.snapshot()['sezs-app'].beta, v2.target.prefix)
+  const rb = await api(base, '/v1/channels/sezs-app/beta/rollback', { method: 'POST', body: {} })
+  assert.equal(rb.status, 200, JSON.stringify(rb.body))
+  assert.equal(pointer.snapshot()['sezs-app'].beta, v1.target.prefix)
+})
+
+test('an invalid include is rejected and the previous file survives', () => {
+  const dir = tmp('nginx-')
+  const calls = []
+  const pointer = createPointer({
+    dir,
+    nginxTest: true,
+    run: (cmd, args) => {
+      calls.push([cmd, ...args].join(' '))
+      // First promotion passes, the second is rejected by "nginx -t".
+      const bad = readFileSync(pointer.path, 'utf8').includes('r/0.1.0+b2')
+      return { status: bad ? 1 : 0, stdout: '', stderr: bad ? 'bad config' : '' }
+    },
+  })
+  pointer.set('sezs-app', 'beta', 'sites/permissionless.money/alpha/sezs/r/0.1.0+b1')
+  const good = readFileSync(pointer.path, 'utf8')
+  assert.match(good, /b1/)
+  assert.throws(
+    () => pointer.set('sezs-app', 'beta', 'sites/permissionless.money/alpha/sezs/r/0.1.0+b2'),
+    /nginx -t rejected/,
+  )
+  assert.equal(readFileSync(pointer.path, 'utf8'), good)
+  assert.equal(pointer.snapshot()['sezs-app'].beta.includes('b1'), true)
+  assert.ok(calls.some((c) => c === 'nginx -t'))
+})
+
+test('pointer refuses a value that could escape the prefix', () => {
+  const pointer = createPointer({ dir: tmp('nginx-'), nginxTest: false })
+  assert.throws(() => pointer.set('sezs-app', 'beta', '../../etc'), /refusing pointer value/)
+  assert.match(confText({}), /set \$sezs_app_beta "";/)
+  assert.match(confText({}), /set \$sezs_docs_stable "";/)
+})
+
+test('CLI end to end against a live broker', async () => {
+  const key = generateDevKey('ed25519')
+  const keysPath = join(tmp('keys-'), 'authorized-keys.json')
+  writeFileSync(keysPath, JSON.stringify([{ name: 'dev', alg: 'ed25519', pubkey: key.public_hex }]))
+  const { base } = await brokerHarness({ keys: [{ name: 'dev', alg: 'ed25519', pubkey: key.public_hex }] })
+
+  const dir = site({ 'index.html': '<h1>cli</h1>' })
+  const work = tmp('cli-')
+  const manifestPath = join(work, 'release.json')
+  await run(process.execPath, [
+    CLI,
+    'build',
+    '--dir',
+    dir,
+    '--component',
+    'sezs-app',
+    '--version',
+    '0.1.0+b9',
+    '--out',
+    manifestPath,
+  ])
+  const keyPath = join(work, 'key.json')
+  writeFileSync(keyPath, JSON.stringify(key))
+  const sigPath = join(work, 'sig.json')
+  await run(process.execPath, [CLI, 'dev-sign', manifestPath, '--key', keyPath, '--out', sigPath])
+  await run(process.execPath, [CLI, 'upload', manifestPath, '--dir', dir, '--broker', base, '--sig', sigPath])
+  await run(process.execPath, [
+    CLI,
+    'promote',
+    manifestPath,
+    '--sig',
+    sigPath,
+    '--channel',
+    'beta',
+    '--broker',
+    base,
+  ])
+  const status = await api(base, '/v1/channels')
+  assert.match(JSON.stringify(status.body), /0\.1\.0\+b9/)
+  assert.equal(sha256(Buffer.from('<h1>cli</h1>')), collectObjects(dir)[0].sha256)
+})

@@ -232,13 +232,53 @@ Abort criteria for any channel: digest mismatch, `nginx -t` failure, health
 non-200 for 30 s, or a smoke assertion failure → no promotion, and if already
 promoted, automatic rollback to the previous version.
 
+## 7a. Decisions (settled)
+
+| Question | Answer |
+| --- | --- |
+| Store endpoint | the public `s3.terp.network` API (the broker still runs next to the store, not in CI) |
+| Signing algorithm | both: ed25519 (ZID, derived from the seed) and secp256k1 (ADR-036). The verifier supports either per key |
+| Broker placement | split: broker near the store, a pointer agent on deploy-host for the nginx include |
+| Buckets | `sezs-static` for web; `releases/sezs/<version>/` for runtime binaries |
+| Version | semver plus build counter (`0.1.0+b412`) |
+| One signature authorizes | `upload` **and** `promote:beta`; `stable` needs its own signature |
+| Stable policy | manual for app changes, automatic for docs-only after the smoke gate |
+| Cutover | parallel `/alpha/sezs-next/` canary first, then switch |
+
+Nonce semantics that follow from this: a nonce is single-use **per action**, so
+the same envelope can upload and move beta once each, and neither can be
+replayed.
+
+## 7b. Phase 0 status
+
+Implemented and exercised (local, no cloud, no Docker required for the default
+path):
+
+| Piece | State |
+| --- | --- |
+| Manifest, tree digest, exact signing text | done |
+| Verifier: ed25519 + secp256k1, allowlist, scope, expiry, replay, tree consistency | done |
+| Broker: authorize → upload → verify-from-store → promote → rollback | done |
+| SigV4 S3 client (path-style) | done, exercised against an in-repo S3 stub |
+| Channel pointer with `nginx -t` gate and one-deep rollback | done |
+| CLI (`build`, `sign-request`, `dev-sign`, `upload`, `promote`, `status`, `rollback`) | done |
+| Developer zigner (software stand-in) | done |
+| Tests | 14 passing (happy, tamper, replay, scope, expiry, interrupted, nginx, CLI) |
+| End-to-end exercise | `just release-exercise` (layout, digests, promote, rollback, replay, scope, token) |
+
+Still blocking Phase 1: the real zigner signing surface (decision 1), enrolling
+the production public key, and a MinIO image for the SigV4-against-real-server
+check (the registry in this environment denies pulls; the stub covers the
+client path, and deploy-host will cover the server path).
+
 ## 8. Open decisions (blocking)
 
-1. **Zigner signing surface.** cw-orch-kms signs an ADR-036 *chain message* on a
-   loopback approval page (`approval.rs`, `terminal.rs`). Do we have (or can we
-   add) a domain-separated *text* signing mode, or must the release digest ride
-   in a zero-value chain tx? This decides whether the broker verifies
-   `secp256k1-adr36` or `ed25519`.
+1. **Zigner signing surface.** Settled that both algorithms are supported, but
+   not *how* the device is asked to sign arbitrary text: cw-orch-kms signs an
+   ADR-036 *chain message* on a loopback approval page. Options: a small page
+   that asks for a text signature (ed25519 via ZID, or ADR-036 secp256k1), or
+   reuse the existing page with the digest in the memo. The verifier already
+   accepts either; the page is the remaining work.
 2. **Where the broker runs.** Same pod as MinIO (like push-daemon, not exposed)
    or on deploy-host loopback? It needs to write the nginx include, which argues for
    deploy-host; it needs store credentials, which argues for the pod. Split into

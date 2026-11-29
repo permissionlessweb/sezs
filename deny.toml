@@ -45,6 +45,12 @@ ignore = [
   # plain stdio), so neither the 0.2 nor the 0.3 copy ever renders a record.
   # Revisit when cosmwasm-crypto drops ark-relations 0.4.
   "RUSTSEC-2025-0055",
+  # curve25519-dalek 4.1.3 via the pinned cosmwasm fork (cosmwasm-crypto).
+  # RUSTSEC-2026-0620 only affects the AVX-512 backend. We never select it:
+  # CI builds stable 1.97.1 without `+avx512` and without `target-cpu=native`,
+  # and the backend is gated behind `--cfg curve25519_dalek_backend=...`.
+  # The fix is 5.1.0, which the cosmwasm fork does not accept yet.
+  "RUSTSEC-2026-0620",
   # crypto-bigint 0.5.5 via elliptic-curve 0.13 (k256/p256). REACHABLE from
   # sezs-server for secp256k1 and P-256 signature *verification*, where all
   # operands are public. The advisory covers timing variability of secret

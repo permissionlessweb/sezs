@@ -48,6 +48,7 @@ forbidden_version=(
 legacy_pinned=(
   '^tracing-subscriber v0\.2\.25$'
   '^crypto-bigint v0\.5\.5$'
+  '^curve25519-dalek v4\.1\.3$'
 )
 legacy_modern=(
   '^tracing-subscriber v0\.([3-9]|[1-9][0-9])\.[0-9]+'
@@ -83,7 +84,7 @@ for pkg in sezs-server sezs-frost-payroll; do
   done
 
   # Any tracing-subscriber / crypto-bigint line must be an accepted pin.
-  for crate in tracing-subscriber crypto-bigint; do
+  for crate in tracing-subscriber crypto-bigint curve25519-dalek; do
     while IFS= read -r line; do
       [ -z "$line" ] && continue
       ok=0

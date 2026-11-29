@@ -1,0 +1,112 @@
+# Release authorization (cold signer)
+
+CI never holds a credential that can write to the store. A release is a
+manifest of exact object digests; the zigner cold wallet signs the manifest
+digest after scanning a QR; a small broker verifies it, accepts the bytes, and
+re-checks them against the store before anything is promoted.
+
+Design and phased rollout: [`docs/DEPLOY-RELEASES.md`](../../docs/DEPLOY-RELEASES.md).
+
+## Layout
+
+```
+tools/release/
+  src/manifest.mjs   tree digest + the exact text a device signs
+  src/verify.mjs     ed25519 (ZID) and secp256k1 (ADR-036) verification
+  src/policy.mjs     component → bucket/prefix, scope rules
+  src/broker.mjs     HTTP API; owns all store writes
+  src/store.mjs      memory / filesystem stores (tests, local)
+  src/s3.mjs         SigV4 client (path-style; MinIO and S3)
+  src/pointer.mjs    channel include file + nginx -t gate
+  src/server.mjs     env-driven broker entrypoint
+  src/cli.mjs        build, sign-request, dev-sign, upload, promote, status, rollback
+  src/devsign.mjs    software stand-in for the cold wallet (local only)
+  test/              14 tests: happy, tamper, replay, scope, expiry, interrupted, nginx
+  local/             S3 stub + exercises (no Docker required)
+```
+
+## Flow
+
+```bash
+# 1. build the manifest over the exact bytes
+node tools/release/src/cli.mjs build apps/sezs/out \
+  --component sezs-app --version 0.1.0+b412 --out release.json
+
+# 2. show the text the cold device must sign (QR or copy/paste)
+node tools/release/src/cli.mjs sign-request release.json
+
+# 3. the zigner returns an envelope {alg, pubkey, sig, signed_sha256}
+#    local stand-in only:
+node tools/release/src/cli.mjs dev-sign release.json --key .release/key.json --out sig.json
+
+# 4. upload + server-side verification, then promote beta
+node tools/release/src/cli.mjs upload  release.json --dir apps/sezs/out --broker http://127.0.0.1:9444 --sig sig.json
+node tools/release/src/cli.mjs promote release.json --sig sig.json --channel beta --broker http://127.0.0.1:9444
+
+# status / rollback
+node tools/release/src/cli.mjs status --broker http://127.0.0.1:9444
+node tools/release/src/cli.mjs rollback --component sezs-app --channel beta --broker http://127.0.0.1:9444
+```
+
+## What is signed
+
+The device signs UTF-8 text, not JSON:
+
+```
+SEZS-RELEASE-V1
+kind: static
+component: sezs-app
+version: 0.1.0+b412
+bucket: sezs-static
+prefix: sites/permissionless.money/alpha/sezs/r/0.1.0+b412
+channel: beta
+tree: <sha256 over sorted "path\0sha256\0bytes">
+nonce: <32 hex>
+expiry: <unix seconds>
+```
+
+`tree` commits to every object digest, so a manifest cannot be edited after
+signing. The broker also recomputes the tree from the object list and, on
+`complete`, re-hashes the bytes it actually stored.
+
+One signature authorizes `upload` **and** `promote:beta` (the scope list in the
+manifest). Promoting `stable` needs its own signature with `promote:stable`.
+Nonces are single-use **per action**, so the same envelope can upload and
+promote beta once each, and neither can be replayed.
+
+## Broker configuration
+
+| Variable | Meaning |
+| --- | --- |
+| `SEZS_RELEASE_KEYS` | authorized keys JSON (`[{name, alg, pubkey, scopes?}]`) |
+| `SEZS_RELEASE_STORE` | `s3` or `fs` |
+| `SEZS_S3_ENDPOINT`, `SEZS_S3_ACCESS_KEY`, `SEZS_S3_SECRET_KEY`, `SEZS_S3_REGION` | store credentials (server-side only) |
+| `SEZS_RELEASE_FS_ROOT` | root for the `fs` store |
+| `SEZS_BROKER_PORT`, `SEZS_BROKER_HOST` | listen address (default `127.0.0.1:9444`) |
+| `SEZS_BROKER_STATE` | JSON state file (nonces, releases, channels) |
+| `SEZS_POINTER_DIR` | where the nginx include is written |
+| `SEZS_NGINX_TEST`, `SEZS_NGINX_RELOAD` | gate the pointer write on `nginx -t`, then reload |
+| `SEZS_BROKER_TOKEN` | optional shared token for every request |
+
+Public keys are hex: 32 bytes for ed25519 (ZID), 65 bytes uncompressed
+(`04||X||Y`) for secp256k1.
+
+## Local exercise
+
+```bash
+just release-test              # unit tests
+just release-exercise          # S3 stub + broker + CLI, no Docker
+just release-exercise-minio    # same against MinIO when the image is available
+```
+
+The exercise asserts: objects land under the versioned prefix with matching
+digests, promotion writes the channel include, a second release plus rollback
+restores the first, replay is refused, an upload-only signature cannot promote
+stable, and a bad upload token never reaches the store.
+
+## Status
+
+Phase 0 of the rollout. Working today: manifest, verifier (both algs), broker,
+SigV4 store client, pointer with `nginx -t` gate, CLI, tests, exercise.
+Not yet: the real zigner signing page (blocking question 1 in the plan), the
+production key enrollment, and the deploy-host canary cutover.
