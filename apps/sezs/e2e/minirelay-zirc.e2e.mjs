@@ -9,7 +9,12 @@ import { test } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 
 import { refuseRelayEndpoint } from '../src/zafu/relay-guard.mjs'
-import { spawnLoopbackRelay, waitRelay, buildLoopbackRelay } from '../dev/minirelay-loopback/run.mjs'
+import {
+  spawnLoopbackRelay,
+  waitRelay,
+  buildLoopbackRelay,
+  minirelayConfigured,
+} from '../dev/minirelay-loopback/run.mjs'
 
 test('test/dev refuse the production Rotko relay', () => {
   assert.match(refuseRelayEndpoint('https://zcash.rotko.net/bucket'), /production/)
@@ -17,6 +22,12 @@ test('test/dev refuse the production Rotko relay', () => {
 })
 
 test('loopback minirelay: health, bucket put/get, retention sweep', async (t) => {
+  if (!minirelayConfigured()) {
+    t.skip(
+      'optional minirelay crate is not configured; set SEZS_ZAFU_ROOT or uncomment the dep in dev/minirelay-loopback/Cargo.toml',
+    )
+    return
+  }
   buildLoopbackRelay()
   const dir = mkdtempSync(join(tmpdir(), 'sezs-relay-'))
   const port = Number(process.env.SEZS_MINIRELAY_TEST_PORT || 3153)

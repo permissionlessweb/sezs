@@ -3,7 +3,7 @@
  * Never starts a non-loopback bind. See apps/sezs/docs/BACKEND-ROLE.md.
  */
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 
@@ -24,7 +24,32 @@ const binary = () => {
   return null
 }
 
+/**
+ * True when the loopback wrapper can actually be built: a prebuilt binary is
+ * present, or the `minirelay` crate is reachable (uncommented in Cargo.toml, or
+ * a local zafu checkout via SEZS_ZAFU_ROOT). The dependency is optional, so
+ * callers must skip instead of failing when this is false.
+ */
+export const minirelayConfigured = () => {
+  if (binary()) return true
+  const zafuRoot = process.env.SEZS_ZAFU_ROOT
+  if (zafuRoot && existsSync(join(zafuRoot, 'Cargo.toml'))) return true
+  try {
+    const manifest = readFileSync(join(DIR, 'Cargo.toml'), 'utf8')
+    return /^\s*minirelay\s*=/m.test(manifest)
+  } catch {
+    return false
+  }
+}
+
 export const buildLoopbackRelay = () => {
+  if (!minirelayConfigured()) {
+    throw new Error(
+      'sezs-minirelay-loopback: the optional `minirelay` dependency is not configured. ' +
+        'Set SEZS_ZAFU_ROOT to a zafu checkout (with a [patch] for the loopback crate) ' +
+        'or uncomment the dependency in apps/sezs/dev/minirelay-loopback/Cargo.toml.',
+    )
+  }
   const cargo = process.env.CARGO || 'cargo'
   const r = spawnSync(cargo, ['build', '--release', '--manifest-path', join(DIR, 'Cargo.toml')], {
     cwd: DIR,
