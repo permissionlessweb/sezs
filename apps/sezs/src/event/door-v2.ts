@@ -1,3 +1,4 @@
+import { apiUrl } from '../api/base.ts'
 /**
  * v2 door client: usher challenge + ConsumeTicket broadcast via the lab splash
  * backend (terpd --from the usher keyring name; never prints key material).
@@ -31,12 +32,12 @@ export type ConsumeBody = {
 const splashHeaders = { 'content-type': 'application/json', 'x-sezs-splash': '1' }
 
 export const fetchDoorV2Config = async (): Promise<DoorV2Config> => {
-  const res = await fetch('/sezs/v2/door/config', { credentials: 'include' })
+  const res = await fetch(apiUrl('/sezs/v2/door/config'), { credentials: 'include' })
   return (await res.json()) as DoorV2Config
 }
 
 export const submitConsumeV2 = async (body: ConsumeBody) => {
-  const res = await fetch('/sezs/v2/door/consume', {
+  const res = await fetch(apiUrl('/sezs/v2/door/consume'), {
     method: 'POST',
     credentials: 'include',
     headers: { ...splashHeaders, 'x-sezs-frost': '1' },

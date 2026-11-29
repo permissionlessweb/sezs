@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { apiUrl } from '../api/base.ts'
 
 type GroupKeyState = {
   ok?: boolean
@@ -24,7 +25,7 @@ export const AdminGroupKey = () => {
 
   useEffect(() => {
     let cancelled = false
-    fetch('/sezs/frost/admin-set', { credentials: 'include', cache: 'no-store' })
+    fetch(apiUrl('/sezs/frost/admin-set'), { credentials: 'include', cache: 'no-store' })
       .then((r) => r.json())
       .then((d: GroupKeyState) => {
         if (cancelled) return

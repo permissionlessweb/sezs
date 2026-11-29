@@ -48,7 +48,43 @@ node tools/release/src/cli.mjs status --broker http://127.0.0.1:9444
 node tools/release/src/cli.mjs rollback --component sezs-app --channel beta --broker http://127.0.0.1:9444
 ```
 
-## What is signed
+## Signature formats
+
+Two formats, selected per signature:
+
+| Format | Bytes signed | Who produces it |
+| --- | --- | --- |
+| `sezs-release-text-v1` | the UTF-8 text below | CI/software key, any wallet that signs text |
+| `zigner-module-v1` | `"zigner-module-v1"` + ZIGM prefix | the **existing zigner release screen** (Settings → Release key) |
+
+The zigner format reuses the module-release wire format exactly as
+`module_host::manifest::build_signing_prefix` builds it, with our fields mapped
+in: `module_hash` = tree digest, `module_version` = build counter,
+`payload_len` = total bytes, `description` = `sezs <component> <version> <commit>`.
+The device parses the prefix, shows those fields, and prepends the domain
+itself — the host never supplies a pre-domained blob, so a release key cannot
+become a signing oracle.
+
+```bash
+node tools/release/src/cli.mjs sign-request release.json --format zigner-module-v1
+# -> scan_this_base64 (one plain QR) + device_will_show {moduleHashHex, moduleVersion, description}
+```
+
+Open the QR with any scanner (or `--qr` when a QR generator is available) and
+sign on the device. Paste the returned `index:sighex` into an envelope:
+
+```json
+{ "schema": "sezs.release-sig/v1", "format": "zigner-module-v1",
+  "alg": "ed25519", "pubkey": "<device release pubkey hex>",
+  "sig": "<64-byte sig base64>", "signed_sha256": "<sha256 of the signed message>" }
+```
+
+Slots follow the zigner model: **slot 0 = CI/software key, slots 1-2 = the two
+zigner devices**. Stable promotion requires **two distinct** authorized keys;
+upload and beta promotion need one. Duplicate signatures from the same key are
+rejected.
+
+## What is signed (text format)
 
 The device signs UTF-8 text, not JSON:
 
@@ -70,7 +106,8 @@ signing. The broker also recomputes the tree from the object list and, on
 `complete`, re-hashes the bytes it actually stored.
 
 One signature authorizes `upload` **and** `promote:beta` (the scope list in the
-manifest). Promoting `stable` needs its own signature with `promote:stable`.
+manifest). Promoting `stable` needs its own signature set with
+`promote:stable`, and two distinct keys.
 Nonces are single-use **per action**, so the same envelope can upload and
 promote beta once each, and neither can be replayed.
 

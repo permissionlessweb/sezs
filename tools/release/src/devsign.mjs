@@ -1,7 +1,7 @@
 /** Development signer: the software stand-in for the zigner cold wallet. */
 import { createPrivateKey, generateKeyPairSync, sign as nodeSign } from 'node:crypto'
-import { SIG_SCHEMA } from './verify.mjs'
-import { manifestText, sha256Text } from './manifest.mjs'
+import { DEFAULT_FORMAT, SIG_SCHEMA, signedMessage } from './verify.mjs'
+import { sha256 } from './manifest.mjs'
 
 export function publicHex(publicKey, alg) {
   const der = publicKey.export({ format: 'der', type: 'spki' })
@@ -23,8 +23,8 @@ export function generateDevKey(alg = 'ed25519') {
   }
 }
 
-export function signEnvelope(manifest, key) {
-  const text = manifestText(manifest)
+export function signEnvelope(manifest, key, { format = DEFAULT_FORMAT } = {}) {
+  const message = signedMessage(manifest, format)
   const privateKey = createPrivateKey({
     key: Buffer.from(key.private_pkcs8, 'base64'),
     format: 'der',
@@ -32,13 +32,14 @@ export function signEnvelope(manifest, key) {
   })
   const sig =
     key.alg === 'ed25519'
-      ? nodeSign(null, Buffer.from(text, 'utf8'), privateKey)
-      : nodeSign('sha256', Buffer.from(text, 'utf8'), privateKey)
+      ? nodeSign(null, message, privateKey)
+      : nodeSign('sha256', message, privateKey)
   return {
     schema: SIG_SCHEMA,
+    format,
     alg: key.alg,
     pubkey: key.public_hex,
     sig: sig.toString('base64'),
-    signed_sha256: sha256Text(text),
+    signed_sha256: sha256(message),
   }
 }

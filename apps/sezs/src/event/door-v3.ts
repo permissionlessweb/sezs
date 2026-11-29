@@ -5,6 +5,7 @@
 import type { ConsumeBody } from './door-v2'
 import { encodeAuthMessage } from '../ticket/v2/usher-auth.mjs'
 import { fetchDoorV2Config, submitConsumeV2, type DoorV2Config } from './door-v2'
+import { apiUrl } from '../api/base.ts'
 
 export type PrepareBody = ConsumeBody & {
   usher: string
@@ -62,7 +63,7 @@ export const submitConsumeV3 = async (body: {
   frameSig?: string
   grantHash?: string
 }) => {
-  const res = await fetch('/sezs/v2/door/consume', {
+  const res = await fetch(apiUrl('/sezs/v2/door/consume'), {
     method: 'POST',
     credentials: 'include',
     headers: { 'content-type': 'application/json', 'x-sezs-splash': '1', 'x-sezs-frost': '1' },

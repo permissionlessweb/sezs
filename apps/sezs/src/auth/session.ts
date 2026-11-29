@@ -2,6 +2,7 @@ import { AUTH_KEY, type AuthSession, type Role, type SignInWallet } from './type
 import { CHAIN } from './chainConfig.ts'
 import { queryCache } from '../query/core.ts'
 import { STALE, sezsKeys } from '../query/keys.ts'
+import { apiUrl } from '../api/base.ts'
 
 const DEVICE_KEY = 'sezs-auth-v1-device'
 
@@ -145,7 +146,9 @@ const inboxBase = () => {
 export const sessionUrl = (path: string) => {
   const b = inboxBase().replace(/\/$/, '')
   const p = path.startsWith('/') ? path : `/${path}`
-  return `${b}${p}`
+  // A configured frost inbox wins (dev sidecar); otherwise the base path is
+  // applied, so /alpha/sezs/api/ reaches the backend instead of /sezs/.
+  return b ? `${b}${p}` : apiUrl(p)
 }
 
 type Me = { ok: boolean; role?: Role; login_id?: string; error?: string; live?: boolean; source?: string }

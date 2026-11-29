@@ -12,6 +12,7 @@ import { fromHex } from '../ticket'
 import { decodeInner, encodeInner, innerPayload, publicEnvelope } from '../zafu/envelope.mjs'
 import { createLabZidProvider, labEncryptFor } from '../zafu/lab-provider.mjs'
 import { RevealTicketQr } from './RevealTicketQr'
+import { apiUrl } from '../api/base.ts'
 
 const compactQrOf = (t: TicketRecord) => {
   try {
@@ -28,7 +29,7 @@ const statusOf = (t: TicketRecord) => (t.status === 'consumed' || t.status === '
 const STATUSES = ['unused', 'consumed', 'transferred'] as const
 
 const postEnvelope = async (pub: Record<string, unknown>) => {
-  const res = await fetch('/sezs/v2/envelope', {
+  const res = await fetch(apiUrl('/sezs/v2/envelope'), {
     method: 'POST',
     credentials: 'include',
     headers: { 'content-type': 'application/json' },

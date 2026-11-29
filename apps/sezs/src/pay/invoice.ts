@@ -1,5 +1,6 @@
 import { RailId } from '../event/api'
 import { penumbraDestOk, zecUriLabOk } from './network'
+import { apiUrl } from '../api/base.ts'
 
 export const splashOn = (): boolean =>
   typeof process !== 'undefined' && process.env.NEXT_PUBLIC_SEZS_SPLASH === '1'
@@ -32,7 +33,7 @@ export const requestInvoice = async (body: {
   sku: string
   eventId: string
 }): Promise<{ ok: boolean; invoice?: LabInvoice; error?: string }> => {
-  const res = await fetch('/sezs/v2/invoice', {
+  const res = await fetch(apiUrl('/sezs/v2/invoice'), {
     method: 'POST',
     credentials: 'include',
     headers,
@@ -43,7 +44,7 @@ export const requestInvoice = async (body: {
 
 
 export const pollPaid = async (commitment: string) => {
-  const res = await fetch('/sezs/v2/paid?commitment=' + encodeURIComponent(commitment), {
+  const res = await fetch(apiUrl('/sezs/v2/paid?commitment=') + encodeURIComponent(commitment), {
     credentials: 'include',
   })
   const body = (await res.json()) as {
@@ -59,7 +60,7 @@ export const pollPaid = async (commitment: string) => {
 }
 
 export const fetchLeaves = async () => {
-  const res = await fetch('/sezs/v2/leaves', { credentials: 'include' })
+  const res = await fetch(apiUrl('/sezs/v2/leaves'), { credentials: 'include' })
   return (await res.json()) as {
     ok: boolean
     eventId?: string

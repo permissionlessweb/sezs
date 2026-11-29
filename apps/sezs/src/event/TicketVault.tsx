@@ -20,9 +20,10 @@ import {
 } from '../zafu/lab-provider.mjs'
 import { QrCapture } from '../ble/QrCapture'
 import type { InfoFact } from '../ui/InfoPane'
+import { apiUrl } from '../api/base.ts'
 
 const postEnvelope = async (pub: Record<string, unknown>) => {
-  const res = await fetch('/sezs/v2/envelope', {
+  const res = await fetch(apiUrl('/sezs/v2/envelope'), {
     method: 'POST',
     credentials: 'include',
     headers: { 'content-type': 'application/json' },
@@ -33,7 +34,7 @@ const postEnvelope = async (pub: Record<string, unknown>) => {
 
 const fetchEnvelopes = async (commitmentOrInvoice: string) => {
   const q = encodeURIComponent(commitmentOrInvoice)
-  const res = await fetch('/sezs/v2/envelope?invoice=' + q, { credentials: 'include' })
+  const res = await fetch(apiUrl('/sezs/v2/envelope?invoice=') + q, { credentials: 'include' })
   return res.json() as Promise<{ ok: boolean; envelopes?: Array<any>; error?: string }>
 }
 

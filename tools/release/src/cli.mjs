@@ -21,7 +21,8 @@ import { parseArgs } from 'node:util'
 
 import { buildManifest, collectObjects, manifestDigest, manifestText } from './manifest.mjs'
 import { generateDevKey, signEnvelope } from './devsign.mjs'
-import { loadKeys, verifyRelease } from './verify.mjs'
+import { loadKeys, verifyReleaseSignatures } from './verify.mjs'
+import { parseZigmPrefix, zigmPrefixForManifest, zigmPrefixSha256 } from './zigm.mjs'
 import { expectedPrefix, componentPolicy } from './policy.mjs'
 
 const out = (v) => process.stdout.write(JSON.stringify(v, null, 2) + '\n')
@@ -114,46 +115,91 @@ function cmdBuild(values) {
   })
 }
 
-function cmdSignRequest(values) {
+async function cmdSignRequest(values) {
   const manifest = readJson(values.manifest || values._[1] || die('manifest path required'))
+  const format = values.format || 'sezs-release-text-v1'
+  const summary = {
+    component: manifest.component,
+    version: manifest.version,
+    bucket: manifest.target.bucket,
+    prefix: manifest.target.prefix,
+    objects: manifest.objects.length,
+    scope: manifest.scope,
+    expires_at: manifest.expires_at,
+    format,
+  }
+
+  if (format === 'zigner-module-v1') {
+    const prefix = zigmPrefixForManifest(manifest)
+    const parsed = parseZigmPrefix(prefix)
+    const b64 = prefix.toString('base64')
+    const qr = values.qr === undefined ? null : await renderQr(b64)
+    out({
+      ok: true,
+      format,
+      scan_this_base64: b64,
+      prefix_sha256: zigmPrefixSha256(prefix),
+      device_will_show: parsed,
+      qr_svg: qr,
+      summary,
+    })
+    return
+  }
+
   out({
     ok: true,
+    format,
     sign_this_text: manifestText(manifest),
     digest: manifestDigest(manifest),
-    summary: {
-      component: manifest.component,
-      version: manifest.version,
-      bucket: manifest.target.bucket,
-      prefix: manifest.target.prefix,
-      objects: manifest.objects.length,
-      scope: manifest.scope,
-      expires_at: manifest.expires_at,
-    },
+    summary,
   })
 }
 
+/** Optional QR in the terminal, only when the local workspace has a generator. */
+async function renderQr(text) {
+  try {
+    const mod = await import('qrcode-generator')
+    const qr = (mod.default || mod)(0, 'M')
+    qr.addData(text)
+    qr.make()
+    return qr.createSvgTag({ cellSize: 4, margin: 2 })
+  } catch {
+    return null
+  }
+}
+
 function cmdDevSign(values) {
-  const manifest = readJson(values.manifest || values._[1] || die('manifest path required'))
-  const key = readJson(values.key || die('--key required'))
-  const envelope = signEnvelope(manifest, key)
-  const target = values.out || values.manifest.replace(/\.json$/, '.sig.json')
-  writeJson(target, envelope)
-  out({ ok: true, envelope: target, alg: envelope.alg, pubkey: envelope.pubkey })
+  const manifestPath = values.manifest || values._[1] || die('manifest path required')
+  const manifest = readJson(manifestPath)
+  const keyPaths = values.key ? [].concat(values.key) : []
+  if (!keyPaths.length) die('--key required (repeat it for a multi-signature release)')
+  const format = values.format || 'sezs-release-text-v1'
+  const signatures = keyPaths.map((path) => signEnvelope(manifest, readJson(path), { format }))
+  const target = values.out || manifestPath.replace(/\.json$/, '.sig.json')
+  const payload = signatures.length === 1 ? signatures[0] : { signatures }
+  writeJson(target, payload)
+  out({
+    ok: true,
+    envelope: target,
+    format,
+    count: signatures.length,
+    pubkeys: signatures.map((s) => s.pubkey),
+  })
 }
 
 function cmdVerify(values) {
   const manifest = readJson(values.manifest || values._[1] || die('manifest path required'))
-  const envelope = readJson(values.sig || values._[2] || die('envelope path required'))
+  const sig = readJson(values.sig || values._[2] || die('envelope path required'))
+  const signatures = Array.isArray(sig.signatures) ? sig.signatures : [sig]
   const keys = loadKeys(readJson(values.keys || die('--keys required')))
-  const action = values.action || 'upload'
-  const res = verifyRelease({
+  const res = verifyReleaseSignatures({
     manifest,
-    envelope,
+    signatures,
     keys,
     now: Math.floor(Date.now() / 1000),
-    nonceUsed: () => false,
-    action,
+    action: values.action || 'upload',
     channel: values.channel,
+    required: Number(values.required || 1),
   })
   out(res)
   if (!res.ok) process.exit(1)
@@ -163,11 +209,12 @@ async function cmdUpload(values) {
   const manifest = readJson(values.manifest || values._[1] || die('manifest path required'))
   const dir = resolve(values.dir || die('--dir required'))
   const broker = values.broker || die('--broker required')
-  const envelope = readJson(values.sig || die('--sig required'))
+  const sig = readJson(values.sig || die('--sig required'))
+  const signatures = Array.isArray(sig.signatures) ? sig.signatures : [sig]
 
   const created = await brokerCall(broker, '/v1/releases', {
     method: 'POST',
-    body: { manifest, envelope },
+    body: { manifest, signatures },
     headers: values['broker-token'] ? { 'x-broker-token': values['broker-token'] } : {},
   })
   if (created.status >= 300) {
@@ -214,13 +261,14 @@ async function cmdUpload(values) {
 
 async function cmdPromote(values) {
   const manifest = readJson(values.manifest || values._[1] || die('manifest path required'))
-  const envelope = readJson(values.sig || die('--sig required'))
+  const sig = readJson(values.sig || die('--sig required'))
+  const signatures = Array.isArray(sig.signatures) ? sig.signatures : [sig]
   const channel = values.channel || die('--channel required')
   const broker = values.broker || die('--broker required')
   const id = `${manifest.component}-${manifest.version}`
   const res = await brokerCall(broker, `/v1/releases/${encodeURIComponent(id)}/promote`, {
     method: 'POST',
-    body: { manifest, envelope, channel },
+    body: { manifest, signatures, channel },
     headers: values['broker-token'] ? { 'x-broker-token': values['broker-token'] } : {},
   })
   out(res.body)
@@ -286,7 +334,10 @@ const { values, positionals } = parseArgs({
     commit: { type: 'string' },
     ref: { type: 'string' },
     alg: { type: 'string' },
-    key: { type: 'string' },
+    format: { type: 'string' },
+    qr: { type: 'boolean' },
+    required: { type: 'string' },
+    key: { type: 'string', multiple: true },
     sig: { type: 'string' },
     keys: { type: 'string' },
     broker: { type: 'string' },

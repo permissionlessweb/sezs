@@ -26,6 +26,10 @@ const walk = (dir, exts) =>
 
 const read = (f) => readFileSync(f, 'utf8')
 
+/** Drop comments so a doc example cannot trip a source scan. */
+const stripComments = (t) =>
+  t.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
+
 /** Simple string literals only; template paths are reported separately. */
 const clientPaths = () => {
   const out = new Map()
@@ -77,9 +81,16 @@ test('every /sezs path the client fetches exists in the Rust router', () => {
   assert.deepEqual(missing, [], 'client path with no server route — the browser will get a 404')
 })
 
+test('every API call goes through apiUrl, never a bare fetch', () => {
+  const offences = walk(join(APP, 'src'), ['.ts', '.tsx'])
+    .filter((f) => !f.endsWith('.test.mjs'))
+    .filter((f) => /fetch\(\s*[`'"]\/sezs\//.test(stripComments(read(f))))
+  assert.deepEqual(offences.map((f) => f.replace(APP + '/', '')), [])
+})
+
 test('the checkout contract uses the documented query parameter', () => {
   const src = read(join(APP, 'src/pay/invoice.ts'))
-  assert.match(src, /fetch\(\s*'\/sezs\/v2\/invoice'/, 'invoice must POST to /sezs/v2/invoice')
+  assert.match(src, /fetch\(apiUrl\('\/sezs\/v2\/invoice'\)/, 'invoice must POST through apiUrl')
   assert.match(
     src,
     /\/sezs\/v2\/paid\?commitment=/,

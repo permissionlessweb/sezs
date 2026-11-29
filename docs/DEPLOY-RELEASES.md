@@ -50,7 +50,7 @@ hosts, and replacing MinIO. Also not in v1: automatic DB migrations.
 | G6 | The only systemd unit in the tree runs the **Node** server, not the Rust `sezs-server` our swap script ships. Confirm against deploy-host before Phase 4. | `sezs-session.service` `ExecStart=/opt/sezs-session/bin/node ...` | The swap would deploy a binary nothing runs |
 | G7 | No verification after upload, no signed record of what was deployed. | — | A truncated upload or a mutation in the store is undetectable |
 | G8 | nginx hardcodes the object path; 7 static `proxy_pass` lines must change for any layout change. | inc | Layout migration is error-prone; no channel (canary/beta/stable) |
-| G9 | **Client API base escapes the alpha prefix.** The app builds with `basePath=/alpha/sezs` and fetches absolute `/sezs/v2/...`; nginx maps only `/alpha/sezs/api/…` → `127.0.0.1:3058/`. A build that does not set `NEXT_PUBLIC_SEZS_FROST_INBOX=/alpha/sezs/api` therefore calls `permissionless.money/sezs/...`. | `next.config.js:3-12`, `src/auth/session.ts:134-149`, `src/pay/invoice.ts:35`, inc lines 80-101 | Checkout/payroll 404 in production unless the env is set; a deploy could ship this silently |
+| G9 | ~~Client API base escapes the alpha prefix.~~ **Fixed:** every call goes through `apiUrl()` (`src/api/base.ts`), which adds `<base>/api`; a guard test fails on any bare `fetch('/sezs/...')`. | The app builds with `basePath=/alpha/sezs` and fetches absolute `/sezs/v2/...`; nginx maps only `/alpha/sezs/api/…` → `127.0.0.1:3058/`. A build that does not set `NEXT_PUBLIC_SEZS_FROST_INBOX=/alpha/sezs/api` therefore calls `permissionless.money/sezs/...`. | `next.config.js:3-12`, `src/auth/session.ts:134-149`, `src/pay/invoice.ts:35`, inc lines 80-101 | Checkout/payroll 404 in production unless the env is set; a deploy could ship this silently |
 | G10 | `websites/sezs-docs` is a separate pnpm project (own lockfile), and docs deploy is coupled to the app job. | `websites/sezs-docs/package.json` | A docs typo blocks an app release and vice versa |
 | G11 | No local environment that reproduces the store + nginx + broker, so the release path cannot be rehearsed. | — | First real test would be in production |
 | G12 | No spec or policy for who may publish, what a version means, or what rolls back. | — | Gate decisions become ad hoc |
@@ -263,13 +263,18 @@ path):
 | Channel pointer with `nginx -t` gate and one-deep rollback | done |
 | CLI (`build`, `sign-request`, `dev-sign`, `upload`, `promote`, `status`, `rollback`) | done |
 | Developer zigner (software stand-in) | done |
-| Tests | 14 passing (happy, tamper, replay, scope, expiry, interrupted, nginx, CLI) |
+| Zigner release format (`zigner-module-v1`, ZIGM prefix) | done, byte-compatible with `module_host::manifest::build_signing_prefix` |
+| 2-of-3 threshold on stable | done (duplicate signers rejected) |
+| Tests | 19 passing (adds ZIGM layout, cross-format rejection, 2-of-3) |
 | End-to-end exercise | `just release-exercise` (layout, digests, promote, rollback, replay, scope, token) |
 
-Still blocking Phase 1: the real zigner signing surface (decision 1), enrolling
-the production public key, and a MinIO image for the SigV4-against-real-server
-check (the registry in this environment denies pulls; the stub covers the
-client path, and deploy-host will cover the server path).
+Decision 1 is settled from the zigner source on disk: the existing release
+screen signs `"zigner-module-v1" || ZIGM prefix`, with slot 0 = CI/software key
+and slots 1-2 = the two devices. Our encoder emits that exact prefix and the
+verifier reconstructs the same message, so no new screen is needed. Remaining:
+enroll the device release pubkeys, and a MinIO image for the SigV4-against-real-
+server check (this registry denies pulls; the stub covers the client path and
+deploy-host will cover the server path).
 
 ## 8. Open decisions (blocking)
 

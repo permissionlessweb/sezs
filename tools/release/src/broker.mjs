@@ -15,7 +15,7 @@ import { dirname } from 'node:path'
 
 import { sha256 } from './manifest.mjs'
 import { promoteAllowed } from './policy.mjs'
-import { verifyRelease } from './verify.mjs'
+import { verifyReleaseSignatures } from './verify.mjs'
 
 const json = (status, body) => ({
   status,
@@ -52,6 +52,7 @@ export function createBroker({
   statePath = null,
   pointer = null,
   now = nowSeconds,
+  requiredStable = 2,
   uploadTtlSeconds = 15 * 60,
   maxObjectBytes = 32 * 1024 * 1024,
   log = () => {},
@@ -61,6 +62,15 @@ export function createBroker({
   const persist = () => saveState(statePath, state)
   const nonceKey = (nonce, action) => `${nonce}:${action}`
   const nonceUsed = (nonce, action) => Boolean(state.nonces[nonceKey(nonce, action)])
+  // 2-of-3 for stable, one key otherwise. Upload and beta promotion share one
+  // signature (the plan's "one scan" rule); stable needs its own set.
+  const requiredFor = (action, channel) =>
+    action === 'upload' ? 1 : channel === 'stable' ? requiredStable : 1
+  const signaturesOf = (body) => {
+    if (Array.isArray(body?.signatures)) return body.signatures
+    if (body?.envelope) return [body.envelope]
+    return []
+  }
 
   const authBroker = (req) => {
     if (!brokerToken) return true
@@ -113,16 +123,20 @@ export function createBroker({
       json(200, { keys: keys.map((k) => ({ name: k.name, alg: k.alg, pubkey: k.pubkey })) }),
 
     'POST /v1/releases': async (req) => {
-      const { manifest, envelope } = await readJson(req)
-      const check = verifyRelease({
+      const body = await readJson(req)
+      const { manifest } = body
+      const check = verifyReleaseSignatures({
         manifest,
-        envelope,
+        signatures: signaturesOf(body),
         keys,
         now: now(),
-        nonceUsed,
         action: 'upload',
+        required: 1,
       })
       if (!check.ok) return json(403, { ok: false, error: check.error, code: check.code })
+      if (nonceUsed(manifest.nonce, 'upload')) {
+        return json(403, { ok: false, error: 'nonce already used for upload', code: 'replay' })
+      }
 
       const id = releaseId(manifest)
       const existing = state.releases[id]
@@ -149,13 +163,13 @@ export function createBroker({
         objects: manifest.objects,
         manifest,
         verified: existing?.verified || false,
-        signed_by: check.key,
+        signed_by: check.signers.map((s) => s.name),
         created_at: existing?.created_at || now(),
         uploads: existing?.uploads || [],
         promotions: existing?.promotions || [],
       }
       persist()
-      log(`release ${id} authorized by ${check.key} (${manifest.objects.length} objects)`)
+      log(`release ${id} authorized by ${check.signers.map((s) => s.name).join('+')} (${manifest.objects.length} objects)`)
       return json(201, {
         ok: true,
         id,
@@ -230,7 +244,8 @@ export function createBroker({
     'POST /v1/releases/:id/promote': async (req, params) => {
       const release = state.releases[params.id]
       if (!release) return json(404, { ok: false, error: 'unknown release' })
-      const { manifest, envelope, channel } = await readJson(req)
+      const body = await readJson(req)
+      const { manifest, channel } = body
       if (!channel) return json(400, { ok: false, error: 'channel required' })
       if (manifest?.tree_sha256 !== release.tree_sha256) {
         return json(409, { ok: false, error: 'manifest does not match this release' })
@@ -238,30 +253,34 @@ export function createBroker({
       if (!promoteAllowed(manifest.scope, channel)) {
         return json(403, { ok: false, error: `scope does not allow promoting ${channel}` })
       }
-      const check = verifyRelease({
+      const action = `promote:${channel}`
+      const check = verifyReleaseSignatures({
         manifest,
-        envelope,
+        signatures: signaturesOf(body),
         keys,
         now: now(),
-        nonceUsed,
-        action: `promote:${channel}`,
+        action,
         channel,
+        required: requiredFor(action, channel),
       })
       if (!check.ok) return json(403, { ok: false, error: check.error, code: check.code })
+      if (nonceUsed(manifest.nonce, action)) {
+        return json(403, { ok: false, error: `nonce already used for ${action}`, code: 'replay' })
+      }
       if (!release.verified) {
         return json(409, { ok: false, error: 'release is not verified; nothing is promoted' })
       }
       if (!pointer) return json(503, { ok: false, error: 'no pointer configured' })
       state.nonces[nonceKey(manifest.nonce, `promote:${channel}`)] = { used_at: now(), release: release.id }
       pointer.set(release.component, channel, release.prefix)
-      release.promotions.push({ channel, at: now(), key: check.key })
+      release.promotions.push({ channel, at: now(), keys: check.signers.map((s) => s.name) })
       state.channels[`${release.component}/${channel}`] = {
         id: release.id,
         prefix: release.prefix,
         at: now(),
       }
       persist()
-      log(`promoted ${release.id} -> ${release.component}/${channel}`)
+      log(`promoted ${release.id} -> ${release.component}/${channel} (${check.signers.map((s) => s.name).join('+')})`)
       return json(200, { ok: true, id: release.id, channel, prefix: release.prefix })
     },
 
@@ -288,6 +307,7 @@ export function createBroker({
         component: release.component,
         tree_sha256: release.tree_sha256,
         verified: release.verified,
+        signed_by: release.signed_by,
         uploads: release.uploads.length,
         objects: release.objects.length,
         campaigns: release.promotions,

@@ -173,7 +173,24 @@ try {
   })
   if (bad.status !== 403) fail(`bad upload token returned ${bad.status}`)
 
-  log('PASS: layout, digests, promote, rollback, replay, scope, token checks')
+  log('zigner format: ZIGM prefix, signed by the same key, promoted beta')
+  const dir4 = site('dist4', { 'index.html': 'v4' })
+  const m4 = join(work, 'r4.json')
+  const s4 = join(work, 'r4.sig.json')
+  await cli('build', dir4, '--component', 'sezs-app', '--version', '0.1.0+b4', '--out', m4)
+  const req = JSON.parse(await cli('sign-request', m4, '--format', 'zigner-module-v1'))
+  if (!req.scan_this_base64) fail('sign-request did not produce a ZIGM prefix')
+  const zigm = Buffer.from(req.scan_this_base64, 'base64')
+  if (zigm.subarray(0, 4).toString('ascii') !== 'ZIGM') fail('prefix magic is not ZIGM')
+  if (req.device_will_show.moduleHashHex !== JSON.parse(readFileSync(m4, 'utf8')).tree_sha256) {
+    fail('the device would show a different hash than the manifest')
+  }
+  await cli('dev-sign', m4, '--key', keyPath, '--out', s4, '--format', 'zigner-module-v1')
+  await cli('upload', m4, '--dir', dir4, '--broker', base, '--sig', s4)
+  await cli('promote', m4, '--sig', s4, '--channel', 'beta', '--broker', base)
+  if (!readFileSync(pointer.path, 'utf8').includes('0.1.0+b4')) fail('ZIGM release did not promote')
+
+  log('PASS: layout, digests, promote, rollback, replay, scope, token, zigner format')
 } finally {
   await cleanup()
 }

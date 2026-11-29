@@ -11,6 +11,7 @@ import {
 } from '../ticket/auth.mjs'
 import { FIXTURE } from './fixture'
 import { eventOrigin } from './api'
+import { apiUrl } from '../api/base.ts'
 
 type Rec = {
   eventId: string
@@ -41,7 +42,7 @@ export const TicketConsent = () => {
     let live = true
     ;(async () => {
       try {
-        const res = await fetch('/sezs/v2/door/config', { credentials: 'include' })
+        const res = await fetch(apiUrl('/sezs/v2/door/config'), { credentials: 'include' })
         const data = (await res.json()) as { ok?: boolean; domain?: string; doorAuthPubkey?: string; eventId?: string }
         if (!live || !data?.ok || !data.doorAuthPubkey) {
           if (live) setNote((n) => n)

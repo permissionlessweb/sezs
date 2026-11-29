@@ -18,7 +18,8 @@ import { createBroker } from '../src/broker.mjs'
 import { createPointer, confText } from '../src/pointer.mjs'
 import { memoryStore } from '../src/store.mjs'
 import { generateDevKey, signEnvelope } from '../src/devsign.mjs'
-import { verifyRelease } from '../src/verify.mjs'
+import { verifyRelease, verifyReleaseSignatures } from '../src/verify.mjs'
+import { buildZigmPrefix, parseZigmPrefix, zigmMessage, zigmPrefixForManifest } from '../src/zigm.mjs'
 
 const HERE = import.meta.dirname
 const CLI = resolve(HERE, '../src/cli.mjs')
@@ -417,4 +418,130 @@ test('CLI end to end against a live broker', async () => {
   const status = await api(base, '/v1/channels')
   assert.match(JSON.stringify(status.body), /0\.1\.0\+b9/)
   assert.equal(sha256(Buffer.from('<h1>cli</h1>')), collectObjects(dir)[0].sha256)
+})
+
+
+// ---- zigner release format ------------------------------------------------
+
+test('ZIGM prefix matches the module_host layout byte for byte', () => {
+  const prefix = buildZigmPrefix({
+    moduleHashHex: 'ab'.repeat(32),
+    payloadLen: 1234,
+    moduleVersion: 412,
+    minKernelVersion: 7,
+    description: 'sezs sezs-app 0.1.0+b412',
+  })
+  assert.equal(prefix.subarray(0, 4).toString('ascii'), 'ZIGM')
+  assert.equal(prefix[4], 2)
+  assert.equal(prefix.readUInt32LE(5), 412)
+  assert.equal(prefix.readUInt32LE(9), 7)
+  assert.equal(prefix.subarray(13, 45).toString('hex'), 'ab'.repeat(32))
+  assert.equal(prefix[45], 0)
+  assert.equal(prefix.subarray(46, 78).toString('hex'), '00'.repeat(32))
+  assert.equal(prefix.readUInt32LE(78), 1234)
+  const descLen = prefix.readUInt16LE(82)
+  assert.equal(prefix.subarray(84).toString('utf8'), 'sezs sezs-app 0.1.0+b412')
+  assert.equal(descLen, prefix.length - 84)
+
+  const parsed = parseZigmPrefix(prefix)
+  assert.equal(parsed.moduleVersion, 412)
+  assert.equal(parsed.moduleHashHex, 'ab'.repeat(32))
+  assert.equal(parsed.payloadLen, 1234)
+  assert.equal(parsed.bytes, prefix.length)
+})
+
+test('ZIGM parser refuses trailing bytes and unknown versions', () => {
+  const prefix = buildZigmPrefix({ moduleHashHex: 'cd'.repeat(32), payloadLen: 1, moduleVersion: 1, description: 'x' })
+  assert.throws(() => parseZigmPrefix(Buffer.concat([prefix, Buffer.from([0])])), /trailing bytes/)
+  const bad = Buffer.from(prefix)
+  bad[4] = 1
+  assert.throws(() => parseZigmPrefix(bad), /unsupported ZIGM version/)
+})
+
+test('a manifest maps to a deterministic prefix and both formats verify', () => {
+  const dir = site({ 'index.html': 'hello' })
+  const m = manifestFor(dir)
+  const a = zigmPrefixForManifest(m)
+  const b = zigmPrefixForManifest(manifestFor(dir))
+  assert.deepEqual(a, b, 'prefix must not depend on wall clock')
+  assert.equal(parseZigmPrefix(a).moduleHashHex, m.tree_sha256)
+  assert.match(parseZigmPrefix(a).description, /sezs sezs-app 0\.1\.0\+b1/)
+
+  const key = generateDevKey('ed25519')
+  const keys = [{ name: 'k', alg: 'ed25519', pubkey: key.public_hex }]
+  for (const format of ['sezs-release-text-v1', 'zigner-module-v1']) {
+    const res = verifyRelease({
+      manifest: m,
+      envelope: signEnvelope(m, key, { format }),
+      keys,
+      now: now(),
+      nonceUsed: () => false,
+      action: 'upload',
+    })
+    assert.equal(res.ok, true, `${format}: ${res.error}`)
+  }
+})
+
+test('a signature for one format never verifies as the other', () => {
+  const dir = site({ 'index.html': 'hello' })
+  const m = manifestFor(dir)
+  const key = generateDevKey('ed25519')
+  const keys = [{ name: 'k', alg: 'ed25519', pubkey: key.public_hex }]
+  const env = signEnvelope(m, key, { format: 'zigner-module-v1' })
+  const forged = { ...env, format: 'sezs-release-text-v1' }
+  const res = verifyRelease({
+    manifest: m,
+    envelope: forged,
+    keys,
+    now: now(),
+    nonceUsed: () => false,
+    action: 'upload',
+  })
+  assert.equal(res.ok, false)
+  assert.equal(res.code, 'digest')
+})
+
+test('2-of-3: stable needs two distinct keys, and duplicates do not count', async () => {
+  const dir = site({ 'index.html': 'stable' })
+  const m = manifestFor(dir, { scope: ['upload', 'promote:beta', 'promote:stable'] })
+  const a = generateDevKey('ed25519')
+  const b = generateDevKey('ed25519')
+  const keys = [
+    { name: 'zigner-1', alg: 'ed25519', pubkey: a.public_hex },
+    { name: 'zigner-2', alg: 'ed25519', pubkey: b.public_hex },
+  ]
+  const { base } = await brokerHarness({ keys })
+
+  const created = await api(base, '/v1/releases', {
+    method: 'POST',
+    body: { manifest: m, signatures: [signEnvelope(m, a)] },
+  })
+  assert.equal(created.status, 201, JSON.stringify(created.body))
+  await uploadAll(base, m, created.body.upload_token, dir)
+  await api(base, `/v1/releases/${m.component}-${m.version}/complete`, {
+    method: 'POST',
+    body: {},
+    headers: { 'x-upload-token': created.body.upload_token },
+  })
+
+  const one = await api(base, `/v1/releases/${m.component}-${m.version}/promote`, {
+    method: 'POST',
+    body: { manifest: m, signatures: [signEnvelope(m, a)], channel: 'stable' },
+  })
+  assert.equal(one.status, 403)
+  assert.match(one.body.error, /need 2 signature/)
+
+  const dup = await api(base, `/v1/releases/${m.component}-${m.version}/promote`, {
+    method: 'POST',
+    body: { manifest: m, signatures: [signEnvelope(m, a), signEnvelope(m, a)], channel: 'stable' },
+  })
+  assert.equal(dup.status, 403)
+  assert.match(dup.body.error, /signed twice/)
+
+  const two = await api(base, `/v1/releases/${m.component}-${m.version}/promote`, {
+    method: 'POST',
+    body: { manifest: m, signatures: [signEnvelope(m, a), signEnvelope(m, b)], channel: 'stable' },
+  })
+  assert.equal(two.status, 200, JSON.stringify(two.body))
+  assert.equal(two.body.channel, 'stable')
 })
