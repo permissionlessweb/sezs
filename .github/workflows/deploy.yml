@@ -1,0 +1,128 @@
+# Deploy the static surfaces and the backend runtime.
+#
+# Design constraints
+# * Static deploy runs on every push to main, but only when the bucket is
+#   configured for this repository. It is safe to upload: hashed assets are
+#   immutable, documents revalidate, and --delete stays inside docs/ and app/.
+# * Backend deploy is manual and gated by the `production` environment, because
+#   it restarts a live service. It builds, smoke-tests the uploaded binary,
+#   swaps an atomic symlink, and rolls back if the health check fails.
+# * No secrets in the workflow: AWS uses OIDC when a role is configured, the
+#   SSH host key and key come from environment secrets.
+#
+# Required repository configuration
+#   vars.SEZS_S3_BUCKET               e.g. sezs-static
+#   vars.SEZS_AWS_REGION              e.g. us-east-1
+#   vars.SEZS_CLOUDFRONT_DISTRIBUTION optional
+#   vars.SEZS_DEPLOY_HOST             e.g. box.example (backend)
+#   vars.SEZS_DEPLOY_USER             e.g. sezs
+#   secrets.AWS_ROLE_ARN              role assumed over OIDC (static)
+#   secrets.SEZS_SSH_KEY              private key for the backend host
+#   secrets.SEZS_SSH_KNOWN_HOSTS      pinned host key
+#
+# See docs/DEPLOY.md.
+
+name: deploy
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "websites/sezs-docs/**"
+      - "apps/sezs/**"
+      - "docs/**"
+      - "scripts/deploy/**"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+    inputs:
+      backend:
+        description: "Also deploy the backend runtime (restarts the service)"
+        type: boolean
+        default: false
+      revision:
+        description: "Revision label for the backend release (default: short sha)"
+        type: string
+        default: ""
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+env:
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  static:
+    name: static (build + sync)
+    if: vars.SEZS_S3_BUCKET != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: build docs site
+        run: pnpm --filter sezs-docs build
+      - name: build app export
+        run: pnpm build
+        env:
+          NEXT_PUBLIC_BASE_PATH: /alpha/sezs
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.SEZS_AWS_REGION }}
+
+      - name: sync to S3
+        env:
+          SEZS_S3_BUCKET: ${{ vars.SEZS_S3_BUCKET }}
+          SEZS_AWS_REGION: ${{ vars.SEZS_AWS_REGION }}
+          SEZS_CLOUDFRONT_DISTRIBUTION: ${{ vars.SEZS_CLOUDFRONT_DISTRIBUTION }}
+        run: ./scripts/deploy/static-site.sh --yes
+
+  backend:
+    name: backend (swap + health gate)
+    if: github.event_name == 'workflow_dispatch' && inputs.backend && vars.SEZS_DEPLOY_HOST != ''
+    needs: [static]
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          toolchain: "1.97.1"
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "crates -> crates/target"
+          key: ${{ runner.os }}-crates
+
+      - name: build release binaries
+        run: >-
+          cargo build --locked --release
+          -p sezs-server -p sezs-outpost -p sezs-frost-payroll
+          --manifest-path crates/Cargo.toml
+
+      - name: install ssh key
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.SEZS_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          printf '%s\n' "${{ secrets.SEZS_SSH_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+
+      - name: swap runtime
+        env:
+          SEZS_DEPLOY_HOST: ${{ vars.SEZS_DEPLOY_HOST }}
+          SEZS_DEPLOY_USER: ${{ vars.SEZS_DEPLOY_USER }}
+          SEZS_REVISION: ${{ inputs.revision || github.sha }}
+        run: ./scripts/deploy/backend.sh --yes

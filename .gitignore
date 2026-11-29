@@ -118,3 +118,7 @@ docs/guides/narration/audio/
 docs/guides/studio/index.html
 docs/guides/studio/manifest.json
 docs/guides/studio/media/
+
+# python bytecode
+__pycache__/
+*.pyc
