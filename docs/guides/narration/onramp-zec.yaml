@@ -27,9 +27,9 @@ timing:
   notes: Estimate at 140 words each minute. Adjust after the human take.
 audio:
   tts:
-    status: pending
-    engine: null
-    voice: null
+    status: draft
+    engine: sayit
+    voice: kokoro-bf16
     path: docs/guides/narration/audio/onramp-zec/tts/
     notes: Leave empty until a local offline TTS take is rendered.
   human:

@@ -35,8 +35,8 @@ timing:
 audio:
   tts:
     status: draft
-    engine: macos-say
-    voice: Samantha
+    engine: sayit
+    voice: kokoro-bf16
     path: docs/guides/narration/audio/usher-check-in/tts/
     notes: Offline draft for timing only. Replace with a human take.
   human:

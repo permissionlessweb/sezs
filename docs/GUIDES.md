@@ -40,8 +40,15 @@ just guide-voice-setup          # install/upgrade the app + CLI link
 just guide-voice-setup --check  # report version, service, models
 ```
 
-Then, one time in the app UI: **Settings → Models → Download Phonon 31M
-English** (~110 MB). The CLI has no install command; the app owns downloads.
+Kokoro is installed on this machine and the renderer picks it automatically
+(`sayit models --json` does not report install state, so the renderer reads the
+app-group container: `Models/<id>/<revision>/installation.json`). Preference
+order: Phonon 31M English, Kokoro, Qwen3 TTS, Chatterbox, then any installed
+model.
+
+To add Phonon (recommended for English, 37 preset voices), download it once in
+the app UI: **Settings → Models → Download Phonon 31M English** (~110 MB). The
+CLI has no install command; the app owns downloads.
 
 Environment knobs:
 
@@ -87,8 +94,10 @@ to Tickets at the end.
 
 ## Known gaps
 
-1. **No model installed locally yet.** The renderer falls back to `say` until
-   the one-time download above. `audio/` currently holds fallback takes.
+1. **Voice is Kokoro, not Phonon.** Kokoro renders (`engine: sayit`,
+   `voice: kokoro-bf16` in every guide) and is already far from the old `say`
+   take, but Phonon is the recommended English model. It needs the one-time
+   app download above; the renderer switches over on its own.
 2. **v0.4.0 is untagged.** Upstream merged `release/0.4.0` but the newest
    release asset is v0.3.1, which is what `guide-voice-setup` installs. Building
    the 0.4.0 tree needs full Xcode (this machine has Command Line Tools only).
