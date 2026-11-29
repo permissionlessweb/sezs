@@ -189,6 +189,8 @@ jobs:
           .venv/bin/pip install --quiet pyyaml
       - name: static deploy plan (stub aws)
         run: bash scripts/deploy/test-static-site.sh
+      - name: tunnel route selection
+        run: bash tools/ops/test-tunnel.sh
       - name: release authorization tests
         run: node --test tools/release/test/release.test.mjs
       - name: release exercise (s3 stub)

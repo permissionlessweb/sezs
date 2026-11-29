@@ -310,6 +310,22 @@ guide-voice-setup *args:
 
 # Upload the built static surfaces to S3 (never mutates the live backend).
 # ---------------------------------------------------------------------------
+# Ops: tunnel to deploy-host
+# ---------------------------------------------------------------------------
+
+# Open/close the loopback tunnel the release flow needs (LAN or WAN jump).
+ops-tunnel *args:
+    bash "{{root}}/tools/ops/tunnel.sh" {{args}}
+
+# Route-selection tests for the tunnel (stub ssh, no network).
+ops-tunnel-test:
+    bash "{{root}}/tools/ops/test-tunnel.sh"
+
+# Symlink the ops CLIs into ~/.local/bin.
+ops-install:
+    bash "{{root}}/tools/ops/install.sh"
+
+# ---------------------------------------------------------------------------
 # Release authorization (cold signer)
 # ---------------------------------------------------------------------------
 

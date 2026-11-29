@@ -135,6 +135,8 @@ run_job() {
     deploy)
       step "static deploy plan (stub aws)" \
         bash scripts/deploy/test-static-site.sh || { job_end 1; return; }
+      step "tunnel route selection" \
+        bash tools/ops/test-tunnel.sh || { job_end 1; return; }
       ;;
     release)
       step "release authorization tests" \
