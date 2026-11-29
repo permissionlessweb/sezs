@@ -272,6 +272,8 @@ jobs:
           name: sezs-frost-payroll
           path: crates/target/release
       - run: chmod +x crates/target/release/sezs-frost-payroll
+      - name: build session backends
+        run: cargo build --locked --release -p sezs-server -p sezs-outpost --manifest-path crates/Cargo.toml
       - name: report available lab deps
         env:
           ICT_CI_BIN_DIR: ${{ needs.ict-ci.outputs.bin-dir }}
