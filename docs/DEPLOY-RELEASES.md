@@ -1,0 +1,274 @@
+# Release authorization plan (cold signer, dedicated bucket)
+
+Status: **plan for review**. No behaviour change has been made to the live site.
+Local-only branch; nothing pushed.
+
+## 1. What exists today
+
+Evidence is from this tree; deploy-host itself was not inspected. Items inferred from
+checked-in deployment files are marked.
+
+| Surface | Served by | Evidence |
+| --- | --- | --- |
+| `https://permissionless.money/alpha/sezs/` | nginx on **deploy-host** → MinIO object proxy | `sezs-app/deploy/nginx/deploy-host-alpha-sezs.inc` lines 150-190 |
+| `https://permissionless.money/alpha/sezs/docs/` | same | ib. lines 103-148 |
+| `https://permissionless.money/alpha/sezs/api/*` | nginx → `127.0.0.1:3058` (sezs-server) | ib. lines 11-101 |
+| Object store | MinIO at `127.0.0.1:9000`, buckets `snapshots static upgrades releases` | `terp-core/crates/minio-ipfs/rootfs/usr/local/bin/bootstrap.sh:24` |
+| Static objects today | `static/permissionless.money/dist/alpha/sezs/...` | 7 `proxy_pass http://127.0.0.1:9000/...` lines in the inc |
+| Public read | `mc anonymous set download static` | `init-minio-events.sh:114` |
+| Push primitive | **push-daemon** on `:9443` inside the MinIO pod: ed25519 (ssh-key) signed per-object manifest, pubkey allowlist, `bucket:key` scopes, 300 s replay window | `minio-ipfs/README.md:260-320` |
+| Chain-grant precedent | **cw-orch-kms**: hot daemon = grantee, cold Zigner = granter; loopback approval page signs one scoped grant; QR batching; nonce replay guard | `cw-orch-kms/src/{approval,session,terminal,zigner_replay}.rs` |
+| Runtime unit (in tree) | the only unit checked in runs **Node** `/opt/sezs-session/server/http-server.mjs` on `:3058` | `sezs-app/deploy/systemd/sezs-session.service` |
+| Our deploy scripts | AWS S3 + OIDC (`static-site.sh`), SSH + systemd swap (`backend.sh`) | `scripts/deploy/*`, `.github/workflows/deploy.yml` |
+
+## 2. Goals
+
+1. **No standing write credential in CI.** Uploads are authorized by a signature
+   from a key that never touches a runner: the zigner cold wallet.
+2. **Atomic publish and instant rollback** for static and backend, independent
+   of upload duration.
+3. **Separation of concerns:** a dedicated bucket for SEZS web assets, distinct
+   from the shared `static` bucket used by other sites.
+4. **Provenance:** every deployed byte is covered by a signed digest, and the
+   deployed version can be proven from the store.
+5. **Release gates** that differ for patch/minor/major, so routine work is fast
+   and risky work needs a second decision.
+6. **Exercise it before it is load-bearing**, locally and on a canary path.
+
+Non-goals for v1: IPFS pinning of the site, multi-region, blue/green on two
+hosts, and replacing MinIO. Also not in v1: automatic DB migrations.
+
+## 3. Gaps
+
+| # | Gap | Evidence | Impact |
+| --- | --- | --- | --- |
+| G1 | No release-authorization service exists. push-daemon signs **one object per scan**; cw-orch-kms signs a **chain grant**. Neither authorizes a multi-file release scoped to bucket+prefix+version. | `bootstrap-remote.sh:209`, `cw-orch-kms/src/approval.rs` | Cannot express "CI may publish version X to prefix Y" |
+| G2 | No dedicated bucket. SEZS lives inside the shared `static` bucket. | `bootstrap.sh:24` | One bad `--delete` can affect another site; no per-site quota/policy |
+| G3 | Deploys overwrite live objects in place. No version directory, no pointer. | inc lines 103-190 are fixed paths | No atomic publish; rollback = re-upload; users can see mixed versions mid-upload |
+| G4 | `static-site.sh` is written for AWS (`aws s3 sync --delete`, OIDC). | `scripts/deploy/static-site.sh` | Wrong target, and `--delete` against a live prefix is the opposite of atomic |
+| G5 | CI holds standing credentials: `AWS_ROLE_ARN` and `SEZS_SSH_KEY`. | `.github/workflows/deploy.yml` | Violates the stated posture; a leaked secret can publish or restart prod |
+| G6 | The only systemd unit in the tree runs the **Node** server, not the Rust `sezs-server` our swap script ships. Confirm against deploy-host before Phase 4. | `sezs-session.service` `ExecStart=/opt/sezs-session/bin/node ...` | The swap would deploy a binary nothing runs |
+| G7 | No verification after upload, no signed record of what was deployed. | — | A truncated upload or a mutation in the store is undetectable |
+| G8 | nginx hardcodes the object path; 7 static `proxy_pass` lines must change for any layout change. | inc | Layout migration is error-prone; no channel (canary/beta/stable) |
+| G9 | **Client API base escapes the alpha prefix.** The app builds with `basePath=/alpha/sezs` and fetches absolute `/sezs/v2/...`; nginx maps only `/alpha/sezs/api/…` → `127.0.0.1:3058/`. A build that does not set `NEXT_PUBLIC_SEZS_FROST_INBOX=/alpha/sezs/api` therefore calls `permissionless.money/sezs/...`. | `next.config.js:3-12`, `src/auth/session.ts:134-149`, `src/pay/invoice.ts:35`, inc lines 80-101 | Checkout/payroll 404 in production unless the env is set; a deploy could ship this silently |
+| G10 | `websites/sezs-docs` is a separate pnpm project (own lockfile), and docs deploy is coupled to the app job. | `websites/sezs-docs/package.json` | A docs typo blocks an app release and vice versa |
+| G11 | No local environment that reproduces the store + nginx + broker, so the release path cannot be rehearsed. | — | First real test would be in production |
+| G12 | No spec or policy for who may publish, what a version means, or what rolls back. | — | Gate decisions become ad hoc |
+
+## 4. Proposed design
+
+### 4.1 Components
+
+```
+ CI (hot, no write key)                    deploy-host (trusted host)
+ ─────────────────────                     ─────────────────────────────────
+ build + hash files                        release-broker  (loopback :9444)
+   │ release.json                                 │ verify signature
+   │ sha256(tree) ──► QR ──► Zigner (cold)        │ verify digests from store
+   │                        signs digest          │ write channel pointer
+   └── upload with upload_token ─────────────────►│ nginx -t && reload
+                                                 │
+                                      MinIO :9000 (buckets: sezs-static,
+                                      releases/sezs)   ▲
+                                                 │
+                                 release-agent (root, narrow sudoers)
+                                   symlink swap + systemd restart + health
+```
+
+Three new pieces, one per job:
+
+1. **`release.json`** — the unit of authorization (below).
+2. **`release-broker`** — verifies a zigner signature and a manifest, then either
+   mints a prefix-scoped upload token or accepts a tarball; owns all store writes.
+3. **`release-agent`** — the only thing that touches `/srv/sezs` and systemd;
+   replaces the SSH path so CI needs no key.
+
+### 4.2 Manifest v1
+
+```json
+{
+  "schema": "sezs.release/v1",
+  "kind": "static" | "runtime",
+  "site": "permissionless.money",
+  "component": "sezs-app" | "sezs-docs" | "sezs-server" | "sezs-outpost",
+  "version": "0.1.0+build.412",           // semver, immutable once published
+  "source": { "repo": "permissionlessweb/sezs", "commit": "…", "ref": "main" },
+  "target": { "bucket": "sezs-static",
+              "prefix": "sites/permissionless.money/alpha/sezs/r/0.1.0+b412" },
+  "channel": "beta" | "stable" | null,
+  "objects": [ { "path": "index.html", "sha256": "…", "bytes": 1234,
+                 "content_type": "text/html" } ],
+  "tree_sha256": "sha256 over sorted 'path\\0sha256\\0bytes'",
+  "nonce": "128-bit hex",
+  "issued_at": "RFC3339",
+  "expires_at": "RFC3339"                 // 30 min
+}
+```
+
+The device signs a **domain-separated digest**, not the JSON (so the QR stays
+small and the signing surface stays dumb):
+
+```
+SEZS-RELEASE-V1
+tree:    <tree_sha256>
+bucket:  sezs-static
+prefix:  sites/permissionless.money/alpha/sezs/r/0.1.0+b412
+channel: beta
+nonce:   <nonce>
+expiry:  <unix>
+```
+
+Envelope returned to CI: `{alg, pubkey, sig, digest}` with `alg` one of
+`ed25519` (ssh-style, matches push-daemon) or `secp256k1-adr36` (matches the
+cw-orch-kms approval page). The broker pins the allowed public key(s) in
+`/etc/sezs/broker/authorized-keys.json`, scoped per `kind` and per channel.
+
+### 4.3 Broker API (loopback + Tailscale only, never public)
+
+| Endpoint | Auth | Effect |
+| --- | --- | --- |
+| `POST /v1/releases` | signed manifest | create release row; returns `upload_token` (15 min, prefix-scoped) |
+| `PUT /v1/releases/<id>/blob` | upload_token | stream one object (tarball also accepted) |
+| `POST /v1/releases/<id>/complete` | upload_token | recompute digests **from the store**, compare to manifest, mark `verified` |
+| `POST /v1/releases/<id>/promote` | **second** signed manifest (`scope: promote`) | write channel pointer, `nginx -t`, reload |
+| `GET /v1/releases/<id>` | read token | status + provenance |
+| `POST /v1/keys` | local root only | rotate the authorized cold key |
+
+Invariants: a nonce is single-use; `expires_at` enforced; `prefix` must be under
+the component's allowed prefix; `promote` never changes object bytes; every
+rejection is logged with the digest that was presented.
+
+### 4.4 Channel pointers and immutable paths
+
+Objects live at `…/r/<version>/…` and never change, so the whole tree can be
+served `Cache-Control: public,max-age=31536000,immutable`. nginx resolves the
+channel through one generated file that the broker rewrites and reloads:
+
+```nginx
+# /etc/nginx/conf.d/sezs-channels.conf (broker-owned, one line per channel)
+set $sezs_app  "sites/permissionless.money/alpha/sezs/r/0.1.0+b412";
+set $sezs_docs "sites/permissionless.money/alpha/sezs/docs/r/0.1.0+b412";
+```
+
+`proxy_pass http://127.0.0.1:9000/sezs-static/$sezs_app$uri;` replaces the seven
+hardcoded paths. Promotion is a one-line rewrite plus `nginx -s reload`
+(sub-second, fails safe: `nginx -t` gates the reload). Rollback is the previous
+line. This also drops the three-pass cache hack in `static-site.sh`.
+
+Alternative considered: a `/alpha/sezs/` → `/alpha/sezs/r/<v>/` redirect. It
+breaks the app's configured `basePath`, so it is rejected.
+
+### 4.5 Buckets
+
+| Bucket | Contents | Policy |
+| --- | --- | --- |
+| **`sezs-static`** (new) | `sites/permissionless.money/alpha/sezs/{r,docs}/<version>/…` | anonymous `s3:GetObject` only, no listing |
+| `releases` (existing) | `releases/sezs/<version>/{sezs-server,sezs-outpost,sezs-frost-payroll,manifest.json,sha256sum.txt}` | follows `minio-ipfs/docs/S3-LAYOUT.md` (repo-name first segment) |
+
+Keeping binaries under `releases/sezs/` matches the canonical layout instead of
+inventing a second store. Web assets get the dedicated bucket the request asks
+for; the shared `static` bucket is untouched.
+
+### 4.6 Credential matrix
+
+| Actor | Before | After |
+| --- | --- | --- |
+| GitHub Actions | AWS role (S3 write) + SSH key (root-ish) | **none** of these; only a short-lived `upload_token` from the broker, plus OIDC to reach the broker if it is behind an IdP |
+| Zigner | chain grants only | also signs release digests; key never leaves the device |
+| deploy-host broker | — | MinIO root or a `sezs-static/*` + `releases/sezs/*` writer key, root-owned file |
+| deploy-host agent | — | sudoers entry limited to `systemctl restart sezs-*` and `ln`/`mv` under `/srv/sezs` |
+
+## 5. Rollout plan
+
+Each phase is independently reversible; nothing touches `alpha/sezs/` until
+Phase 3.
+
+| Phase | Work | Exit criteria |
+| --- | --- | --- |
+| **0. Local exercise** | `docker compose` MinIO (exists) + broker + `sezs-zigner --dev` (software key) + nginx container; `scripts/deploy/release.sh --local` | deploy, promote, rollback, tamper, replay, and scope tests pass (see §6) |
+| **1. Fix the client base path (G9)** | one `apiBase()` in the app; build with `base_path` in the smoke gate | `tsc`, unit tests, and a served-page check that every fetch resolves under `/alpha/sezs/api` |
+| **2. deploy-host canary** | broker on `:9444`, `sezs-static` bucket, nginx `/alpha/sezs-next/` location + channel file, docs built separately (G10) | canary serves the same pages as prod; digest verification passes; `nginx -t` clean |
+| **3. Cutover** | switch `/alpha/sezs/` and `/docs/` to the channel variables; keep old objects for one cycle | zero 5xx during cutover; rollback drill < 10 s |
+| **4. Backend** | `release-agent` + a unit that actually runs the Rust `sezs-server` (G6); first deploy is a no-op version | health gate passes; rollback restores the previous unit |
+| **5. Retire** | delete `AWS_ROLE_ARN` / `SEZS_SSH_KEY` usage, drop the AWS path or keep as a mirror | CI has no write credential to prod |
+
+## 6. Exercise and test plan
+
+Local (Phase 0), all automated:
+
+1. **Happy path:** deploy `0.1.0+b1` → verify → promote `beta` → fetch every
+   object and compare digests → promote `stable` → assert nginx variable changed.
+2. **Rollback:** promote `b1`, then `b2`, then roll back to `b1`; assert all
+   object digests and the pointer.
+3. **Tamper:** flip one byte in the uploaded tarball after signing; `complete`
+   must fail and nothing is promoted.
+4. **Replay:** reuse a nonce; broker rejects.
+5. **Scope:** sign a manifest for prefix `docs/` then try to upload under `r/`;
+   rejected.
+6. **Expiry:** sign with `expires_at` in the past; rejected.
+7. **Interrupted upload:** kill the upload midway; the channel never moves.
+8. **nginx safety:** write an invalid channel file; `nginx -t` fails and the
+   reload is skipped, leaving the previous channel serving.
+
+deploy-host (Phase 2-4):
+
+9. Canary path serves byte-identical pages to prod for the same release.
+10. Promotion on deploy-host under load (a simple `hey`/`ab` loop against the canary)
+    shows no 5xx and no mixed-version asset pairs.
+11. Backend no-op deploy with a forced health failure to prove the rollback.
+
+## 7. Release gates
+
+| Change | Beta | Stable | Signature | Extra |
+| --- | --- | --- | --- | --- |
+| docs-only, patch | automatic on merge | automatic after 1 h + smoke | one | docs build in its own job |
+| app patch/minor | automatic on merge | manual dispatch | one | smoke: `/`, `/docs`, `/api/health`, asset digests |
+| **major** | automatic on merge | manual, `production` environment reviewer | **two** (release + promote, same key) | 24 h beta dwell, rollback plan in the PR |
+| backend patch | n/a | manual | one | no-op rehearsal first, then swap |
+| backend major | n/a | manual + reviewer | two | maintenance window, DB compatibility check |
+| hotfix | skip dwell | manual, `hotfix` flag | one | post-hoc review within 24 h |
+
+Abort criteria for any channel: digest mismatch, `nginx -t` failure, health
+non-200 for 30 s, or a smoke assertion failure → no promotion, and if already
+promoted, automatic rollback to the previous version.
+
+## 8. Open decisions (blocking)
+
+1. **Zigner signing surface.** cw-orch-kms signs an ADR-036 *chain message* on a
+   loopback approval page (`approval.rs`, `terminal.rs`). Do we have (or can we
+   add) a domain-separated *text* signing mode, or must the release digest ride
+   in a zero-value chain tx? This decides whether the broker verifies
+   `secp256k1-adr36` or `ed25519`.
+2. **Where the broker runs.** Same pod as MinIO (like push-daemon, not exposed)
+   or on deploy-host loopback? It needs to write the nginx include, which argues for
+   deploy-host; it needs store credentials, which argues for the pod. Split into
+   broker (store) + a 20-line pointer agent (nginx) is the likely answer.
+3. **Bucket name**: `sezs-static` (proposed) vs `sezs` holding both web and
+   binaries.
+4. **Stable auto-promotion**: is a 1 h dwell enough for app patches, or should
+   stable always be manual?
+5. **Docs independence**: should `websites/sezs-docs` deploy as its own
+   component/version, so an app release cannot ship a broken docs bundle?
+6. **Cutover**: do we keep serving from `static/…` as a fallback for one cycle,
+   or switch outright with a saved `nginx.conf` rollback?
+7. **Hotfix authority**: can one zigner signature skip the dwell, or does that
+   also need the second reviewer?
+
+## 9. Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| Broker becomes a single point of failure | it is on the publish path only; serving stays nginx → MinIO |
+| Signed manifest is correct but the build is wrong | smoke gate runs against the canary before promotion; digests pin bytes, not behaviour |
+| nginx reload fails mid-promotion | `nginx -t` before reload; channel file rewritten atomically; previous file kept |
+| Cold key loss | two authorized keys (release + promote) enrolled at bootstrap, documented recovery |
+| Broker compromise | it can only write `sezs-static`/`releases/sezs` and rewrite one include; no shell, no systemd beyond the agent's narrow rule |
+| CI cannot reach deploy-host | broker also accepts a tarball over an authenticated tunnel; the token model is transport-independent |
+
+## 10. What this retires
+
+- `AWS_ROLE_ARN` for deploys, and `aws s3 sync --delete` against a live prefix.
+- `SEZS_SSH_KEY` for the backend swap (the agent replaces it).
+- The three-pass cache policy in `static-site.sh` (immutable versioned paths).
+- The seven hardcoded object paths in `deploy-host-alpha-sezs.inc`.
+- The Node `http-server.mjs` unit, once Phase 4 lands.
