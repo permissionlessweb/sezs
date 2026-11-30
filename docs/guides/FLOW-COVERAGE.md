@@ -48,7 +48,7 @@ from the app source, or a capability name is misspelled.
 | Guide | Trail | Runs now | Explicit skips |
 | --- | --- | --- | --- |
 | `registration-and-purchase` | full | tickets → tier → quantity → checkout → invoice → pay → poll → ticket QR | artist register steps need a coordinator key; invoice steps need `SEZS_SPLASH=1` |
-| `usher-check-in` | full | guest ticket QR | door steps need an usher session, the contract, a ticket URI, and Zafu |
+| `usher-check-in` | full | buys a real ticket, then reveals that ticket's QR | door steps need an usher session, a live contract, and Zafu |
 
 A skipped step writes its reason into the trace and leaves the guide slot
 unchanged, so a render cannot show a screen the product would not show. The

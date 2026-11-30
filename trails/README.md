@@ -77,7 +77,7 @@ for the other.
 | `chain` | Terp RPC on `127.0.0.1:26657` | consume, payroll |
 | `contract` | session `terp-boot.json` names an event contract | role-gated door |
 | `usher` | `SEZS_TRAIL_COOKIE` set | door panel |
-| `ticket-uri` | `SEZS_TRAIL_TICKET_URI` set | scan step |
+| `ticket-uri` | `SEZS_TRAIL_TICKET_URI` set | optional scan override; the door trail extracts the QR from the ticket it just bought |
 | `register-key` | `SEZS_TRAIL_REGISTER_KEY` set | artist registration |
 | `payout-addresses` | `SEZS_TRAIL_PAYOUT_ZEC`/`_UM` set | artist registration |
 | `zafu` | `SEZS_TRAIL_ZAFU=1` | approve the consume in a wallet |
