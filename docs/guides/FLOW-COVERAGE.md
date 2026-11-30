@@ -22,7 +22,7 @@ Legend: **T** transcript (YAML + rendered md) · **A** narration audio
 | Onramp: Gemini | `onramp-zec-gemini` | ok | ok | n/a | n/a | — | same |
 | Onramp: peer.xyz | `onramp-zec-peer` | ok | ok | n/a | n/a | — | same; ZEC offers vary by day |
 | Email sign-in | `email-sign-in` | ok | gap | gap | gap | `email_parity`, `user-journeys` (email leg) | trail opens the form and requests a code; verifying needs the dev outbox code |
-| Cancel / refund and P3 | `cancel-and-refund` | ok | gap | ok | gap | `p3_*`, `user-journeys` | 80% back / 20% fee; capability-gated; UI + trail exist, TTS/video pending |
+| Cancel / refund and P3 | `cancel-and-refund` | ok | gap | ok | gap | `p3_*`, `user-journeys` | 80% back / 20% fee; capability-gated; rail payout execution is still out-of-band, TTS/video pending |
 | Private auction | — | gap | gap | gap | gap | — | SEZS-0007 unimplemented; nothing to show |
 
 ## Artifact pipeline

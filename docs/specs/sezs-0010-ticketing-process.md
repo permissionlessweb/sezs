@@ -157,7 +157,8 @@ Refund terms (v2, `crates/sezs-server`):
   unpaid invoice. A refund MUST NOT run after the door admits, and MUST
   NOT run twice.
 - The payout follows the original payment rail. This process records the
-  split and invalidates the ticket; it does not invent a new destination.
+  split and invalidates the ticket; it does not move funds or invent a new
+  destination. Automating the rail payout remains an operator step.
 
 ### Session (staff and holder login)
 
