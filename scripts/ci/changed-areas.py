@@ -24,7 +24,7 @@ import subprocess
 import sys
 
 PATTERNS = {
-    "rust": r"^(crates/|Cargo\.(toml|lock)$|rust-toolchain|\.cargo/|apps/sezs/e2e/|scripts/e2e/)",
+    "rust": r"^(crates/|circuits/|Cargo\.(toml|lock)$|rust-toolchain|\.cargo/|apps/sezs/e2e/|scripts/e2e/)",
     "contracts": r"^contracts/",
     "supply": r"^(deny\.toml$|tools/deps/|deploy/BINARIES\.toml$|scripts/ci/|Cargo\.lock$|crates/Cargo\.lock$|contracts/Cargo\.lock$)",
 }
@@ -34,6 +34,7 @@ FIXTURES = [
     (["crates/sezs-server/src/app.rs"], {"rust"}),
     (["Cargo.lock"], {"rust", "supply"}),
     (["contracts/cw-event/src/lib.rs"], {"contracts"}),
+    (["circuits/sezs-ticket-v2/circuit/src/lib.rs"], {"rust"}),
     (["deny.toml"], {"supply"}),
     (["apps/sezs/e2e/user-journeys.e2e.mjs"], {"rust"}),
     (["apps/sezs/pages/tickets.tsx"], set()),
