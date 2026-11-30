@@ -132,6 +132,8 @@ run_job() {
     guides)
       step "guide pipeline (validate, lint, transcripts, studio)" \
         bash scripts/guides/pipeline.sh --check || { job_end 1; return; }
+      step "docs walkthrough pages" \
+        python3 scripts/guides/docs-check.py || { job_end 1; return; }
       ;;
     deploy)
       step "static deploy plan (stub aws)" \

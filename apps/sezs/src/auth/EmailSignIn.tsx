@@ -54,6 +54,7 @@ export const EmailSignIn = ({ onVerified }: { onVerified?: (email: string) => vo
         <label htmlFor="email-signin">Email</label>
         <input
           id="email-signin"
+          data-sezs="email-signin-email"
           type="email"
           autoComplete="email"
           inputMode="email"
@@ -67,6 +68,7 @@ export const EmailSignIn = ({ onVerified }: { onVerified?: (email: string) => vo
             <label htmlFor="email-code">Code</label>
             <input
               id="email-code"
+              data-sezs="email-signin-code"
               inputMode="numeric"
               autoComplete="one-time-code"
               value={code}
@@ -76,7 +78,7 @@ export const EmailSignIn = ({ onVerified }: { onVerified?: (email: string) => vo
           </>
         ) : null}
         <div className="row ticket-actions">
-          <button className="btn pix-btn" type="submit" disabled={busy}>
+          <button className="btn pix-btn" type="submit" data-sezs="email-signin-submit" disabled={busy}>
             {busy ? '…' : awaiting ? 'Verify code' : 'Email me a code'}
           </button>
           {awaiting ? (

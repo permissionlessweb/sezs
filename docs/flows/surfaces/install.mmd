@@ -8,7 +8,7 @@
 %% Gaps:
 %% - No in-app installer or store listing. Wallet installs happen outside this app.
 %% - Trailmark has no graph for third-party wallet binaries.
-%% - Email appears in the sign-in modal but is not served on this branch.
+%% - Email sign-in is served when the backend enables it (see email-sign-in.mmd).
 flowchart TB
 
     Start["Start tomorrow's session"]:::web --> KeysPage["pages/keys.tsx · Keys"]:::web

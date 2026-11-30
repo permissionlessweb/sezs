@@ -223,7 +223,7 @@ export const TicketWallet = ({ eventName, eventId }: Props) => {
             </div>
             <div className="admin-badges">
               <span className="admin-badge">{active.sku}</span>
-              <span className={'ticket-st is-' + statusOf(active)}>{statusOf(active)}</span>
+              <span className={'ticket-st is-' + statusOf(active)} data-sezs="ticket-status">{statusOf(active)}</span>
               <span className="admin-badge mono">{shortId(active)}</span>
             </div>
             <RevealTicketQr value={compactQrOf(active)} label={shortId(active)} />

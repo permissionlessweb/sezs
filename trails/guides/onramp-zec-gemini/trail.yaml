@@ -1,0 +1,19 @@
+# Trail: Gemini onramp return (onramp-zec-gemini)
+#
+# Step ids match docs/guides/narration/onramp-zec-gemini.yaml.
+#
+# The buy and withdraw screens are Gemini's, not this app's, so only the
+# app-side outro is scripted: return to Tickets with the ZEC rail selected.
+# No exchange UI is invented here.
+
+guide: onramp-zec-gemini
+title: Add ZEC through Gemini
+base_url: http://127.0.0.1:3051
+steps:
+  - id: gemini-06
+    actions:
+      - goto: /tickets
+      - waitFor: "[data-sezs='tickets-rail-zec']"
+      - click: "[data-sezs='tickets-rail-zec']"
+      - waitFor: "[data-sezs='tickets-qty']"
+      - scroll: top

@@ -21,8 +21,8 @@ Legend: **T** transcript (YAML + rendered md) · **A** narration audio
 | Onramp: Coinbase | `onramp-zec-coinbase` | ok | ok | n/a | n/a | — | third-party UI: stills need a human capture; region availability checked by the presenter |
 | Onramp: Gemini | `onramp-zec-gemini` | ok | ok | n/a | n/a | — | same |
 | Onramp: peer.xyz | `onramp-zec-peer` | ok | ok | n/a | n/a | — | same; ZEC offers vary by day |
-| Email sign-in | — | gap | gap | gap | gap | `email_parity`, `user-journeys` (email leg) | no guide yet, though the flow works |
-| Cancel / refund and P3 | — | gap | gap | gap | gap | `p3_*`, `user-journeys` | no guide; policy text in SEZS-0010 |
+| Email sign-in | `email-sign-in` | ok | gap | gap | gap | `email_parity`, `user-journeys` (email leg) | trail opens the form and requests a code; verifying needs the dev outbox code |
+| Cancel / refund and P3 | — | gap | gap | gap | gap | `p3_*`, `user-journeys` | backend only (`/sezs/v2/refund`); no ticket control or page to show |
 | Private auction | — | gap | gap | gap | gap | — | SEZS-0007 unimplemented; nothing to show |
 
 ## Artifact pipeline
@@ -45,10 +45,17 @@ same step ids as the narration. `scripts/guides/trail-audit.py --strict` runs
 in CI and fails when a narration step loses its trail, a selector disappears
 from the app source, or a capability name is misspelled.
 
-| Guide | Trail | Runs now | Explicit skips |
+| Guide | Steps | Runs without extra capability | Explicit skips |
 | --- | --- | --- | --- |
-| `registration-and-purchase` | full | tickets → tier → quantity → checkout → invoice → pay → poll → ticket QR | artist register steps need a coordinator key; invoice steps need `SEZS_SPLASH=1` |
-| `usher-check-in` | full | buys a real ticket, then reveals that ticket's QR | door steps need an usher session, a live contract, and Zafu |
+| `registration-and-purchase` | 9 | tickets → tier → quantity → checkout → invoice → pay → poll → ticket QR | artist register needs a coordinator key; invoice needs `SEZS_SPLASH=1` |
+| `usher-check-in` | 7 | buys a real ticket, reveals its QR | door needs `usher`, a live contract, `zafu` |
+| `email-sign-in` | 4 | /keys → Email → email field → request a code | verify needs the dev outbox code (`email-code`) |
+| `install` | 2 | /keys sign-in surface | Zafu adapter needs `zafu` |
+| `ticket-transfer` | 3 | ticket detail and transfer form | seal step is not reachable on `/ticket` |
+| `payout-wallet` | 3 | /admin, /register form | `usher`; submit needs `payout-addresses` |
+| `admin-multisig-payments` | 4 | /admin tabs and batch form | `usher`; propose needs `chain,contract` |
+| `usher-zirc-chat` | 5 | /admin panel | every step needs `usher` |
+| `onramp-zec`, `-coinbase`, `-gemini`, `-peer` | 1 each | return to /tickets and open the rail picker | exchange screens are third-party; human capture |
 
 A skipped step writes its reason into the trace and leaves the guide slot
 unchanged, so a render cannot show a screen the product would not show. The
@@ -69,8 +76,9 @@ first.
 3. **Raw clips are silent.** The designed Remotion render already carries the
    narration audio per step; the `guide-video` fallback does not. Muxing TTS
    into the raw clips is still missing, but it is no longer the primary path.
-4. **Missing guides.** Email sign-in and cancel/refund work but have no guide;
-   the private auction has no implementation.
+4. **Missing UI, not just guides.** Email sign-in now has a guide; cancel/refund
+   has a backend route and tests but no ticket control, so there is nothing
+   honest to film. The private auction has no implementation.
 5. **Usher leg needs a chain.** The only end-to-end admit test skips on a
    machine without terpd + an instantiated contract (`just e2e-chain` with
    `SEZS_E2E_USHER=1` covers it).

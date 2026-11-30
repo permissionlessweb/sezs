@@ -13,7 +13,10 @@ repository so a clean clone still builds. Machine-local trees such as
 from __future__ import annotations
 
 import re
+import shutil
 from pathlib import Path
+
+import yaml
 
 SITE = Path(__file__).resolve().parent.parent
 REPO = SITE.parent.parent
@@ -21,6 +24,14 @@ SPECS = REPO / "docs" / "specs"
 PAGES = SITE / "src" / "pages"
 GENERATED_DIR = SITE / "src" / "generated"
 SPECS_OUT = PAGES / "specs"
+GUIDES = REPO / "docs" / "guides"
+NARRATION = GUIDES / "narration"
+SHOTS = GUIDES / "shots"
+RENDERS = GUIDES / "renders"
+TRAILS = REPO / "trails" / "guides"
+WALKTHROUGH_OUT = PAGES / "guides" / "walkthroughs"
+MEDIA_OUT = SITE / "public" / "guides" / "media"
+MEDIA_URL = "/alpha/sezs/docs/guides/media"
 
 PREAMBLE_RE = re.compile(r"^```(?:\w+)?\n(.*?)\n```", re.S)
 ABSTRACT_RE = re.compile(r"^## Abstract\s*\n\n(.+?)(?:\n\n|\n## )", re.S)
@@ -143,8 +154,11 @@ def first_sentence(text: str) -> str:
 
 
 def frontmatter(title: str, description: str) -> str:
-    desc = description.replace('"', "'")
-    return f"---\ntitle: {title}\ndescription: {desc}\n---\n\n"
+    # JSON strings are valid YAML scalars: a title or description containing a
+    # colon must not be parsed as a mapping key (Vocs reads this as YAML).
+    import json
+
+    return "---\n" + f"title: {json.dumps(title)}\n" + f"description: {json.dumps(description)}\n" + "---\n\n"
 
 
 def splice_banner(text: str, src_label: str) -> str:
@@ -275,6 +289,144 @@ def write_absorbed(specs: list[dict]) -> None:
         print(f"wrote absorbed stub {out.relative_to(SITE)}")
 
 
+def load_guides() -> list[dict]:
+    guides = []
+    for path in sorted(NARRATION.glob("*.yaml")):
+        if path.name == "ste-lexicon.yaml":
+            continue
+        guide = yaml.safe_load(path.read_text()) or {}
+        if not guide.get("steps"):
+            continue
+        guide["_path"] = path
+        guides.append(guide)
+    return guides
+
+
+def stage_media(guide: dict) -> dict:
+    """Copy this guide's rendered media into the site's public tree.
+
+    Only files that exist are staged. A guide with no render still gets a
+    page: the transcript is the durable artifact, and the page says what is
+    not filmed yet instead of linking a dead file.
+    """
+    gid = guide["id"]
+    out = MEDIA_OUT / gid
+    out.mkdir(parents=True, exist_ok=True)
+    media = {"video": None, "trail": None, "stills": {}}
+
+    render = RENDERS / f"{gid}.mp4"
+    if render.is_file() and render.stat().st_size > 0:
+        shutil.copyfile(render, out / f"{gid}.mp4")
+        media["video"] = f"{MEDIA_URL}/{gid}/{gid}.mp4"
+
+    trail = TRAILS / gid / "trail.yaml"
+    if trail.is_file():
+        shutil.copyfile(trail, out / "trail.yaml")
+        media["trail"] = f"{MEDIA_URL}/{gid}/trail.yaml"
+
+    for step in guide.get("steps") or []:
+        urls = []
+        for slot in step.get("video_slots") or []:
+            if slot.get("type") != "still-screenshot" or slot.get("source_app") != "sezs-web":
+                continue
+            rel = slot.get("path") or ""
+            src = REPO / rel
+            if not src.is_file():
+                continue
+            dest = out / src.name
+            shutil.copyfile(src, dest)
+            urls.append(f"{MEDIA_URL}/{gid}/{src.name}")
+        if urls:
+            media["stills"][step["id"]] = urls
+    return media
+
+
+def step_rows(guide: dict, media: dict) -> str:
+    out = []
+    for step in guide.get("steps") or []:
+        if step.get("role") == "intro":
+            continue
+        text = re.sub(r"\s+", " ", str(step.get("narration_ste") or "")).strip()
+        if not text:
+            continue
+        out.append(f"### {text}\n")
+        action = step.get("on_screen_action")
+        if action:
+            out.append(f"*{mdx_safe(str(action)).strip()}*\n")
+        for url in media["stills"].get(step["id"], []):
+            alt = f"{guide['id']} · {step['id']}"
+            out.append(f'<img src="{url}" alt="{alt}" loading="lazy" style={{{{ maxWidth: "100%", borderRadius: 12 }}}} />\n')
+    return "\n".join(out)
+
+
+def write_walkthrough_pages(guides: list[dict]) -> list[tuple[str, str]]:
+    WALKTHROUGH_OUT.mkdir(parents=True, exist_ok=True)
+    MEDIA_OUT.mkdir(parents=True, exist_ok=True)
+    entries: list[tuple[str, str]] = []
+    cards = []
+    for guide in guides:
+        gid = guide["id"]
+        title = str(guide.get("title") or gid)
+        media = stage_media(guide)
+        audience = str(guide.get("audience") or "").strip()
+        intro = next((s for s in guide.get("steps") or [] if s.get("role") == "intro"), None)
+        intro_text = re.sub(r"\s+", " ", str(intro.get("narration_ste") if intro else "")).strip()
+        body = frontmatter(title, intro_text or f"Walkthrough for {title}.")
+        body += f"# {title}\n\n"
+        if audience:
+            body += f"**Who this is for:** {mdx_safe(audience)}\n\n"
+        if intro_text:
+            body += f"{mdx_safe(intro_text)}\n\n"
+        if media["video"]:
+            poster = next(iter(next(iter(media["stills"].values()), [])), None)
+            poster_attr = f' poster="{poster}"' if poster else ""
+            body += f'<video controls playsInline preload="metadata" src="{media["video"]}"{poster_attr} style={{{{ width: "100%", borderRadius: 16 }}}}></video>\n\n'
+        else:
+            body += "> **Note.** The designed video for this walkthrough is not rendered yet. The script, stills (where captured), and trail below are the source of truth.\n\n"
+        body += "## Steps\n\n"
+        body += step_rows(guide, media) or "_No spoken steps yet._\n"
+        body += "\n## Reproduce this walkthrough\n\n"
+        if media["trail"]:
+            body += f"[Download the trail ({gid}.yaml)]({media['trail']}) and replay it with `just guide-trail --guide {gid}`. "
+        else:
+            body += f"This guide does not have a trail yet; `just guide-trail --guide {gid}` will report that. "
+        body += "A trail is a deterministic recipe: the same clicks, in order, against the real app. "
+        body += "Steps the machine could not run are recorded as explicit skips, never faked.\n\n"
+        body += f"Source: `docs/guides/narration/{gid}.yaml`.\n"
+        out = WALKTHROUGH_OUT / f"{gid}.mdx"
+        out.write_text(body)
+        entries.append((gid, title))
+        cards.append(f'  <Card title="{title.replace(chr(34), chr(39))}" description="{(intro_text or "Walkthrough").replace(chr(34), chr(39))}" to="/guides/walkthroughs/{gid}" />')
+        print(f"wrote {out.relative_to(SITE)}")
+
+    index = (
+        frontmatter("Walkthroughs", "Step-by-step walkthroughs rendered from the narration and replayed as trails.")
+        + "import { Card, Cards } from 'vocs'\n\n"
+        + "# Walkthroughs\n\n"
+        + "Each page is generated from the guide narration. Where a designed video or a captured still exists it is shown; "
+        + "where it does not, the page says so. Every trail is downloadable and replayable with `just guide-trail`.\n\n"
+        + "<Cards>\n" + "\n".join(cards) + "\n</Cards>\n"
+    )
+    (WALKTHROUGH_OUT / "index.mdx").write_text(index)
+    print(f"wrote {(WALKTHROUGH_OUT / 'index.mdx').relative_to(SITE)}")
+    return entries
+
+
+def write_walkthrough_sidebar(entries: list[tuple[str, str]]) -> None:
+    GENERATED_DIR.mkdir(parents=True, exist_ok=True)
+    items = ['    { text: "All walkthroughs", link: "/guides/walkthroughs" }']
+    for gid, title in entries:
+        items.append(f'    {{ text: "{title}", link: "/guides/walkthroughs/{gid}" }}')
+    text = (
+        "// Generated by scripts/sync-from-source.py. Do not edit.\n"
+        "export const walkthroughSidebarItems = [\n"
+        + ",\n".join(items)
+        + ",\n]\n"
+    )
+    (GENERATED_DIR / "walkthrough-sidebar.ts").write_text(text)
+    print(f"wrote {(GENERATED_DIR / 'walkthrough-sidebar.ts').relative_to(SITE)}")
+
+
 def write_sidebar(specs: list[dict]) -> None:
     GENERATED_DIR.mkdir(parents=True, exist_ok=True)
     items = ['    { text: "Index", link: "/specs" }']
@@ -316,7 +468,10 @@ def main() -> None:
     write_notes()
     write_absorbed(specs)
     write_sidebar(specs)
-    print(f"sync-from-source: {len(specs)} specifications")
+    guides = load_guides()
+    entries = write_walkthrough_pages(guides)
+    write_walkthrough_sidebar(entries)
+    print(f"sync-from-source: {len(specs)} specifications, {len(guides)} walkthroughs")
 
 
 if __name__ == "__main__":

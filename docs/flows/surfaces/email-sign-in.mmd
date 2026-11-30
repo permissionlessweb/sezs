@@ -1,0 +1,32 @@
+%% Email sign-in
+%% Curated product flow. Grounded in the current UI and the email auth client.
+%% Surfaces:
+%% - apps/sezs/pages/keys.tsx
+%% - apps/sezs/src/auth/SignInModal.tsx (adapter list)
+%% - apps/sezs/src/auth/EmailSignIn.tsx (email + code form)
+%% - apps/sezs/src/auth/emailAuth.ts (request/verify client)
+%% Gaps:
+%% - The one-time code is delivered by the server mailbox. In a dev session it
+%%   lands in SEZS_E2E_EMAIL_OUTBOX; a local guide reader must not print it.
+%% - Email is a guest session. Staff rights still need a bound ZID, passkey, or
+%%   chain address; email alone does not make you an usher.
+flowchart TB
+
+    Start["Guest opens pages/keys.tsx"]:::web --> Ways["Ways to sign in"]:::web
+    Ways --> Pick["Choose Email"]:::web
+    Pick --> Form["src/auth/EmailSignIn · Email"]:::web
+    Form --> Request["Email me a code"]:::web
+    Request --> Server["POST /sezs/auth/email/request"]:::chain
+    Server --> Code["One-time code in the mailbox
+(dev: SEZS_E2E_EMAIL_OUTBOX)"]:::gap
+    Code --> Verify["Enter the six-digit code · Verify code"]:::web
+    Verify --> Check["POST /sezs/auth/email/verify"]:::chain
+    Check --> Session["Signed guest session"]:::web
+    Session --> Limits["Email is not a ZID, a passkey, or a ticket"]:::gap
+
+    classDef guest fill:#0c0c10,stroke:#ffb347,color:#ece6dc
+    classDef usher fill:#101014,stroke:#c4aa78,color:#f7d9a8
+    classDef wallet fill:#0c0c10,stroke:#6b8f71,color:#ece6dc
+    classDef chain fill:#101014,stroke:#6b5a3c,color:#ece6dc
+    classDef gap fill:#1a1010,stroke:#a85a4a,color:#ece6dc
+    classDef web fill:#101014,stroke:#f7d9a8,color:#ece6dc

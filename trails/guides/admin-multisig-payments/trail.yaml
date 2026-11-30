@@ -1,0 +1,58 @@
+# Trail: admin FROST multisig payouts (admin-multisig-payments)
+#
+# Step ids match docs/guides/narration/admin-multisig-payments.yaml.
+#
+# Every step needs a signed-in coordinator (`usher` is the runner's name for a
+# SEZS_TRAIL_COOKIE session). The FROST and execute steps also need the local
+# chain and a live event contract; they are skipped loudly when those are
+# absent.
+#
+# admin-05 is a narration gap: the app has no DAO payout screen. The trail
+# still visits the real payroll surface so the skip/fail state is recorded
+# against a real screen.
+#
+#   SEZS_TRAIL_CAPS=server,usher,chain,contract \
+#     just guide-trail --guide admin-multisig-payments
+
+guide: admin-multisig-payments
+title: Admin FROST multisig payouts
+base_url: http://127.0.0.1:3051
+steps:
+  - id: admin-02
+    requires: [usher]
+    actions:
+      - goto: /admin
+      # TODO data-sezs: admin-sections
+      - waitFor: "[aria-label='Admin sections']"
+      # TODO data-sezs: admin-tab-holders
+      - click: "div[aria-label='Admin sections'] > button:nth-of-type(1)"
+      - waitText: Roster
+      - scroll: top
+
+  - id: admin-03
+    requires: [usher]
+    actions:
+      # TODO data-sezs: admin-tab-participants
+      - click: "div[aria-label='Admin sections'] > button:nth-of-type(2)"
+      - waitText: Participants
+      # TODO data-sezs: admin-propose-batch
+      - click: "section.mv:nth-of-type(4) form button[type='submit']"
+      - waitFor: "[data-batch-status]"
+      - scroll: "[data-batch-status]"
+
+  - id: admin-04
+    requires: [usher, chain, contract]
+    actions:
+      # TODO data-sezs: admin-sign-frost
+      - click: "div.payroll-batch button.pix-btn"
+      - waitFor: "div.payroll-batch[data-batch-status='signed']"
+      # TODO data-sezs: admin-execute-payouts
+      - click: "div.payroll-batch button.pix-btn"
+      - waitFor: "div.payroll-batch[data-batch-status='executed']"
+
+  - id: admin-05
+    requires: [usher]
+    actions:
+      - goto: "/admin?tab=participants"
+      - waitText: Payout batch
+      - scroll: "section.mv:nth-of-type(4)"

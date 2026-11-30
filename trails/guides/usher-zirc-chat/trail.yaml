@@ -1,0 +1,69 @@
+# Trail: usher sealed chat (usher-zirc-chat)
+#
+# Step ids match docs/guides/narration/usher-zirc-chat.yaml.
+#
+# All steps need a staff session (`usher` capability = SEZS_TRAIL_COOKIE). The
+# chat is on the admin Holders tab and only renders for an admin or usher role.
+#
+# zirc-03 creates a page-local ZID with "Sign in with ZID", then registers the
+# seat. zirc-04 opens the room. zirc-05 posts one message and waits for it in
+# the log.
+#
+# zirc-06 is a narration gap: the page holds the room secret and no control
+# moves it into the wallet. The trail visits the real chat surface so the run
+# records that state instead of inventing a screen.
+#
+#   SEZS_TRAIL_CAPS=server,usher just guide-trail --guide usher-zirc-chat
+
+guide: usher-zirc-chat
+title: Usher sealed chat
+base_url: http://127.0.0.1:3051
+steps:
+  - id: zirc-02
+    requires: [usher]
+    actions:
+      - goto: /admin
+      # TODO data-sezs: admin-sections
+      - waitFor: "[aria-label='Admin sections']"
+      - waitText: Usher chat
+      - scroll: ".usher-chat-panel"
+
+  - id: zirc-03
+    requires: [usher]
+    actions:
+      # TODO data-sezs: zirc-sign-zid
+      - click: ".usher-chat-panel > div.cta-row > button.pix-btn"
+      - waitText: ZID ready
+      # TODO data-sezs: zirc-seat
+      - fill:
+          selector: "[aria-label='Seat']"
+          value: "desk"
+      # TODO data-sezs: zirc-register-seat
+      - click: ".usher-chat-panel form.inline-form button[type='submit']"
+      - waitMs: 1500
+
+  - id: zirc-04
+    requires: [usher]
+    actions:
+      # TODO data-sezs: zirc-open-room
+      - waitFor: ".usher-chat-panel > button.pix-btn"
+      - click: ".usher-chat-panel > button.pix-btn"
+      - waitText: Room is current
+
+  - id: zirc-05
+    requires: [usher]
+    actions:
+      # TODO data-sezs: zirc-message
+      - fill:
+          selector: "[aria-label='Message']"
+          value: "Door is open."
+      # TODO data-sezs: zirc-send
+      - click: ".usher-chat-panel form.cta-row button[type='submit']"
+      - waitText: Door is open.
+
+  - id: zirc-06
+    requires: [usher]
+    actions:
+      - goto: /admin
+      - waitText: Usher chat
+      - scroll: ".usher-chat-panel"

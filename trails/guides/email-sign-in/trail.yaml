@@ -1,0 +1,43 @@
+# Trail: sign in with email (email-sign-in)
+#
+# Step ids match docs/guides/narration/email-sign-in.yaml.
+#
+# The form is real and reachable on /keys. Reading the one-time code needs the
+# dev mailbox: set SEZS_TRAIL_EMAIL and SEZS_TRAIL_EMAIL_CODE from the server's
+# outbox (SEZS_E2E_EMAIL_OUTBOX) to run step 05. Without them the step is an
+# explicit skip; the earlier steps still capture the form.
+#
+#   SEZS_TRAIL_EMAIL=guest@example.test SEZS_TRAIL_EMAIL_CODE=123456 \
+#     just guide-trail --guide email-sign-in
+
+guide: email-sign-in
+title: Sign in with email
+base_url: http://127.0.0.1:3051
+steps:
+  - id: email-02
+    actions:
+      - goto: /keys
+      - waitFor: "[data-sezs='signin-email']"
+
+  - id: email-03
+    requires: [email]
+    actions:
+      - click: "[data-sezs='signin-email']"
+      - waitFor: "[data-sezs='email-signin-email']"
+
+  - id: email-04
+    requires: [email]
+    actions:
+      - fill:
+          selector: "[data-sezs='email-signin-email']"
+          value: "{{env.SEZS_TRAIL_EMAIL}}"
+      - click: "[data-sezs='email-signin-submit']"
+      - waitFor: "[data-sezs='email-signin-code']"
+
+  - id: email-05
+    requires: [email, email-code]
+    actions:
+      - fill:
+          selector: "[data-sezs='email-signin-code']"
+          value: "{{env.SEZS_TRAIL_EMAIL_CODE}}"
+      - click: "[data-sezs='email-signin-submit']"

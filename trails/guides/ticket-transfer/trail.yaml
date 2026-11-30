@@ -1,0 +1,59 @@
+# Trail: transfer a ticket (ticket-transfer)
+#
+# Step ids match docs/guides/narration/ticket-transfer.yaml.
+#
+# transfer-02 buys a real ticket in this browser profile, then opens /ticket.
+# A trail run starts from a fresh profile, so the ticket the guest "already
+# holds" must be created the same way a guest creates it.
+#
+# transfer-03 opens the ticket detail and reveals the on-device QR. The spoken
+# line names "Keep a copy for this device"; that button lives in TicketVault,
+# which is rendered only on /check-in with intent="door", so it is not
+# reachable from /ticket. The trail uses the real on-device ticket control and
+# leaves the seal step as a reported gap.
+#
+# transfer-04 sends the sealed copy to a fixed 64-hex test ZID. The recipient
+# is a format-valid key, not a person's account.
+#
+#   SEZS_TRAIL_CAPS=server,splash just guide-trail --guide ticket-transfer
+
+guide: ticket-transfer
+title: Transfer a ticket
+base_url: http://127.0.0.1:3051
+steps:
+  - id: transfer-02
+    requires: [server, splash]
+    actions:
+      - goto: /tickets
+      - waitFor: "[data-sezs='tickets-rail-zec']"
+      - click: "[data-sezs='tickets-rail-zec']"
+      - waitFor: "[data-sezs='tickets-qty']"
+      - click: "[data-sezs='checkout-open']"
+      - waitFor: "[data-checkout-modal='open']"
+      - click: "[data-sezs='checkout-start']"
+      - waitFor: "[data-pay-panel]"
+      - pay:
+          rail: zec
+      - click: "[data-sezs='checkout-poll']"
+      - waitText: Payment is on the guest list
+      - goto: /ticket
+      - waitFor: "[data-sezs='ticket-card']"
+
+  - id: transfer-03
+    actions:
+      - click: "[data-sezs='ticket-card']"
+      - waitFor: "[data-ticket-detail='open']"
+      - waitFor: "[data-sezs='ticket-reveal']"
+      - click: "[data-sezs='ticket-reveal']"
+      - waitFor: "[data-sezs='ticket-hide']"
+      # TODO data-sezs: ticket-seal (TicketVault seal control is not reachable on /ticket)
+      - scroll: top
+
+  - id: transfer-04
+    requires: [server]
+    actions:
+      - fill:
+          selector: "[data-sezs='ticket-transfer-zid']"
+          value: "a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+      - click: "[data-sezs='ticket-transfer-submit']"
+      - waitFor: "[data-sezs='ticket-status'].is-transferred"

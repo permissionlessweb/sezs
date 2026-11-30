@@ -1,0 +1,19 @@
+# Trail: peer.xyz onramp return (onramp-zec-peer)
+#
+# Step ids match docs/guides/narration/onramp-zec-peer.yaml.
+#
+# The offer list and trade screens are peer.xyz's, not this app's, so only the
+# app-side outro is scripted: return to Tickets with the ZEC rail selected.
+# No exchange UI is invented here.
+
+guide: onramp-zec-peer
+title: Add ZEC through peer.xyz
+base_url: http://127.0.0.1:3051
+steps:
+  - id: peer-07
+    actions:
+      - goto: /tickets
+      - waitFor: "[data-sezs='tickets-rail-zec']"
+      - click: "[data-sezs='tickets-rail-zec']"
+      - waitFor: "[data-sezs='tickets-qty']"
+      - scroll: top

@@ -31,3 +31,13 @@ This package applies the same `patches/vocs@2.8.5.patch` as the other Vocs sites
 - Admin capabilities: `apps/sezs/src/frost/docs/SPEC.md`
 
 Guides, disclaimers, and the blog index live in `src/pages/` in this site.
+
+## Walkthrough pages
+
+`scripts/sync-from-source.py` also builds `guides/walkthroughs/*` from
+`docs/guides/narration/*.yaml`, stages referenced stills, trails, and rendered
+videos into `public/guides/media/`, and writes the sidebar entries. Run it via
+`just docs` or `just docs-check`; do not edit the generated pages.
+
+Python needs PyYAML for this step (`python3 -m pip install pyyaml`), and the
+deploy workflow installs it before the docs build.

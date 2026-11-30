@@ -116,3 +116,28 @@ first trail that uses it. Current set:
 - `docs/guides/video/<guide>-<viewport>-trail.mp4` with `--video` — the raw
   fallback. The designed film is the Remotion render (`just guide-render`),
   which consumes the same stills.
+
+## Session and deploy (ict-rs + cw-orch)
+
+The loopback stack is the ict-rs session runtime, exposed here as
+`scripts/env/sezs_session_env.sh` (the shell twin of the ict-rs
+`sezs_session_env` example). It starts a loopback Terp node, the optional
+Zakura/Zcash regtest node plus lightwalletd, optional Penumbra/Hermes, and the
+session backends. It refuses non-loopback binds and public endpoints by name.
+
+Event deployment goes through the cw-orch suite in `crates/sezs-orch`, not
+hand-rolled messages. `sezs-orch-deploy` is the single interface across Mock,
+a local Daemon, and mainnet; it resolves artifacts, instantiates the stack, and
+writes `terp-boot.json`. The session env calls the suite first and keeps
+`upgrade-v2.mjs` only as a fallback for machines without a suite build.
+
+Artifacts come from the **terp-optimizer image**, never raw `cargo`:
+
+```bash
+just optimize    # contracts/artifacts/*.wasm (Docker, pinned image)
+just circuits    # circuits/sezs-ticket-v2/artifacts (params + vkbody)
+just guide-session up
+```
+
+`just optimize` mounts the repo at `/code` and builds `./contracts`; the
+contract crate must carry `[package.metadata.optimizer]` for bob to select it.

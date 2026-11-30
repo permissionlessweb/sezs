@@ -1,5 +1,6 @@
 import { defineConfig } from 'vocs/config'
 import { specSidebarItems } from './src/generated/spec-sidebar.ts'
+import { walkthroughSidebarItems } from './src/generated/walkthrough-sidebar.ts'
 
 export default defineConfig({
   basePath: '/alpha/sezs/docs',
@@ -51,6 +52,11 @@ export default defineConfig({
             { text: 'Submit payment addresses', link: '/guides/artists/submitting-wallet-addresses' },
             { text: 'Post art in the gallery', link: '/guides/artists/posting-art' },
           ],
+        },
+        {
+          text: 'Walkthroughs',
+          collapsed: false,
+          items: walkthroughSidebarItems,
         },
       ],
     },

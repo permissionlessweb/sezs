@@ -242,6 +242,8 @@ jobs:
         env:
           # The pipeline must not depend on a TTS runtime in CI.
           SEZS_TTS_ENGINE: say
+      - name: docs walkthrough pages
+        run: PYBIN=.venv/bin/python .venv/bin/python scripts/guides/docs-check.py
 
   # -------------------------------------------------------------------------
   # e2e that must pass on a clean machine (no chains, no Docker)

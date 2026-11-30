@@ -1,0 +1,62 @@
+# Trail: payout wallet registration (payout-wallet)
+#
+# Step ids match docs/guides/narration/payout-wallet.yaml.
+#
+# payout-02 needs a signed-in coordinator: the Participants panel calls
+# /sezs/payroll/* and refuses without that role. The capability `usher` is the
+# runner's name for "SEZS_TRAIL_COOKIE is set"; the cookie must belong to a
+# coordinator for this step to run.
+#
+# payout-02 issues a one-time registration key and extracts it from the panel.
+# payout-03 reuses that key, so the trail does not need a pre-issued
+# SEZS_TRAIL_REGISTER_KEY. It is gated on `usher` because the key came from the
+# coordinator session. payout-04 needs the payout addresses.
+#
+#   SEZS_TRAIL_CAPS=server,usher,payout-addresses \
+#     SEZS_TRAIL_PAYOUT_ZEC=... SEZS_TRAIL_PAYOUT_UM=... \
+#     just guide-trail --guide payout-wallet
+
+guide: payout-wallet
+title: Payout wallet registration
+base_url: http://127.0.0.1:3051
+steps:
+  - id: payout-02
+    requires: [usher]
+    actions:
+      - goto: "/admin?tab=participants"
+      # TODO data-sezs: admin-sections
+      - waitFor: "[aria-label='Admin sections']"
+      - waitFor: "section.mv"
+      # TODO data-sezs: admin-issue-key-submit
+      - click: "section.mv:nth-of-type(1) form button[type='submit']"
+      # TODO data-sezs: admin-registration-key
+      - waitFor: "[data-reg-key='live']"
+      - extract:
+          name: registrationKey
+          expr: >-
+            document.querySelector("[data-reg-key='live']")?.textContent?.trim() || ""
+      - scroll: top
+
+  - id: payout-03
+    requires: [usher]
+    actions:
+      - goto: /register
+      - waitFor: "[data-sezs='register-key']"
+      - fill:
+          selector: "[data-sezs='register-key']"
+          value: "{{var.registrationKey}}"
+      - fill:
+          selector: "[data-sezs='register-name']"
+          value: "Trail artist"
+
+  - id: payout-04
+    requires: [usher, payout-addresses]
+    actions:
+      - fill:
+          selector: "[data-sezs='register-zec']"
+          value: "{{env.SEZS_TRAIL_PAYOUT_ZEC}}"
+      - fill:
+          selector: "[data-sezs='register-um']"
+          value: "{{env.SEZS_TRAIL_PAYOUT_UM}}"
+      - click: "[data-sezs='register-submit']"
+      - waitText: Registered as

@@ -333,7 +333,7 @@ export const SignInPanel = ({ adapterId }: { adapterId?: AdapterId } = {}) => {
             </>
           ) : null}
           <div className="row ticket-actions">
-            <button className="btn pix-btn" type="submit" disabled={busy}>
+            <button className="btn pix-btn" type="submit" data-sezs="signin-submit" disabled={busy}>
               {busy
                 ? status || (isPasskey || isBrowser ? '…' : 'Connecting…')
                 : isPasskey

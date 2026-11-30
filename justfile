@@ -160,9 +160,19 @@ ci-act *args:
 # Docs site
 # ---------------------------------------------------------------------------
 
+# Build the docs site. The walkthrough pages and media are generated from
+# docs/guides/narration, docs/guides/shots, docs/guides/renders, and trails/.
 docs:
     cd "{{root}}/websites/sezs-docs" && python3 scripts/sync-from-source.py
     cd "{{root}}/websites/sezs-docs" && pnpm build
+
+# Dev server for the docs; predev regenerates specs and walkthroughs.
+docs-dev:
+    cd "{{root}}/websites/sezs-docs" && pnpm dev
+
+# Fail if a narration guide has no docs walkthrough page or a media ref is dead.
+docs-check:
+    python3 "{{root}}/scripts/guides/docs-check.py"
 
 # ---------------------------------------------------------------------------
 # Circuits (optional; needs the zakura git pins and Rust)

@@ -1,0 +1,19 @@
+# Trail: Coinbase onramp return (onramp-zec-coinbase)
+#
+# Step ids match docs/guides/narration/onramp-zec-coinbase.yaml.
+#
+# The buy and withdraw screens are Coinbase's, not this app's, so only the
+# app-side outro is scripted: return to Tickets with the ZEC rail selected.
+# No exchange UI is invented here.
+
+guide: onramp-zec-coinbase
+title: Add ZEC through Coinbase
+base_url: http://127.0.0.1:3051
+steps:
+  - id: coinbase-06
+    actions:
+      - goto: /tickets
+      - waitFor: "[data-sezs='tickets-rail-zec']"
+      - click: "[data-sezs='tickets-rail-zec']"
+      - waitFor: "[data-sezs='tickets-qty']"
+      - scroll: top

@@ -104,6 +104,7 @@ export const SignInShell = ({ variant = 'modal' }: { variant?: 'modal' | 'page' 
           <li key={a.id}>
             <button
               type="button"
+              data-sezs={`signin-${a.id}`}
               className={'wallet-opt' + (current?.id === a.id ? ' is-on' : '')}
               aria-selected={current?.id === a.id}
               onClick={() => {

@@ -118,6 +118,10 @@ def capabilities(backend: str) -> set[str]:
         caps.add("contract")
     if os.environ.get("SEZS_TRAIL_COOKIE"):
         caps.add("usher")
+    if os.environ.get("SEZS_TRAIL_EMAIL") and http_ok(f"{backend}/sezs/auth/email/health"):
+        caps.add("email")
+    if os.environ.get("SEZS_TRAIL_EMAIL_CODE"):
+        caps.add("email-code")
     for name, cap in (
         ("SEZS_TRAIL_TICKET_URI", "ticket-uri"),
         ("SEZS_TRAIL_REGISTER_KEY", "register-key"),

@@ -1,0 +1,303 @@
+schema_version: 1.1.0
+id: email-sign-in
+title: Sign in with email
+status: complete
+audience: A guest who wants to sign in with an email address and a one-time code.
+prerequisites:
+- The event backend is reachable.
+- Email sign-in is enabled for this event.
+user_constraints:
+- Email alone is a guest session. Staff rights still need a bound ZID, passkey, or chain address.
+- Do not print the one-time code or the mailbox address on a frame.
+- A passkey session is not a ticket.
+- Do not print keys, passwords, or tokens on a frame or in a spoken line.
+flow_graph: docs/flows/surfaces/email-sign-in.mmd
+derived_graphs:
+- docs/flows/derived/app-auth-module-deps.mmd
+surfaces:
+- apps/sezs/pages/keys.tsx
+- apps/sezs/src/auth/SignInModal.tsx
+- apps/sezs/src/auth/SignInPanel.tsx
+- apps/sezs/src/auth/EmailSignIn.tsx
+event:
+  name: Speak-Ez Sessions
+  venue: the venue
+  source: event record
+timing:
+  estimated_speech_seconds: 31.0
+  words_per_minute: 140
+  notes: Estimate at 140 words each minute. Adjust after the human take.
+audio:
+  tts:
+    status: draft
+    engine: sayit
+    voice: kokoro-bf16
+    path: docs/guides/narration/audio/email-sign-in/tts/
+    notes: Leave empty until a local offline TTS take is rendered.
+  human:
+    status: pending
+    engine: human
+    voice: null
+    path: docs/guides/narration/audio/email-sign-in/human/
+    notes: Record one take for each step tomorrow. Keep room tone consistent.
+producer_note: 'Recorder: the email service starts only when the server sets
+  SEZS_EMAIL_ENABLE=1, and the Email option is hidden when NEXT_PUBLIC_SEZS_HIDE_EMAIL=1.
+  Capture against an event with email enabled. Never show a real inbox.'
+steps:
+- id: email-intro
+  status: complete
+  role: intro
+  gap: null
+  narration_ste: 'You''re the guest signing in with an email address. This guide opens the email
+    option and verifies the code it sends.'
+  on_screen_action: Title card
+  producer_note: null
+  flow_node: Start
+  trail_step: null
+  expected_ui:
+    route: null
+    title: the event
+    visible_labels: []
+  video_slots:
+  - id: email-intro-title
+    type: title-card
+    source_app: sezs-titles
+    source_device: title-card
+    duration_seconds: 3.0
+    path: docs/guides/shots/email-sign-in/email-intro-title.svg
+    status: placeholder
+    capture_checklist:
+    - 'Set the card in the product type: guide title and step id.'
+    - 'Use the dark field background #07070a and hot accent #ffb347.'
+    - Do not put a seeded event name or a list price on the card.
+  transitions: []
+  estimated_speech_seconds: 9.0
+  word_count: 21
+  audio_render:
+    tts_path: docs/guides/narration/audio/email-sign-in/tts/email-intro.aiff
+    human_path: docs/guides/narration/audio/email-sign-in/human/email-intro.wav
+    take: null
+- id: email-02
+  status: complete
+  role: step
+  gap: null
+  narration_ste: Open Keys and find the Ways to sign in section.
+  on_screen_action: Open /keys and read Ways to sign in
+  producer_note: null
+  flow_node: Ways
+  trail_step: null
+  expected_ui:
+    route: /keys
+    title: Keys · the event
+    visible_labels:
+    - Keys
+    - Ways to sign in
+  video_slots:
+  - id: email-02-web-mobile
+    type: still-screenshot
+    source_app: sezs-web
+    source_device: web-mobile-390
+    duration_seconds: 4.0
+    path: docs/guides/shots/email-sign-in/email-02-web-mobile-390.png
+    status: placeholder
+    capture_checklist:
+    - Load the local app at 127.0.0.1 on the walkthrough or a sibling session.
+    - Set the viewport to 390 css pixels wide.
+    - Do not show a real inbox or a one-time code.
+  - id: email-02-web-desktop
+    type: still-screenshot
+    source_app: sezs-web
+    source_device: web-desktop-1440
+    duration_seconds: 4.0
+    path: docs/guides/shots/email-sign-in/email-02-web-desktop-1440.png
+    status: placeholder
+    capture_checklist:
+    - Load the same route at 1440 css pixels wide.
+    - Do not show a real inbox or a one-time code.
+  transitions:
+  - from: email-02-web-mobile
+    to: email-02-web-desktop
+    type: cut
+    duration_seconds: 0.4
+  estimated_speech_seconds: 4.3
+  word_count: 10
+  audio_render:
+    tts_path: docs/guides/narration/audio/email-sign-in/tts/email-02.aiff
+    human_path: docs/guides/narration/audio/email-sign-in/human/email-02.wav
+    take: null
+- id: email-03
+  status: complete
+  role: step
+  gap: null
+  narration_ste: Choose Email in the sign-in options.
+  on_screen_action: Select Email in the sign-in options
+  producer_note: null
+  flow_node: Pick
+  trail_step: null
+  expected_ui:
+    route: /keys
+    title: Keys · the event
+    visible_labels:
+    - Email
+  video_slots:
+  - id: email-03-web-mobile
+    type: still-screenshot
+    source_app: sezs-web
+    source_device: web-mobile-390
+    duration_seconds: 3.0
+    path: docs/guides/shots/email-sign-in/email-03-web-mobile-390.png
+    status: placeholder
+    capture_checklist:
+    - Load the local app at 127.0.0.1 on the walkthrough or a sibling session.
+    - Set the viewport to 390 css pixels wide.
+    - Do not show a real inbox or a one-time code.
+  - id: email-03-web-desktop
+    type: still-screenshot
+    source_app: sezs-web
+    source_device: web-desktop-1440
+    duration_seconds: 3.0
+    path: docs/guides/shots/email-sign-in/email-03-web-desktop-1440.png
+    status: placeholder
+    capture_checklist:
+    - Load the same route at 1440 css pixels wide.
+    - Do not show a real inbox or a one-time code.
+  transitions:
+  - from: email-03-web-mobile
+    to: email-03-web-desktop
+    type: cut
+    duration_seconds: 0.4
+  estimated_speech_seconds: 2.6
+  word_count: 6
+  audio_render:
+    tts_path: docs/guides/narration/audio/email-sign-in/tts/email-03.aiff
+    human_path: docs/guides/narration/audio/email-sign-in/human/email-03.wav
+    take: null
+- id: email-04
+  status: complete
+  role: step
+  gap: null
+  narration_ste: Enter your email address. Select Email me a code.
+  on_screen_action: Enter your email and select Email me a code
+  producer_note: The code goes to the address you enter. Use a disposable address for a recording.
+  flow_node: Verify
+  trail_step: null
+  expected_ui:
+    route: /keys
+    title: Keys · the event
+    visible_labels:
+    - Email
+    - Email me a code
+  video_slots:
+  - id: email-04-web-mobile
+    type: still-screenshot
+    source_app: sezs-web
+    source_device: web-mobile-390
+    duration_seconds: 4.0
+    path: docs/guides/shots/email-sign-in/email-04-web-mobile-390.png
+    status: placeholder
+    capture_checklist:
+    - Load the local app at 127.0.0.1 on the walkthrough or a sibling session.
+    - Set the viewport to 390 css pixels wide.
+    - Do not show a real inbox or a one-time code.
+  - id: email-04-web-desktop
+    type: still-screenshot
+    source_app: sezs-web
+    source_device: web-desktop-1440
+    duration_seconds: 4.0
+    path: docs/guides/shots/email-sign-in/email-04-web-desktop-1440.png
+    status: placeholder
+    capture_checklist:
+    - Load the same route at 1440 css pixels wide.
+    - Do not show a real inbox or a one-time code.
+  transitions:
+  - from: email-04-web-mobile
+    to: email-04-web-desktop
+    type: cut
+    duration_seconds: 0.4
+  estimated_speech_seconds: 3.9
+  word_count: 9
+  audio_render:
+    tts_path: docs/guides/narration/audio/email-sign-in/tts/email-04.aiff
+    human_path: docs/guides/narration/audio/email-sign-in/human/email-04.wav
+    take: null
+- id: email-05
+  status: complete
+  role: step
+  gap: null
+  narration_ste: Enter the six-digit code from the message. Select Verify code.
+  on_screen_action: Enter the six-digit code and select Verify code
+  producer_note: The trail cannot read the code out of the mailbox. Capture this step by hand.
+  flow_node: Verify
+  trail_step: null
+  expected_ui:
+    route: /keys
+    title: Keys · the event
+    visible_labels:
+    - Code
+    - Verify code
+  video_slots:
+  - id: email-05-web-mobile
+    type: still-screenshot
+    source_app: sezs-web
+    source_device: web-mobile-390
+    duration_seconds: 4.0
+    path: docs/guides/shots/email-sign-in/email-05-web-mobile-390.png
+    status: placeholder
+    capture_checklist:
+    - Load the local app at 127.0.0.1 on the walkthrough or a sibling session.
+    - Set the viewport to 390 css pixels wide.
+    - Do not show a real inbox or a one-time code.
+  - id: email-05-web-desktop
+    type: still-screenshot
+    source_app: sezs-web
+    source_device: web-desktop-1440
+    duration_seconds: 4.0
+    path: docs/guides/shots/email-sign-in/email-05-web-desktop-1440.png
+    status: placeholder
+    capture_checklist:
+    - Load the same route at 1440 css pixels wide.
+    - Do not show a real inbox or a one-time code.
+  transitions:
+  - from: email-05-web-mobile
+    to: email-05-web-desktop
+    type: cut
+    duration_seconds: 0.4
+  estimated_speech_seconds: 4.3
+  word_count: 10
+  audio_render:
+    tts_path: docs/guides/narration/audio/email-sign-in/tts/email-05.aiff
+    human_path: docs/guides/narration/audio/email-sign-in/human/email-05.wav
+    take: null
+- id: email-outro
+  status: complete
+  role: outro
+  gap: null
+  narration_ste: 'You''re signed in with a verified email address. Your role still decides
+    what you can open.'
+  on_screen_action: Title card
+  producer_note: null
+  flow_node: Session
+  trail_step: null
+  expected_ui:
+    route: null
+    title: the event
+    visible_labels: []
+  video_slots:
+  - id: email-outro-title
+    type: title-card
+    source_app: sezs-titles
+    source_device: title-card
+    duration_seconds: 3.0
+    path: docs/guides/shots/email-sign-in/email-outro-title.svg
+    status: placeholder
+    capture_checklist:
+    - 'Set the card in the product type: guide title and step id.'
+    - 'Use the dark field background #07070a and hot accent #ffb347.'
+    - Do not put a seeded event name or a list price on the card.
+  transitions: []
+  estimated_speech_seconds: 6.9
+  word_count: 16
+  audio_render:
+    tts_path: docs/guides/narration/audio/email-sign-in/tts/email-outro.aiff
+    human_path: docs/guides/narration/audio/email-sign-in/human/email-outro.wav
+    take: null

@@ -11,3 +11,5 @@ src/pages/specs/admin
 src/pages/specs/sezs-*.mdx
 src/generated/
 src/pages/specs/index.mdx
+public/guides/media/
+src/pages/guides/walkthroughs/

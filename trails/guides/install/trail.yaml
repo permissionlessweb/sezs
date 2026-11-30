@@ -1,0 +1,33 @@
+# Trail: initial installations (install)
+#
+# Step ids match docs/guides/narration/install.yaml. The two wallet installs
+# happen off-site and have no in-app surface, so they have no step here (their
+# narration route is null).
+#
+# install-05 stops at the Zafu panel: the extension prompt is a browser UI the
+# runner cannot approve. It is gated on the `zafu` capability so a machine
+# without a wallet records an explicit skip.
+#
+#   SEZS_TRAIL_CAPS=server,zafu just guide-trail --guide install
+
+guide: install
+title: Initial installations
+base_url: http://127.0.0.1:3051
+steps:
+  - id: install-04
+    actions:
+      - goto: /keys
+      - waitFor: "[aria-label='Ways to sign in']"
+      # TODO data-sezs: ways-to-sign-in
+      - waitText: "Sign in with Zafu"
+      - scroll: top
+
+  - id: install-05
+    requires: [zafu]
+    actions:
+      - goto: /keys
+      # TODO data-sezs: ways-to-sign-in
+      - waitFor: "[aria-label='Ways to sign in']"
+      - click: "[data-sezs='signin-zafu']"
+      - waitFor: "[data-sezs='signin-submit']"
+      - scroll: top

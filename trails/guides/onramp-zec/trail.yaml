@@ -1,0 +1,18 @@
+# Trail: onramp ZEC (onramp-zec)
+#
+# Step ids match docs/guides/narration/onramp-zec.yaml.
+#
+# onramp-02 (wallet buy/exchange) has no route and no in-app surface, so it is
+# omitted. onramp-03 is the only app-side step: open Tickets with ZEC selected.
+
+guide: onramp-zec
+title: Add ZEC to a wallet
+base_url: http://127.0.0.1:3051
+steps:
+  - id: onramp-03
+    actions:
+      - goto: /tickets
+      - waitFor: "[data-sezs='tickets-rail-zec']"
+      - click: "[data-sezs='tickets-rail-zec']"
+      - waitFor: "[data-sezs='tickets-qty']"
+      - scroll: top
