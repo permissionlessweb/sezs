@@ -91,7 +91,7 @@ const Tickets = () => {
                 <div className="wallet-modal checkout-modal checkout-focus-card" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
                   <div className="wallet-modal-bar">
                     <h2 id="checkout-title">Checkout</h2>
-                    <button type="button" className="pix-link" onClick={() => setCheckout(false)}>
+                    <button type="button" className="pix-link" data-sezs="checkout-close" onClick={() => setCheckout(false)}>
                       close
                     </button>
                   </div>
@@ -159,6 +159,7 @@ const Tickets = () => {
                         key={id}
                         type="button"
                         role="radio"
+                        data-sezs={`tickets-rail-${id}`}
                         aria-checked={choice === id}
                         className={'rail-pick-btn' + (choice === id ? ' is-on' : '')}
                         onClick={() => pick(id)}
@@ -170,6 +171,7 @@ const Tickets = () => {
                     <button
                       type="button"
                       role="radio"
+                      data-sezs="tickets-rail-door"
                       aria-checked={choice === 'door'}
                       className={'rail-pick-btn' + (choice === 'door' ? ' is-on' : '')}
                       onClick={() => pick('door')}
@@ -185,6 +187,7 @@ const Tickets = () => {
                       <label className="qty-label" htmlFor="ticket-qty">Number of tickets</label>
                       <input
                         id="ticket-qty"
+                        data-sezs="tickets-qty"
                         className="qty-input"
                         type="number"
                         min={1}
@@ -196,6 +199,7 @@ const Tickets = () => {
                         <button
                           type="button"
                           className="qty-step"
+                          data-sezs="tickets-qty-down"
                           aria-label="Decrease tickets"
                           disabled={qty <= 1}
                           onClick={() => setCount(qty - 1)}
@@ -205,6 +209,7 @@ const Tickets = () => {
                         <button
                           type="button"
                           className="qty-step"
+                          data-sezs="tickets-qty-up"
                           aria-label="Increase tickets"
                           disabled={qty >= maxQty}
                           onClick={() => setCount(qty + 1)}
@@ -227,7 +232,7 @@ const Tickets = () => {
                       }
                     />
                     <p className="halo-act ticket-go">
-                      <button type="button" className="pix-btn" onClick={() => { setTopic(null); setCheckout(true) }}>
+                      <button type="button" className="pix-btn" data-sezs="checkout-open" onClick={() => { setTopic(null); setCheckout(true) }}>
                         Continue to checkout
                       </button>
                     </p>

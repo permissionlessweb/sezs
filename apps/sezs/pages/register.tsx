@@ -123,19 +123,19 @@ const RegisterPage = () => {
         <form className="stack-form" onSubmit={(e) => void onSubmit(e)}>
           <label className="stack">
             One-time registration key
-            <input className="field" value={keyValue} onChange={(e) => setKeyValue(e.target.value)} autoComplete="off" spellCheck={false} name="registrationKey" />
+            <input className="field" data-sezs="register-key" value={keyValue} onChange={(e) => setKeyValue(e.target.value)} autoComplete="off" spellCheck={false} name="registrationKey" />
           </label>
           <label className="stack">
             Name or act
-            <input className="field" value={displayName} onChange={(e) => setDisplayName(e.target.value)} name="displayName" />
+            <input className="field" data-sezs="register-name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} name="displayName" />
           </label>
           <label className="stack">
             ZEC unified or shielded address
-            <input className="field" value={zec} onChange={(e) => setZec(e.target.value)} spellCheck={false} name="zec" aria-invalid={zec && !zecOk ? true : undefined} />
+            <input className="field" data-sezs="register-zec" value={zec} onChange={(e) => setZec(e.target.value)} spellCheck={false} name="zec" aria-invalid={zec && !zecOk ? true : undefined} />
           </label>
           <label className="stack">
             UM address (penumbra1…)
-            <input className="field" value={um} onChange={(e) => setUm(e.target.value)} spellCheck={false} name="um" aria-invalid={um && !umOk ? true : undefined} />
+            <input className="field" data-sezs="register-um" value={um} onChange={(e) => setUm(e.target.value)} spellCheck={false} name="um" aria-invalid={um && !umOk ? true : undefined} />
           </label>
           {um && !umOk ? <p className="honest">That UM address is not valid penumbra1… bech32.</p> : null}
           <div className="row" style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -155,7 +155,7 @@ const RegisterPage = () => {
               onChange={(e) => void onScanFile(e)}
             />
           </div>
-          <button className="pix-btn" type="submit" disabled={busy || !keyValue || !zec || !um || !umOk || !zecOk}>Register</button>
+          <button className="pix-btn" type="submit" data-sezs="register-submit" disabled={busy || !keyValue || !zec || !um || !umOk || !zecOk}>Register</button>
           <p className="honest">{note}</p>
         </form>
       </Movement>

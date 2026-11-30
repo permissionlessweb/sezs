@@ -34,15 +34,34 @@ Legend: **T** transcript (YAML + rendered md) · **A** narration audio
 | UI accuracy | `scripts/guides/ui-audit.py --strict` | routes exist, labels exist in app source |
 | Stills | `scripts/guides/capture-shots.py` → `cdp-shot.mjs` | CDP, waits for hydration; `sezs-web` slots only |
 | Raw clips | `scripts/guides/record-video.py` → `cdp-record.mjs` | per-step route clips, ffmpeg concat; gitignored |
+| Trails | `just guide-trail` → `scripts/guides/trail-capture.py` → `trail-run.mjs` | deterministic actions, `data-sezs` selectors, capabilities, trace under `e2e-artifacts/trails/` |
 | Video | `just guide-render` → `e2e/walkthroughs` (Remotion) | designed 1080p30 two-column render; gitignored |
 | Human takes | `just studio-serve` | browser `MediaRecorder`; manual |
 
+## Trails
+
+`trails/guides/<id>/trail.yaml` replays the clicks a person makes, keyed by the
+same step ids as the narration. `scripts/guides/trail-audit.py --strict` runs
+in CI and fails when a narration step loses its trail, a selector disappears
+from the app source, or a capability name is misspelled.
+
+| Guide | Trail | Runs now | Explicit skips |
+| --- | --- | --- | --- |
+| `registration-and-purchase` | full | tickets → tier → quantity → checkout → invoice → pay → poll → ticket QR | artist register steps need a coordinator key; invoice steps need `SEZS_SPLASH=1` |
+| `usher-check-in` | full | guest ticket QR | door steps need an usher session, the contract, a ticket URI, and Zafu |
+
+A skipped step writes its reason into the trace and leaves the guide slot
+unchanged, so a render cannot show a screen the product would not show. The
+payment action records whether it used the backend sink (`dev-paid-sink`) or a
+real chain payer (`payer-cmd`); it never claims the second when it ran the
+first.
+
 ## Gaps, in priority order
 
-1. **Scripted interactions.** Capture navigates and waits; it does not pick a
-   tier, pay, or scan. Those actions are proven headlessly by the Rust parity
-   tests and `user-journeys`, but not filmed. Next layer: a per-guide action
-   script (`click: text`, `type:`, `wait:`) executed over CDP before capture.
+1. **Trails cover two guides.** The engine exists and both core flows have a
+   trail; the other nine guides still need one. The largest missing pieces are
+   a usher sign-in path the browser can reuse (the door trail is gated on it)
+   and a chain payer command for `pay` (the sink path is wired).
 2. **Coverage of stills/video.** Two guides have stills; all 11 render as
    designed video, but the right column is "Capture pending" wherever a slot
    is not `captured`. `capture-shots.py --all` fills the app-facing ones;

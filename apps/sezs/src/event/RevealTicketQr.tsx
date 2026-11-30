@@ -68,7 +68,7 @@ export const RevealTicketQr = ({ value, label = 'Ticket' }: Props) => {
       {on && value ? (
         <div className="ticket-reveal-qr">
           <TicketQr value={value} label={label} />
-          <button type="button" className="pix-btn ghost" onClick={hide}>
+          <button type="button" className="pix-btn ghost" data-sezs="ticket-hide" onClick={hide}>
             Hide
           </button>
         </div>
@@ -76,6 +76,7 @@ export const RevealTicketQr = ({ value, label = 'Ticket' }: Props) => {
         <button
           type="button"
           className="pix-btn ticket-reveal-btn"
+          data-sezs="ticket-reveal"
           aria-pressed={false}
           onClick={show}
           onPointerDown={onPointerDown}

@@ -184,6 +184,8 @@ export const TicketWallet = ({ eventName, eventId }: Props) => {
           <li key={t.commitmentHex}>
             <button
               type="button"
+              data-sezs="ticket-card"
+              data-ticket={t.commitmentHex}
               className={'ticket-card' + (open === t.commitmentHex ? ' is-on' : '')}
               onClick={() => {
                 setOpen(t.commitmentHex)
@@ -215,7 +217,7 @@ export const TicketWallet = ({ eventName, eventId }: Props) => {
           >
             <div className="wallet-modal-bar">
               <h2 id="ticket-detail-title">{eventLabel(active.eventId)}</h2>
-              <button type="button" className="pix-link" onClick={() => setOpen(null)}>
+              <button type="button" className="pix-link" data-sezs="ticket-close" onClick={() => setOpen(null)}>
                 close
               </button>
             </div>
@@ -237,6 +239,7 @@ export const TicketWallet = ({ eventName, eventId }: Props) => {
                   Transfer
                   <input
                     className="field"
+                    data-sezs="ticket-transfer-zid"
                     value={friendPub}
                     onChange={(e) => setFriendPub(e.target.value)}
                     spellCheck={false}
@@ -246,7 +249,7 @@ export const TicketWallet = ({ eventName, eventId }: Props) => {
                     aria-label="Recipient ZID"
                   />
                 </label>
-                <button className="pix-btn ghost" type="submit" disabled={busy}>
+                <button className="pix-btn ghost" type="submit" data-sezs="ticket-transfer-submit" disabled={busy}>
                   Transfer
                 </button>
               </form>

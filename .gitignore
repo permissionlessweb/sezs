@@ -117,6 +117,7 @@ docs/guides/narration/audio/
 docs/guides/studio/index.html
 docs/guides/studio/manifest.json
 docs/guides/studio/media/
+docs/guides/studio/inbox/
 
 # python bytecode
 __pycache__/

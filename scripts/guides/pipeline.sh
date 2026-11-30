@@ -47,6 +47,9 @@ python3 scripts/narration-lint.py docs/guides/narration
 log "ui accuracy (routes + labels against app source)"
 python3 scripts/guides/ui-audit.py --strict
 
+log "trail coverage (narration <-> trail <-> selectors)"
+python3 scripts/guides/trail-audit.py --strict
+
 log "transcripts"
 python3 scripts/guides/transcript.py "${guides[@]}"
 

@@ -111,9 +111,25 @@ Remotion is under the [Remotion License](https://github.com/remotion-dev/remotio
 not MIT; it is free for individuals and teams up to three people and is used
 here as an individual, open-source complement to the app (documentation only).
 
-None of these clicks through a flow yet. Acceptance for the next layer is in
-[`FLOW-COVERAGE.md`](FLOW-COVERAGE.md): a per-guide action script run before
-capture, so the video shows the payment and the scan, not just the page.
+`guide-shots` is the route-level fallback: it opens each step's page and films
+it. `guide-trail` is the interaction layer: a recipe in
+[`trails/guides/`](../trails/README.md) replays the actual clicks (pick a rail,
+set quantity, open checkout, request the invoice, poll, reveal the ticket QR)
+through `data-sezs` selectors, then writes the still for every slot that ran.
+Steps needing a capability this machine lacks (a chain session, an usher
+cookie, a coordinator key) are recorded as explicit skips with the reason, and
+their slots are left untouched, so nothing is staged.
+
+```bash
+just guide-trail --list                                  # capabilities here
+just guide-trail --guide registration-and-purchase       # real clicks
+just guide-trail --guide usher-check-in --viewport both
+just e2e-chain                                           # loopback Terp session
+```
+
+Trail coverage and selectors are checked in CI (`trail-audit.py --strict`), so
+a narration step cannot silently lose its actions. Remaining gaps are in
+[`FLOW-COVERAGE.md`](FLOW-COVERAGE.md).
 
 ## Studio
 

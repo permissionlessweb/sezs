@@ -1,0 +1,82 @@
+# Trail: check in at the door (usher-check-in)
+#
+# Step ids match docs/guides/narration/usher-check-in.yaml.
+#
+# checkin-02 buys a real ticket in this browser profile, so the QR the guest
+# holds is real and the same ticket is present for the door steps. That is the
+# shortest honest route: no seeded ticket record, no hand-written QR.
+#
+# The door only renders for a signed-in usher whose address is on the event
+# usher group, and the consume is an on-chain action. Those steps carry
+# capabilities and are recorded as explicit skips when the session cannot
+# supply them:
+#
+#   SEZS_TRAIL_COOKIE   session cookie for a signed-in usher
+#   SEZS_TRAIL_ZAFU=1   a wallet is attached to approve the consume
+#
+#   SEZS_TRAIL_CAPS=server,splash,chain,contract,usher,zafu \
+#     just guide-trail --guide usher-check-in
+
+guide: usher-check-in
+title: Check in at the door
+base_url: http://127.0.0.1:3051
+steps:
+  - id: checkin-02
+    requires: [splash]
+    actions:
+      - goto: /tickets
+      - waitFor: "[data-sezs='tickets-rail-zec']"
+      - click: "[data-sezs='tickets-rail-zec']"
+      - waitFor: "#ticket-qty"
+      - click: "[data-sezs='checkout-open']"
+      - waitFor: "[data-checkout-modal='open']"
+      - click: "[data-sezs='checkout-start']"
+      - waitFor: "[data-pay-panel]"
+      - pay:
+          rail: zec
+      - click: "[data-sezs='checkout-poll']"
+      - waitText: Payment is on the guest list
+      - goto: /ticket
+      - waitFor: "[data-sezs='ticket-card']"
+      - click: "[data-sezs='ticket-card']"
+      - waitFor: "[data-sezs='ticket-reveal']"
+      - click: "[data-sezs='ticket-reveal']"
+      - extract:
+          name: ticketQr
+          expr: "(() => { const raw = localStorage.getItem('sezs-ticket-v2'); if (!raw) return ''; const t = (JSON.parse(raw).tickets || []).at(-1); return t ? (t.qr || '') : ''; })()"
+
+  - id: checkin-03
+    requires: [usher]
+    actions:
+      - goto: /check-in
+      - waitFor: "[data-sezs='check-in-photo']"
+
+  - id: checkin-04
+    requires: [usher]
+    actions:
+      - upload:
+          selector: "input[type=file]"
+          name: guest-ticket.txt
+          content: "{{var.ticketQr}}"
+      - waitFor: "[data-sezs='check-in-authorize'], [data-door-note]"
+
+  - id: checkin-05
+    requires: [usher]
+    actions:
+      - waitFor: "[data-sezs='check-in-authorize']"
+
+  - id: checkin-06
+    requires: [usher, zafu]
+    actions:
+      - click: "[data-sezs='check-in-authorize']"
+
+  - id: checkin-07
+    requires: [usher, zafu]
+    actions:
+      - waitText: Admitted
+
+  - id: checkin-08
+    requires: [usher, zafu]
+    actions:
+      - waitFor: "[data-sezs='check-in-next']"
+      - click: "[data-sezs='check-in-next']"

@@ -75,12 +75,12 @@ const copyText = async (value: string) => {
   }
 }
 
-const CopyRow = ({ label, value }: { label: string; value: string }) => {
+const CopyRow = ({ label, value, field }: { label: string; value: string; field?: string }) => {
   const [copied, setCopied] = useState(false)
   return (
     <p className="ledger-line pay-copy-row">
       <span>{label}</span>
-      <span className="mono break">{value}</span>
+      <span className="mono break" data-pay-field={field}>{value}</span>
       <button
         type="button"
         className="pix-link"
@@ -106,6 +106,7 @@ export const PayDetails = ({ uri, memo, dest }: { uri?: string | null; memo: str
       <button
         type="button"
         className="pix-link"
+        data-sezs="pay-details-toggle"
         aria-expanded={open}
         aria-controls={bodyId}
         onClick={() => setOpen((v) => !v)}
@@ -114,8 +115,8 @@ export const PayDetails = ({ uri, memo, dest }: { uri?: string | null; memo: str
       </button>
       {open ? (
         <div id={bodyId}>
-          {uri ? <CopyRow label="ZIP-321" value={uri} /> : dest ? <CopyRow label="Destination" value={dest} /> : null}
-          <CopyRow label="Memo" value={memo} />
+          {uri ? <CopyRow label="ZIP-321" value={uri} field="uri" /> : dest ? <CopyRow label="Destination" value={dest} field="dest" /> : null}
+          <CopyRow label="Memo" value={memo} field="memo" />
         </div>
       ) : null}
     </div>
@@ -356,14 +357,14 @@ export const CheckoutPanel = ({ rail, tier, eventId, eventName, qty = 1 }: Props
     <div className="panel ticket-panel checkout-panel">
       <h3 className="panel-heading">{rail === 'zec' ? 'Shielded ZEC' : 'Shielded Penumbra'} · {price}{batch.length > 1 ? ` · ${Math.min(batchIx + 1, batch.length)} of ${batch.length}` : count > 1 && !invoice ? ` · ${count}` : ''}</h3>
       {!invoice ? (
-        <button className="pix-btn" type="button" disabled={busy} onClick={start}>
+        <button className="pix-btn" type="button" data-sezs="checkout-start" disabled={busy} onClick={start}>
           {busy ? 'Working…' : rail === 'zec' ? 'Make a ZEC request for Zafu' : 'Make a Penumbra request'}
         </button>
       ) : (
         <>
           {invoice ? <PayStatus step={step} /> : null}
           {!paid && rail === 'zec' && invoice.uri ? (
-            <div className="pay-qr-block">
+            <div className="pay-qr-block" data-pay-panel={rail} data-pay-commitment={invoice.commitment}>
               <TicketQr value={invoice.uri} label="ZIP-321 payment request" />
               <PayDetails uri={invoice.uri} memo={invoice.memo} />
               <a className="pix-btn" href={invoice.uri}>
@@ -371,7 +372,7 @@ export const CheckoutPanel = ({ rail, tier, eventId, eventName, qty = 1 }: Props
               </a>
             </div>
           ) : !paid ? (
-            <div className="pay-qr-block">
+            <div className="pay-qr-block" data-pay-panel={rail} data-pay-commitment={invoice.commitment}>
               <PayDetails dest={invoice.dest} memo={invoice.memo} />
               <button className="pix-btn" type="button" onClick={onPenumbra}>
                 Connect a Penumbra provider
@@ -384,7 +385,7 @@ export const CheckoutPanel = ({ rail, tier, eventId, eventName, qty = 1 }: Props
             </p>
           ) : (
             <div className="cta-row">
-              <button className="pix-btn" type="button" disabled={busy} onClick={onPoll}>
+              <button className="pix-btn" type="button" data-sezs="checkout-poll" disabled={busy} onClick={onPoll}>
                 Check for payment
               </button>
             </div>
@@ -401,6 +402,7 @@ export const CheckoutPanel = ({ rail, tier, eventId, eventName, qty = 1 }: Props
           <button
             className="pix-btn ghost"
             type="button"
+            data-sezs="checkout-again"
             disabled={busy}
             onClick={() => {
               setInvoice(null)

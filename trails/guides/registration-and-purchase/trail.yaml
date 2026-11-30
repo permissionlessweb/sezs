@@ -1,0 +1,91 @@
+# Trail: buy a guest ticket (registration-and-purchase)
+#
+# A deterministic recipe for the guest purchase flow: the same clicks a guest
+# makes, against the running app (and the loopback session when available).
+# Step ids match docs/guides/narration/registration-and-purchase.yaml.
+#
+#   just guide-trail GUIDE=registration-and-purchase
+#
+# `pay` uses the backend's `/sezs/v2/paid` sink (the same contract the e2e
+# suite exercises). To pay with a real chain wallet instead, set
+# SEZS_TRAIL_PAY_CMD to a command that spends the on-screen invoice; the trace
+# records which path ran. Steps needing a coordinator-issued registration key
+# are skipped unless SEZS_TRAIL_REGISTER_KEY is set.
+
+guide: registration-and-purchase
+title: Buy a ticket
+base_url: http://127.0.0.1:3051
+steps:
+  - id: purchase-02
+    expect: Choose a payment method
+    actions:
+      - goto: /tickets
+      - waitFor: "[data-sezs='tickets-rail-zec']"
+
+  - id: purchase-03
+    actions:
+      - click: "[data-sezs='tickets-rail-zec']"
+      - waitFor: "#ticket-qty"
+      - fill:
+          selector: "#ticket-qty"
+          value: "1"
+
+  - id: purchase-04
+    actions:
+      - click: "[data-sezs='checkout-open']"
+      - waitFor: "[data-checkout-modal='open']"
+
+  - id: purchase-05
+    requires: [splash]
+    actions:
+      - click: "[data-sezs='checkout-start']"
+      - waitFor: "[data-pay-panel]"
+      - scroll: top
+      - waitMs: 250
+
+  - id: purchase-06
+    requires: [splash]
+    actions:
+      - click: "[data-sezs='pay-details-toggle']"
+      - waitFor: "[data-pay-field='memo']"
+      - scroll: "[data-pay-field='memo']"
+
+  - id: purchase-07
+    requires: [splash]
+    actions:
+      - pay:
+          rail: zec
+      - click: "[data-sezs='checkout-poll']"
+      - waitText: Payment is on the guest list
+      - scroll: top
+
+  - id: purchase-08
+    actions:
+      - goto: /ticket
+      - waitFor: "[data-sezs='ticket-card']"
+      - click: "[data-sezs='ticket-card']"
+      - waitFor: "[data-sezs='ticket-reveal']"
+      - click: "[data-sezs='ticket-reveal']"
+
+  - id: purchase-09
+    requires: [register-key]
+    actions:
+      - goto: /register
+      - waitFor: "[data-sezs='register-key']"
+      - fill:
+          selector: "[data-sezs='register-key']"
+          value: "{{env.SEZS_TRAIL_REGISTER_KEY}}"
+      - fill:
+          selector: "[data-sezs='register-name']"
+          value: "Artist vendor"
+
+  - id: purchase-10
+    requires: [register-key, payout-addresses]
+    actions:
+      - fill:
+          selector: "[data-sezs='register-zec']"
+          value: "{{env.SEZS_TRAIL_PAYOUT_ZEC}}"
+      - fill:
+          selector: "[data-sezs='register-um']"
+          value: "{{env.SEZS_TRAIL_PAYOUT_UM}}"
+      - click: "[data-sezs='register-submit']"

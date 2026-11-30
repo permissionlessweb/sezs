@@ -349,10 +349,10 @@ export const UsherDoor = () => {
         <>
           <video ref={videoRef} className="usher-cam" playsInline muted />
           <div className="cta-row">
-            <button className="pix-btn" type="button" disabled={busy} onClick={() => void startCamera()}>
+            <button className="pix-btn" type="button" data-sezs="check-in-open-camera" disabled={busy} onClick={() => void startCamera()}>
               Open camera
             </button>
-            <label className="pix-btn ghost scan-label">
+            <label className="pix-btn ghost scan-label" data-sezs="check-in-photo">
               Scan a ticket photo
               <input
                 type="file"
@@ -373,14 +373,14 @@ export const UsherDoor = () => {
       {stage === 'proving' ? <p className="muted">Building the door proof…</p> : null}
       {stage === 'authorize' && payload ? (
         <p className="halo-act">
-          <button className="pix-btn" type="button" disabled={busy} onClick={() => void authorize()} data-usher-authorize>
+          <button className="pix-btn" type="button" data-sezs="check-in-authorize" disabled={busy} onClick={() => void authorize()} data-usher-authorize>
             Authorize with Zafu
           </button>
         </p>
       ) : null}
       {proveMs != null ? <p className="muted">Proved in {proveMs} ms on this device.</p> : null}
       {stage === 'done' ? (
-        <button className="pix-btn ghost" type="button" onClick={reset}>
+        <button className="pix-btn ghost" type="button" data-sezs="check-in-next" onClick={reset}>
           Next guest
         </button>
       ) : null}

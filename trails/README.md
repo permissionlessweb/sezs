@@ -1,0 +1,113 @@
+# Trails
+
+A trail is the deterministic half of a guide: the ordered actions a person
+takes on a surface, written once and replayed against the real app. The
+narration says what to do; the trail does it; the capture records what
+happened. Step ids are shared, so a still, a clip, a spoken line, and a trail
+step always refer to the same moment.
+
+```
+trails/guides/<guide-id>/trail.yaml    actions, keyed by narration step id
+docs/guides/narration/<guide-id>.yaml  spoken line, route, slots, audio
+docs/guides/shots/<guide-id>/          stills produced by a trail run
+```
+
+This follows the unified `trail.yaml` shape from
+[`docs/specs/GUIDES-AND-DEMO-ENGINE.md`](../docs/specs/GUIDES-AND-DEMO-ENGINE.md)
+(the Trailblaze/Block pattern), but the runner here is a small CDP client so it
+needs no JVM, no Playwright package, and no LLM. A trail is a recipe, not a
+recording: the same file replays on CI and on a workstation.
+
+## Run
+
+```bash
+just guide-trail --guide registration-and-purchase
+just guide-trail --guide usher-check-in --viewport both
+just guide-trail --list                 # capabilities on this machine
+```
+
+The app must be up on `:3051` and the backend on `:3058`. For the on-chain and
+usher steps, bring up the loopback session first (Terp, optional Zakura/Zcash
+regtest, Penumbra):
+
+```bash
+just e2e-chain          # spawn/reuse the loopback session
+just guide-session up   # same session script, explicit
+```
+
+Nothing here joins a public network. The session script refuses non-loopback
+binds and public endpoints by name.
+
+## Schema
+
+```yaml
+guide: registration-and-purchase
+title: Buy a ticket
+base_url: http://127.0.0.1:3051
+steps:
+  - id: purchase-03            # must match the narration step id
+    requires: [splash]         # capabilities; absent -> explicit skip
+    expect: Choose a payment method
+    actions:
+      - goto: /tickets
+      - click: "[data-sezs='tickets-rail-zec']"
+      - fill: {selector: "#ticket-qty", value: "1"}
+```
+
+Actions: `goto`, `click`, `fill`, `press`, `waitFor`, `waitText`, `waitMs`,
+`scroll`, `upload`, `pay`, `eval`, `shot`. `{{env.NAME}}` in any value is
+filled from the environment; a missing variable is a loud failure, not a
+silent empty string.
+
+## Capabilities and honest skips
+
+The capture probes what this machine can actually do and passes the set to the
+runner. A step that needs something absent is recorded as **skipped**, with the
+reason, and no still is marked captured for it.
+
+| Capability | Probe | Needed for |
+| --- | --- | --- |
+| `server` | `/sezs/session/health` answers | invoices, paid state |
+| `splash` | `SEZS_SPLASH=1` (app built with `NEXT_PUBLIC_SEZS_SPLASH=1`) | live checkout |
+| `chain` | Terp RPC on `127.0.0.1:26657` | consume, payroll |
+| `contract` | session `terp-boot.json` names an event contract | role-gated door |
+| `usher` | `SEZS_TRAIL_COOKIE` set | door panel |
+| `ticket-uri` | `SEZS_TRAIL_TICKET_URI` set | scan step |
+| `register-key` | `SEZS_TRAIL_REGISTER_KEY` set | artist registration |
+| `payout-addresses` | `SEZS_TRAIL_PAYOUT_ZEC`/`_UM` set | artist registration |
+| `zafu` | `SEZS_TRAIL_ZAFU=1` | approve the consume in a wallet |
+
+## Payment
+
+`pay` reads the on-screen invoice (`data-pay-commitment`, `data-pay-panel`) and
+posts it to the backend's `/sezs/v2/paid` sink, which is the same contract the
+`user-journeys` e2e suite exercises. That run is recorded in the trace as
+`dev-paid-sink`. To pay with a real local chain wallet instead, set
+`SEZS_TRAIL_PAY_CMD`: the command receives `SEZS_PAY_COMMITMENT`,
+`SEZS_PAY_RAIL`, `SEZS_PAY_URI`, `SEZS_PAY_MEMO`, `SEZS_PAY_DEST`, and
+`SEZS_PAY_TXID`, and the trace records `payer-command`. A render never claims a
+chain payment it did not make.
+
+## Selectors
+
+Trails bind to `data-sezs` attributes, not copy or DOM order. Ids name a role,
+not a position, and never include event data. Add one in the same change as the
+first trail that uses it. Current set:
+
+| Surface | Ids |
+| --- | --- |
+| Tickets | `tickets-rail-<rail>`, `tickets-rail-door`, `tickets-qty`, `tickets-qty-up/down`, `checkout-open`, `checkout-close` |
+| Checkout | `checkout-start`, `checkout-poll`, `checkout-again`, `pay-details-toggle`, `data-pay-panel`, `data-pay-commitment`, `data-pay-field` |
+| Ticket page | `ticket-card`, `ticket-close`, `ticket-reveal`, `ticket-hide`, `ticket-transfer-zid`, `ticket-transfer-submit` |
+| Door | `check-in-open-camera`, `check-in-photo`, `check-in-authorize`, `check-in-next`, `data-door-note` |
+| Register | `register-key`, `register-name`, `register-zec`, `register-um`, `register-submit` |
+
+## What a run writes
+
+- `e2e-artifacts/trails/<guide>-<viewport>.json` — per-step ok/skip/fail, timing,
+  the payment path used, and the still path.
+- `docs/guides/shots/<guide>/<step>-<device>.png` — only for steps that ran, and
+  only for matching `still-screenshot` slots; the YAML slot becomes `captured`.
+- `docs/guides/video/<guide>-<viewport>-trail.mp4` with `--video` — the raw
+  fallback. The designed film is the Remotion render (`just guide-render`),
+  which consumes the same stills.

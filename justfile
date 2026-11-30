@@ -387,6 +387,16 @@ guide-shots *args:
 guide-video *args:
     python3 "{{root}}/scripts/guides/record-video.py" {{args}}
 
+# Replay a deterministic trail (trails/guides/<id>/trail.yaml) against the app
+# and fill the guide's still slots with what the run actually showed.
+guide-trail *args:
+    python3 "{{root}}/scripts/guides/trail-capture.py" {{args}}
+
+# Loopback session (Terp + optional Zakura/Zcash regtest + Penumbra). Reuses
+# scripts/env/sezs_session_env.sh; loopback only, never a public endpoint.
+guide-session action="status":
+    SEZS_APP="{{root}}/apps/sezs" bash "{{root}}/scripts/env/sezs_session_env.sh" {{action}}
+
 # ZIP-style specs: typecheck and simulate Quint models (P1, P2, P3).
 # Symbolic verify (`quint verify`) needs Apalache and is optional.
 specs-quint:
