@@ -1,0 +1,262 @@
+schema_version: 1.1.0
+id: cancel-and-refund
+title: Cancel or refund a ticket
+status: complete
+audience: A guest who bought a ticket and cannot attend, before the door.
+prerequisites:
+- A paid ticket stored on this device.
+- The ticket has not been admitted at the door.
+user_constraints:
+- A refund returns 80% of the paid amount; 20% is kept as a processing fee.
+- A paid ticket cannot be cancelled for free. Cancelling is only for an unpaid invoice.
+- One refund per ticket. The ticket is invalid after a refund.
+- A refund goes to the original payment path, not to a name on a door list.
+- Do not print a ticket secret or a refund token on a frame.
+flow_graph: docs/flows/surfaces/cancel-and-refund.mmd
+surfaces:
+- apps/sezs/pages/ticket.tsx
+- apps/sezs/src/event/TicketWallet.tsx
+- apps/sezs/src/ticketing (refund terms)
+event:
+  name: Speak-Ez Sessions
+  venue: the venue
+  source: event record
+timing:
+  estimated_speech_seconds: 51.0
+  words_per_minute: 140
+  notes: Estimate at 140 words each minute. Adjust after the human take.
+audio:
+  tts:
+    status: draft
+    engine: sayit
+    voice: kokoro-bf16
+    path: docs/guides/narration/audio/cancel-and-refund/tts/
+    notes: Leave empty until a local offline TTS take is rendered.
+  human:
+    status: pending
+    engine: human
+    voice: null
+    path: docs/guides/narration/audio/cancel-and-refund/human/
+    notes: Human take wins over the draft when present.
+steps:
+- id: refund-intro
+  status: complete
+  role: intro
+  gap: null
+  narration_ste: You're the guest holding a paid ticket you cannot use, and the door has not seen it yet.
+    This guide refunds it and tells you exactly what comes back.
+  on_screen_action: Title card
+  producer_note: null
+  flow_node: Ticket
+  trail_step: null
+  expected_ui:
+    route: null
+    title: the event
+    visible_labels: []
+  video_slots:
+  - id: refund-intro-title
+    type: title-card
+    source_app: sezs-titles
+    source_device: title-card
+    duration_seconds: 3.0
+    path: docs/guides/shots/cancel-and-refund/refund-intro-title.svg
+    status: placeholder
+    capture_checklist:
+    - 'Set the card in the product type: guide title and step id.'
+    - 'Use the dark field background #07070a and hot accent #ffb347.'
+    - Do not put a seeded event name or a list price on the card.
+  transitions: []
+  estimated_speech_seconds: 8.0
+  word_count: 26
+  audio_render:
+    tts_path: docs/guides/narration/audio/cancel-and-refund/tts/refund-intro.aiff
+    human_path: docs/guides/narration/audio/cancel-and-refund/human/refund-intro.wav
+    take: null
+- id: refund-02
+  status: complete
+  narration_ste: Open your ticket page on the device that holds the ticket. Select the ticket to open
+    its details.
+  on_screen_action: Open /ticket and select the ticket
+  flow_node: Ticket
+  trail_step: trails/guides/cancel-and-refund/trail.yaml#refund-02
+  expected_ui:
+    route: /ticket
+    title: Tickets · the event
+    visible_labels:
+    - Your ticket
+    - unused
+  video_slots:
+  - id: refund-02-web-mobile
+    type: still-screenshot
+    source_app: sezs-web
+    source_device: web-mobile-390
+    duration_seconds: 5
+    path: docs/guides/shots/cancel-and-refund/refund-02-web-mobile-390.png
+    status: captured
+    capture_checklist:
+    - Open the purchased ticket on a 390px viewport.
+  - id: refund-02-web-desktop
+    type: still-screenshot
+    source_app: sezs-web
+    source_device: web-desktop-1440
+    duration_seconds: 5
+    path: docs/guides/shots/cancel-and-refund/refund-02-web-desktop-1440.png
+    status: captured
+    capture_checklist:
+    - Open the purchased ticket on a 1440px viewport.
+  transitions: []
+  estimated_speech_seconds: 7.0
+  word_count: 18
+  audio_render:
+    tts_path: docs/guides/narration/audio/cancel-and-refund/tts/refund-02.aiff
+    human_path: docs/guides/narration/audio/cancel-and-refund/human/refund-02.wav
+    take: null
+- id: refund-03
+  status: complete
+  narration_ste: Select Request refund. You need an unused ticket, and you use the refund capability you
+    got at purchase.
+  on_screen_action: Select Request refund
+  flow_node: Ticket
+  trail_step: trails/guides/cancel-and-refund/trail.yaml#refund-02
+  expected_ui:
+    route: /ticket
+    title: Tickets · the event
+    visible_labels:
+    - Request refund
+    - Refund policy
+  video_slots:
+  - id: refund-03-web-mobile
+    type: still-screenshot
+    source_app: sezs-web
+    source_device: web-mobile-390
+    duration_seconds: 5
+    path: docs/guides/shots/cancel-and-refund/refund-03-web-mobile-390.png
+    status: captured
+    capture_checklist:
+    - Open the refund terms panel on a 390px viewport.
+  - id: refund-03-web-desktop
+    type: still-screenshot
+    source_app: sezs-web
+    source_device: web-desktop-1440
+    duration_seconds: 5
+    path: docs/guides/shots/cancel-and-refund/refund-03-web-desktop-1440.png
+    status: captured
+    capture_checklist:
+    - Open the refund terms panel on a 1440px viewport.
+  transitions: []
+  estimated_speech_seconds: 8.0
+  word_count: 24
+  audio_render:
+    tts_path: docs/guides/narration/audio/cancel-and-refund/tts/refund-03.aiff
+    human_path: docs/guides/narration/audio/cancel-and-refund/human/refund-03.wav
+    take: null
+- id: refund-04
+  status: complete
+  narration_ste: Read the split before you confirm. You get 80% back. The other 20% is kept as the processing
+    fee, and the server computes it, so the page cannot change it.
+  on_screen_action: Read the 80/20 split and confirm
+  flow_node: Ticket
+  trail_step: trails/guides/cancel-and-refund/trail.yaml#refund-02
+  expected_ui:
+    route: /ticket
+    title: Tickets · the event
+    visible_labels:
+    - Confirm refund (80% back)
+    - Keep the ticket
+  video_slots:
+  - id: refund-04-web-mobile
+    type: still-screenshot
+    source_app: sezs-web
+    source_device: web-mobile-390
+    duration_seconds: 5
+    path: docs/guides/shots/cancel-and-refund/refund-04-web-mobile-390.png
+    status: captured
+    capture_checklist:
+    - Show the confirmation with the 80% button.
+  - id: refund-04-web-desktop
+    type: still-screenshot
+    source_app: sezs-web
+    source_device: web-desktop-1440
+    duration_seconds: 5
+    path: docs/guides/shots/cancel-and-refund/refund-04-web-desktop-1440.png
+    status: captured
+    capture_checklist:
+    - Show the confirmation with the 80% button.
+  transitions: []
+  estimated_speech_seconds: 10.0
+  word_count: 30
+  audio_render:
+    tts_path: docs/guides/narration/audio/cancel-and-refund/tts/refund-04.aiff
+    human_path: docs/guides/narration/audio/cancel-and-refund/human/refund-04.wav
+    take: null
+- id: refund-05
+  status: complete
+  narration_ste: Select Confirm refund. The page shows the amount returned and the fee kept. The ticket
+    now shows refunded, and it cannot open the door.
+  on_screen_action: Confirm and read the result
+  flow_node: Ticket
+  trail_step: trails/guides/cancel-and-refund/trail.yaml#refund-02
+  expected_ui:
+    route: /ticket
+    title: Tickets · the event
+    visible_labels:
+    - Refunded
+    - processing fee
+  video_slots:
+  - id: refund-05-web-mobile
+    type: still-screenshot
+    source_app: sezs-web
+    source_device: web-mobile-390
+    duration_seconds: 5
+    path: docs/guides/shots/cancel-and-refund/refund-05-web-mobile-390.png
+    status: captured
+    capture_checklist:
+    - Show the refund result with the amount and fee.
+  - id: refund-05-web-desktop
+    type: still-screenshot
+    source_app: sezs-web
+    source_device: web-desktop-1440
+    duration_seconds: 5
+    path: docs/guides/shots/cancel-and-refund/refund-05-web-desktop-1440.png
+    status: captured
+    capture_checklist:
+    - Show the refund result with the amount and fee.
+  transitions: []
+  estimated_speech_seconds: 9.0
+  word_count: 26
+  audio_render:
+    tts_path: docs/guides/narration/audio/cancel-and-refund/tts/refund-05.aiff
+    human_path: docs/guides/narration/audio/cancel-and-refund/human/refund-05.wav
+    take: null
+- id: refund-outro
+  status: complete
+  role: outro
+  gap: null
+  narration_ste: You can do this once. After the door admits the ticket, no refund runs. If you never
+    paid, you cancel the invoice without a fee.
+  on_screen_action: End card
+  producer_note: null
+  trail_step: null
+  flow_node: Refunded
+  expected_ui:
+    route: null
+    title: the event
+    visible_labels: []
+  video_slots:
+  - id: refund-outro-title
+    type: title-card
+    source_app: sezs-titles
+    source_device: title-card
+    duration_seconds: 3.0
+    path: docs/guides/shots/cancel-and-refund/refund-outro-title.svg
+    status: placeholder
+    capture_checklist:
+    - 'Set the card in the product type: guide title and step id.'
+    - 'Use the dark field background #07070a and hot accent #ffb347.'
+  transitions: []
+  estimated_speech_seconds: 9.0
+  word_count: 27
+  audio_render:
+    tts_path: docs/guides/narration/audio/cancel-and-refund/tts/refund-outro.aiff
+    human_path: docs/guides/narration/audio/cancel-and-refund/human/refund-outro.wav
+    take: null

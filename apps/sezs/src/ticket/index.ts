@@ -36,6 +36,7 @@ export type TicketRecord = {
   commitmentHex: string
   rail: string | null
   invoiceId: string | null
+  refundToken?: string | null
   dest: string | null
   memo: string
   uri: string | null
@@ -43,7 +44,7 @@ export type TicketRecord = {
   sealed?: unknown
   alphaNonce?: string | null
   bundleB64?: string | null
-  status?: 'unused' | 'consumed' | 'transferred'
+  status?: 'unused' | 'consumed' | 'transferred' | 'refunded'
   paidAt?: number | null
   transferredTo?: string | null
 }
@@ -54,6 +55,7 @@ export const ticketRecord = (opts: {
   eventId?: string
   rail?: string | null
   invoiceId?: string | null
+  refundToken?: string | null
   invoiceNonce?: string | null
   dest?: string | null
   memo?: string

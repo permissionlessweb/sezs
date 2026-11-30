@@ -22,7 +22,7 @@ Legend: **T** transcript (YAML + rendered md) · **A** narration audio
 | Onramp: Gemini | `onramp-zec-gemini` | ok | ok | n/a | n/a | — | same |
 | Onramp: peer.xyz | `onramp-zec-peer` | ok | ok | n/a | n/a | — | same; ZEC offers vary by day |
 | Email sign-in | `email-sign-in` | ok | gap | gap | gap | `email_parity`, `user-journeys` (email leg) | trail opens the form and requests a code; verifying needs the dev outbox code |
-| Cancel / refund and P3 | — | gap | gap | gap | gap | `p3_*`, `user-journeys` | backend only (`/sezs/v2/refund`); no ticket control or page to show |
+| Cancel / refund and P3 | `cancel-and-refund` | ok | gap | ok | gap | `p3_*`, `user-journeys` | 80% back / 20% fee; capability-gated; UI + trail exist, TTS/video pending |
 | Private auction | — | gap | gap | gap | gap | — | SEZS-0007 unimplemented; nothing to show |
 
 ## Artifact pipeline
@@ -48,7 +48,8 @@ from the app source, or a capability name is misspelled.
 | Guide | Steps | Runs without extra capability | Explicit skips |
 | --- | --- | --- | --- |
 | `registration-and-purchase` | 9 | tickets → tier → quantity → checkout → invoice → pay → poll → ticket QR | artist register needs a coordinator key; invoice needs `SEZS_SPLASH=1` |
-| `usher-check-in` | 7 | buys a real ticket, reveals its QR | door needs `usher`, a live contract, `zafu` |
+| `usher-check-in` | 7 | buys a real ticket, reveals its QR, and runs the whole door with `--staff` | none in the lab path; production needs Zafu for the consume signature |
+| `cancel-and-refund` | 4 | buys a ticket, opens refund terms, confirms, reads 80/20 result | invoice needs `SEZS_SPLASH=1` |
 | `email-sign-in` | 4 | /keys → Email → email field → request a code | verify needs the dev outbox code (`email-code`) |
 | `install` | 2 | /keys sign-in surface | Zafu adapter needs `zafu` |
 | `ticket-transfer` | 3 | ticket detail and transfer form | seal step is not reachable on `/ticket` |

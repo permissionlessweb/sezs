@@ -22,9 +22,15 @@ recording: the same file replays on CI and on a workstation.
 
 ```bash
 just guide-trail --guide registration-and-purchase
-just guide-trail --guide usher-check-in --viewport both
+just guide-trail --guide usher-check-in --viewport both --staff
 just guide-trail --list                 # capabilities on this machine
 ```
+
+`--staff` signs the loopback ADR-36 challenge with the session keyring
+(`scripts/guides/staff-session.mjs`), seeds the browser with that session, and
+lets the door run without a wallet extension. The UI path is gated by
+`NEXT_PUBLIC_SEZS_DEV_DOOR=1` and is lab-only; production still requires Zafu
+for the consume signature.
 
 The app must be up on `:3051` and the backend on `:3058`. For the on-chain and
 usher steps, bring up the loopback session first (Terp, optional Zakura/Zcash
@@ -83,6 +89,9 @@ for the other.
 | `zafu` | `SEZS_TRAIL_ZAFU=1` | approve the consume in a wallet |
 
 ## Payment
+
+The JS commitment and the circuit leaf use the same P128Pow5T3 tables
+(`apps/sezs/src/ticket/poseidon-p128.mjs`); the parity test fails if they drift.
 
 `pay` reads the on-screen invoice (`data-pay-commitment`, `data-pay-panel`) and
 posts it to the backend's `/sezs/v2/paid` sink, which is the same contract the

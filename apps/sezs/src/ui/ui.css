@@ -821,6 +821,7 @@ button.artist-name:hover{color:var(--hot);}
 .ticket-st.is-unused{color:var(--core);}
 .ticket-st.is-transferred{color:var(--hot);}
 .ticket-st.is-consumed{color:var(--dim);}
+.ticket-st.is-refunded{color:var(--bad);}
 .ticket-detail{width:min(28rem,92vw);}
 .ticket-detail .admin-badges{margin:.2rem 0 1rem;}
 .ticket-reveal{display:flex;flex-direction:column;align-items:center;gap:.7rem;margin:1rem 0;}

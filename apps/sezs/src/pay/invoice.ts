@@ -22,6 +22,7 @@ export type LabInvoice = {
   leafCount?: number
   phase?: string | null
   txid?: string | null
+  refundToken?: string | null
 }
 
 const headers = { 'content-type': 'application/json' }

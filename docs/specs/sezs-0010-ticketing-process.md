@@ -145,6 +145,20 @@ that omits the leaf, a spent-nullifier of a session-coordinator-authorised
 kind, or a refused consume at the door only) is an Open Issue; whatever
 path is chosen MUST satisfy P3.
 
+Refund terms (v2, `crates/sezs-server`):
+
+- A refund returns 80% of the paid amount. The server keeps 20% as a
+  processing fee (`feeBps = 2000`) and computes both numbers; a client
+  amount is never trusted.
+- The buyer MUST present the refund capability issued once with the
+  invoice. The commitment alone is public (it is on the guest list) and
+  MUST NOT authorize a cancel or refund.
+- A paid ticket MUST NOT be cancelled for free; cancel is only for an
+  unpaid invoice. A refund MUST NOT run after the door admits, and MUST
+  NOT run twice.
+- The payout follows the original payment rail. This process records the
+  split and invalidates the ticket; it does not invent a new destination.
+
 ### Session (staff and holder login)
 
 Session routes:

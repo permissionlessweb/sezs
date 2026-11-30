@@ -186,25 +186,53 @@ test('payroll refuses non-members before touching state', async () => {
 })
 
 test('cancel and refund take a ticket out of the valid set (P3)', async () => {
+  // The refund capability is issued once with the invoice; the public
+  // commitment alone must not authorize a cancel or refund.
   const cancelled = leaf(0xc3)
-  assert.equal((await invoice(cancelled)).body.ok, true)
-  assert.equal((await pay(cancelled, 'tx-journey-cancel')).body.ok, true)
-  const cancel = await post('/sezs/v2/cancel', { commitment: cancelled })
+  const cancelInv = await invoice(cancelled)
+  assert.equal(cancelInv.body.ok, true)
+  const cancelToken = cancelInv.body.invoice.refundToken
+  assert.match(cancelToken, /^[0-9a-f]{64}$/)
+
+  const noToken = await post('/sezs/v2/cancel', { commitment: cancelled })
+  assert.equal(noToken.status, 400, JSON.stringify(noToken.body))
+  assert.equal(noToken.body.error, 'not_owner')
+
+  const cancel = await post('/sezs/v2/cancel', { commitment: cancelled, refundToken: cancelToken })
   assert.equal(cancel.status, 200, JSON.stringify(cancel.body))
   assert.equal(cancel.body.ok, true)
   assert.equal(cancel.body.p3, true)
 
-  const refunded = leaf(0xd4)
-  assert.equal((await invoice(refunded)).body.ok, true)
-  assert.equal((await pay(refunded, 'tx-journey-refund')).body.ok, true)
-  const refund = await post('/sezs/v2/refund', { commitment: refunded })
+  // A paid ticket cannot be cancelled to dodge the refund fee.
+  const paid = leaf(0xd4)
+  const paidInv = await invoice(paid)
+  assert.equal(paidInv.body.ok, true)
+  const token = paidInv.body.invoice.refundToken
+  assert.equal((await pay(paid, 'tx-journey-paid-cancel')).body.ok, true)
+  const freeCancel = await post('/sezs/v2/cancel', { commitment: paid, refundToken: token })
+  assert.equal(freeCancel.status, 400, JSON.stringify(freeCancel.body))
+  assert.equal(freeCancel.body.error, 'use_refund')
+
+  // 80% back / 20% processing fee, server-computed.
+  const notOwner = await post('/sezs/v2/refund', { commitment: paid, refundToken: '00'.repeat(32) })
+  assert.equal(notOwner.status, 400)
+  assert.equal(notOwner.body.error, 'not_owner')
+
+  const refund = await post('/sezs/v2/refund', { commitment: paid, refundToken: token })
   assert.equal(refund.status, 200, JSON.stringify(refund.body))
   assert.equal(refund.body.ok, true)
   assert.equal(refund.body.p3, true)
+  assert.equal(refund.body.feeBps, 2000)
+  assert.equal(refund.body.amountCents, 2000)
+  assert.equal(refund.body.refundCents, 1600)
+  assert.equal(refund.body.feeCents, 400)
 
-  // P3 as specified (SEZS-0010): never valid *and* refunded. The p3 flag on
-  // every disposition is the implementation's own witness.
-  for (const c of [cancelled, refunded]) {
+  // No double refund.
+  const again = await post('/sezs/v2/refund', { commitment: paid, refundToken: token })
+  assert.equal(again.status, 409, JSON.stringify(again.body))
+  assert.equal(again.body.error, 'already_refunded')
+
+  for (const c of [cancelled, paid]) {
     const leaves = await get('/sezs/v2/leaves')
     assert.equal(leaves.body.ok, true)
     assert.equal(typeof leaves.body.root, 'string')

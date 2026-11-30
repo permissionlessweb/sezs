@@ -24,9 +24,11 @@ const compactQrOf = (t: TicketRecord) => {
 }
 
 const shortId = (t: TicketRecord) => (t.commitmentHex || '').slice(0, 8)
-const statusOf = (t: TicketRecord) => (t.status === 'consumed' || t.status === 'transferred' ? t.status : 'unused')
+const statusOf = (t: TicketRecord) =>
+  t.status === 'consumed' || t.status === 'transferred' || t.status === 'refunded' ? t.status : 'unused'
 
-const STATUSES = ['unused', 'consumed', 'transferred'] as const
+const STATUSES = ['unused', 'consumed', 'transferred', 'refunded'] as const
+const usd = (c: number) => `$${(c / 100).toFixed(2)}`
 
 const postEnvelope = async (pub: Record<string, unknown>) => {
   const res = await fetch(apiUrl('/sezs/v2/envelope'), {
@@ -48,6 +50,7 @@ export const TicketWallet = ({ eventName, eventId }: Props) => {
   const [open, setOpen] = useState<string | null>(null)
   const [friendPub, setFriendPub] = useState('')
   const [busy, setBusy] = useState(false)
+  const [refundConfirm, setRefundConfirm] = useState(false)
   const [note, setNote] = useState('')
 
   const refresh = () => setTickets(readTickets() as TicketRecord[])
@@ -125,6 +128,36 @@ export const TicketWallet = ({ eventName, eventId }: Props) => {
     }
   }
 
+  const onRefund = async (t: TicketRecord) => {
+    setBusy(true)
+    setNote('')
+    try {
+      const res = await fetch(apiUrl('/sezs/v2/refund'), {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ commitment: t.commitmentHex, refundToken: t.refundToken }),
+      })
+      const body = (await res.json()) as {
+        ok: boolean
+        error?: string
+        refundCents?: number
+        feeCents?: number
+      }
+      if (!body.ok) throw new Error(body.error || 'The refund was refused.')
+      setTicketStatus(t.commitmentHex, 'refunded')
+      setRefundConfirm(false)
+      setNote(
+        `Refunded ${usd(body.refundCents || 0)}. ${usd(body.feeCents || 0)} was kept as the 20% processing fee.`,
+      )
+      refresh()
+    } catch (e) {
+      setNote(e instanceof Error ? e.message : 'The refund was refused.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   if (!tickets.length) {
     return (
       <div className="ticket-wallet">
@@ -189,6 +222,7 @@ export const TicketWallet = ({ eventName, eventId }: Props) => {
               className={'ticket-card' + (open === t.commitmentHex ? ' is-on' : '')}
               onClick={() => {
                 setOpen(t.commitmentHex)
+                setRefundConfirm(false)
                 setNote('')
               }}
             >
@@ -253,6 +287,45 @@ export const TicketWallet = ({ eventName, eventId }: Props) => {
                   Transfer
                 </button>
               </form>
+            ) : null}
+            {statusOf(active) === 'unused' ? (
+              <div className="ticket-refund">
+                <p className="muted">
+                  Refund policy: 80% back; 20% is kept as a processing fee. Unused tickets only. A refund ends
+                  this ticket.
+                </p>
+                {!refundConfirm ? (
+                  <button
+                    className="pix-btn ghost"
+                    type="button"
+                    data-sezs="ticket-refund"
+                    disabled={busy}
+                    onClick={() => setRefundConfirm(true)}
+                  >
+                    Request refund
+                  </button>
+                ) : (
+                  <div className="row ticket-actions">
+                    <button
+                      className="pix-btn"
+                      type="button"
+                      data-sezs="ticket-refund-confirm"
+                      disabled={busy}
+                      onClick={() => void onRefund(active)}
+                    >
+                      Confirm refund (80% back)
+                    </button>
+                    <button
+                      className="pix-btn ghost"
+                      type="button"
+                      disabled={busy}
+                      onClick={() => setRefundConfirm(false)}
+                    >
+                      Keep the ticket
+                    </button>
+                  </div>
+                )}
+              </div>
             ) : null}
             {note ? <p className="msg">{note}</p> : null}
           </div>

@@ -10,11 +10,11 @@
  * tickets yet, so the switch is safe. The previous SEZS-custom constants
  * (SHA256("sezs-poseidon-pallas-t3-v1"||i)) must not be used for v2 roots.
  *
- * This module is the coordination point with the circuit worker. JS still
- * needs the P128Pow5T3 MDS / round-constant tables ported from halo2_gadgets
- * before browser-side commitments match the circuit; until that port is
- * wired, call sites should import SUITE and treat custom poseidon.mjs as
- * legacy. The local root publisher records the suite name on each publish.
+ * The JS port lives in poseidon-p128.mjs (round constants + MDS generated from
+ * halo2_poseidon), and poseidon.mjs uses the same sponge layout: capacity
+ * L<<64 at state[T-1], output state[0]. The invoice commitment and the circuit
+ * leaf therefore agree; ticket-v2.test.mjs asserts that parity on every run.
+ * The local root publisher records the suite name on each publish.
  */
 export const POSEIDON_SUITE = 'P128Pow5T3'
 export const POSEIDON_T = 3

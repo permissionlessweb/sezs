@@ -2,6 +2,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { loadTicketV2Node, ticketV2WasmAvailable } from './node.mjs'
+import { commitmentOf, doorNullifier, toHex as jsHex } from '../commitment.mjs'
 
 const haveWasm = ticketV2WasmAvailable()
 const t = haveWasm ? loadTicketV2Node() : null
@@ -39,6 +40,17 @@ test('prove, local verify, live + printed consent under rk', async (tt) => {
   const p2 = t.prove({ secret, sku: 'ga', eventId: E, domain: D, leaves })
   assert.equal(hex(p2.nullifier), hex(p.nullifier))
   assert.notEqual(t.consumeFields(p2.bundle).rk, f.rk)
+})
+
+test('JS commitment and nullifier match the circuit suite', async (tt) => {
+  if (!haveWasm) { tt.skip('ticket v2 wasm not built'); return }
+  // The invoice/leaf path is JS; the prover is wasm. They must agree or the
+  // door refuses a ticket the guest paid for.
+  for (let i = 0; i < 4; i += 1) {
+    const secret = t.newSecret()
+    assert.equal(jsHex(commitmentOf(secret, 'ga', E)), hex(t.commitment(secret, 'ga', E)))
+    assert.equal(jsHex(doorNullifier(secret, E)), hex(t.nullifier(secret, E)))
+  }
 })
 
 test('unpaid ticket cannot prove', async (tt) => {

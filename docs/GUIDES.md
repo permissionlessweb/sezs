@@ -129,7 +129,8 @@ their slots are left untouched, so nothing is staged.
 ```bash
 just guide-trail --list                                  # capabilities here
 just guide-trail --guide registration-and-purchase       # real clicks
-just guide-trail --guide usher-check-in --viewport both
+just guide-trail --guide usher-check-in --viewport both --staff
+just guide-trail --guide cancel-and-refund --viewport both
 just e2e-chain                                           # loopback Terp session
 ```
 

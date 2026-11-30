@@ -46,4 +46,5 @@ path = "src/bin/fixture.rs"
 getrandom = { version = "0.4", features = ["sys_rng"] }
 
 [dev-dependencies]
+hex = "0.4"
 sezs-ticket-v2-verify = { path = "../../../contracts/packages/sezs-ticket-v2-verify" }

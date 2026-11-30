@@ -51,6 +51,7 @@ export async function appendPurchase({
             dest: invoice.dest || rec.dest,
             memo: invoice.memo || rec.memo,
             uri: invoice.uri || rec.uri,
+            refundToken: invoice.refundToken || rec.refundToken || null,
           },
           storage,
         )

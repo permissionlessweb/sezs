@@ -1,0 +1,25 @@
+%% Cancel and refund
+%% Curated product flow. Grounded in TicketWallet and the v2 refund handler.
+%% Gaps:
+%% - A refund capability is issued once with the invoice; a ticket rebuilt
+%%   from a watcher hit has no capability and cannot be refunded from the UI.
+%% - The payout itself follows the original payment rail; this page only
+%%   records the split and invalidates the ticket.
+flowchart TB
+
+    Ticket["Paid, unused ticket on /ticket"]:::web --> Open["Open the ticket details"]:::web
+    Open --> Terms["Refund policy: 80% back, 20% fee"]:::web
+    Terms --> Check{"Unused and capability present?"}:::chain
+    Check -->|no capability| Refused["not_owner · refused"]:::gap
+    Check -->|already admitted| Used["cannot_refund · refused"]:::gap
+    Check -->|valid| Server["POST /sezs/v2/refund"]:::chain
+    Server --> Split["Server computes 80% refund / 20% fee"]:::chain
+    Split --> Refunded["Ticket refunded · invalid at the door"]:::web
+    Refunded --> Again["Second refund refused"]:::gap
+
+    classDef guest fill:#0c0c10,stroke:#ffb347,color:#ece6dc
+    classDef usher fill:#101014,stroke:#c4aa78,color:#f7d9a8
+    classDef wallet fill:#0c0c10,stroke:#6b8f71,color:#ece6dc
+    classDef chain fill:#101014,stroke:#6b5a3c,color:#ece6dc
+    classDef gap fill:#1a1010,stroke:#a85a4a,color:#ece6dc
+    classDef web fill:#101014,stroke:#f7d9a8,color:#ece6dc

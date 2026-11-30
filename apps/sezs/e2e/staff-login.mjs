@@ -2,13 +2,13 @@
  * ADR-36 staff login against the loopback splash, using a session keyring
  * coordinator. Production path. Never logs key material.
  */
-import { sessionCoordinator } from './session-coord-sign.mjs'
+import { sessionCoordinator, sessionKey } from './session-coord-sign.mjs'
 
 export const staffLogin = async (
   app = process.env.SEZS_APP || 'http://127.0.0.1:3051',
-  { origin = process.env.SEZS_APP || 'http://127.0.0.1:3051' } = {},
+  { origin = process.env.SEZS_APP || 'http://127.0.0.1:3051', key = '' } = {},
 ) => {
-  const coord = sessionCoordinator()
+  const coord = key ? sessionKey(key) : sessionCoordinator()
   const chRes = await fetch(app + '/sezs/session/challenge', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-sezs-frost': '1' },

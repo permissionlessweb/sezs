@@ -66,17 +66,19 @@ steps:
       - waitFor: "[data-sezs='check-in-authorize']"
 
   - id: checkin-06
-    requires: [usher, zafu]
+    requires: [usher]
     actions:
       - click: "[data-sezs='check-in-authorize']"
 
   - id: checkin-07
-    requires: [usher, zafu]
+    requires: [usher]
     actions:
       - waitText: Admitted
+      - scroll: "[data-door-note]"
 
   - id: checkin-08
-    requires: [usher, zafu]
+    requires: [usher]
     actions:
       - waitFor: "[data-sezs='check-in-next']"
+      - scroll: "[data-sezs='check-in-next']"
       - click: "[data-sezs='check-in-next']"

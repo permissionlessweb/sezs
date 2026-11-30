@@ -6,7 +6,7 @@ import { spawnSync } from 'node:child_process'
 
 import { signAdr036 } from '../src/ble/lab-sign.mjs'
 
-const terpdOf = () => process.env.SEZS_V2_TERPD || `process.env.SEZS_V2_TERPD || process.env.TERPD || 'terpd'`
+const terpdOf = () => process.env.SEZS_V2_TERPD || process.env.TERPD || 'terpd'
 const homeOf = () =>
   process.env.SEZS_V2_KEYRING_HOME ||
   process.env.SEZS_LOCALTERP_HOME ||
@@ -31,16 +31,19 @@ const secretOf = (name) => {
   return Uint8Array.from(hex.match(/../g).map((b) => parseInt(b, 16)))
 }
 
+export const sessionKey = (name) => {
+  const address = addrOf(name)
+  const secret = secretOf(name)
+  if (!address || !secret) throw new Error(`session key ${name} is not available`)
+  return { name, address, sign: (bytes) => signAdr036(address, bytes, secret) }
+}
+
 export const sessionCoordinator = () => {
   for (const name of ['coord', 'curator']) {
-    const address = addrOf(name)
-    const secret = secretOf(name)
-    if (address && secret) {
-      return {
-        name,
-        address,
-        sign: (bytes) => signAdr036(address, bytes, secret),
-      }
+    try {
+      return sessionKey(name)
+    } catch {
+      /* try the next name */
     }
   }
   throw new Error('session coordinator key is not available')

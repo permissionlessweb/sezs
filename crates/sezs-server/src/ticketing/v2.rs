@@ -15,6 +15,10 @@ pub const TREE_DEPTH: u32 = 10;
 pub const CAPACITY: usize = 1 << TREE_DEPTH;
 pub const DEFAULT_EVENT: &str = "speakez-sessions";
 pub const DEFAULT_SKU: &str = "ga";
+/// Refund processing fee, basis points of the paid amount. The server computes
+/// the split; a client-supplied amount is never trusted. 2000 bps = 20%, so a
+/// guest receives 80% back.
+pub const REFUND_FEE_BPS: i64 = 2000;
 pub const LIST_CENTS: i64 = 4000;
 pub const LAB_ZEC: &str = "uregtest1labonlydonotsendrealfunds00000000000000000000000000";
 pub const LAB_UM: &str = "penumbratest1labonlydonotsendrealfunds00000000000000000000000000";
@@ -28,6 +32,30 @@ pub const V2_CORRELATOR_KEYS: &[&str] = &[
     "n",
     "rk",
 ];
+
+/// Split a paid amount into (refund_cents, fee_cents). Floor division keeps
+/// the fee from exceeding its stated rate by a rounding cent.
+pub fn refund_split(amount_cents: i64) -> (i64, i64) {
+    let amount = amount_cents.max(0);
+    let fee = (amount * REFUND_FEE_BPS) / 10_000;
+    (amount - fee, fee)
+}
+
+/// Recompute the circuit commitment from a guest-supplied secret.
+///
+/// The commitment alone is public (it is on the guest list), so cancel/refund
+/// must prove ownership: the holder sends the secret, and the server checks
+/// Poseidon(secret, sku, event) equals the commitment it already has. This
+/// uses the same `sezs-ticket-v2` encode helpers as the prover.
+pub fn commitment_of(secret_hex: &str, sku: &str, event_id: &str) -> Option<String> {
+    let raw = hex::decode(secret_hex.trim().trim_start_matches("0x")).ok()?;
+    let bytes: [u8; 32] = raw.as_slice().try_into().ok()?;
+    let secret = sezs_ticket_v2::secret_from_bytes(bytes);
+    let sku_fp = sezs_ticket_v2::sku_fp(sku).ok()?;
+    let event_fp = sezs_ticket_v2::event_id_fp(event_id).ok()?;
+    let c = sezs_ticket_v2::commitment(secret, sku_fp, event_fp);
+    Some(hex::encode(sezs_ticket_v2::fp_to_le(&c)))
+}
 
 pub fn price_cents(rail: &str) -> i64 {
     let bps = match rail {
@@ -56,6 +84,13 @@ fn dest_ok(rail: &str, dest: &str) -> bool {
         "penumbra" => dest.starts_with("penumbratest1") || dest.starts_with("penumbra1"),
         _ => false,
     }
+}
+
+fn sha256_hex(s: &str) -> String {
+    use sha2::{Digest, Sha256};
+    let mut h = Sha256::new();
+    h.update(s.as_bytes());
+    hex::encode(h.finalize())
 }
 
 fn memo_of(c: &str) -> String {
@@ -111,6 +146,10 @@ pub struct Invoice {
     pub txid: Option<String>,
     #[serde(default, rename = "seenAt")]
     pub seen_at: Option<i64>,
+    /// SHA-256 of the refund capability issued once at invoice creation. The
+    /// token itself is returned to the buyer and never stored here.
+    #[serde(default, rename = "refundTokenHash")]
+    pub refund_token_hash: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -232,6 +271,8 @@ impl TicketV2 {
             .unwrap_or(DEFAULT_SKU)
             .to_string();
         let mut rng = rand::thread_rng();
+        let refund_token = hex::encode(rng.gen::<[u8; 32]>());
+        let refund_token_hash = sha256_hex(&refund_token);
         let inv = Invoice {
             id: format!("inv2-{:x}-{:04x}", now, rng.gen::<u16>()),
             rail: rail.to_string(),
@@ -247,9 +288,14 @@ impl TicketV2 {
             paid_at: None,
             txid: None,
             seen_at: None,
+            refund_token_hash,
         };
         g.invoices.push(inv.clone());
-        serde_json::json!({"ok": true, "invoice": public_invoice(&inv)})
+        let mut public = public_invoice(&inv);
+        // Capability is returned once, at creation. A reused invoice omits it;
+        // the buyer already stored it with the ticket.
+        public["refundToken"] = serde_json::json!(refund_token);
+        serde_json::json!({"ok": true, "invoice": public})
     }
 
     pub fn mark_paid(
@@ -423,6 +469,9 @@ impl TicketV2 {
                 paid_at: Some(now),
                 txid: txid.map(|s| s.to_string()),
                 seen_at: None,
+                // Rebuilt from a watcher hit: no buyer capability exists, so
+                // this invoice cannot authorize a refund. Safe default.
+                refund_token_hash: String::new(),
             });
         }
         g.rebuild_root();
@@ -525,6 +574,26 @@ impl TicketV2 {
             .iter()
             .find(|i| i.commitment == c && i.status != "void")
             .cloned()
+    }
+
+    /// The buyer proves refund rights with the capability issued at purchase.
+    /// The commitment alone is public, so it cannot authorize a refund.
+    pub fn refund_token_ok(&self, commitment: &str, token: &str) -> bool {
+        if token.trim().is_empty() {
+            return false;
+        }
+        let g = self.inner.lock().expect("v2 lock");
+        let Some(c) = hex32(commitment) else {
+            return false;
+        };
+        let Some(inv) = g
+            .invoices
+            .iter()
+            .find(|i| i.commitment == c && i.status != "void")
+        else {
+            return false;
+        };
+        !inv.refund_token_hash.is_empty() && inv.refund_token_hash == sha256_hex(token.trim())
     }
 
     pub fn invoice_by_id(&self, id: &str) -> Option<Invoice> {
@@ -653,4 +722,40 @@ pub fn test_commitment(seed: u8) -> String {
     b[0] = seed;
     b[1] = 0x11;
     hex::encode(b)
+}
+
+
+#[cfg(test)]
+mod refund_tests {
+    use super::*;
+
+    // Vector generated by apps/sezs/src/ticket/commitment.mjs:
+    // secret = 32 bytes little-endian 1, sku ga, event speakez-sessions.
+    const SECRET: &str = "0100000000000000000000000000000000000000000000000000000000000000";
+    const COMMITMENT: &str = "912fa2e76e7b76fd58491f66e500d34a2fffc885512c3446c969e0c796d2451d";
+
+    #[test]
+    fn commitment_matches_the_browser_vector() {
+        assert_eq!(
+            commitment_of(SECRET, "ga", "speakez-sessions").as_deref(),
+            Some(COMMITMENT)
+        );
+    }
+
+    #[test]
+    fn wrong_secret_does_not_match() {
+        let other = "02".to_string() + &"00".repeat(31);
+        assert_ne!(
+            commitment_of(&other, "ga", "speakez-sessions").as_deref(),
+            Some(COMMITMENT)
+        );
+    }
+
+    #[test]
+    fn refund_split_is_eighty_twenty_and_floors() {
+        assert_eq!(refund_split(2000), (1600, 400));
+        assert_eq!(refund_split(4000), (3200, 800));
+        assert_eq!(refund_split(1), (1, 0));
+        assert_eq!(refund_split(0), (0, 0));
+    }
 }

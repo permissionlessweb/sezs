@@ -193,6 +193,8 @@ def main() -> int:
     ap.add_argument("--video", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--list", action="store_true", help="print capabilities and exit")
+    ap.add_argument("--staff", action="store_true", help="log in with the loopback session keyring")
+    ap.add_argument("--staff-key", default="usher", help="keyring name for --staff (default: usher)")
     args = ap.parse_args()
 
     app = args.app.rstrip("/")
@@ -212,6 +214,48 @@ def main() -> int:
 
     TRACE_DIR.mkdir(parents=True, exist_ok=True)
     failures = 0
+
+    staff_env: dict[str, str] = {}
+    if args.staff:
+        root = session_file()
+        if root:
+            staff_env["SEZS_LOCALTERP_HOME"] = str(Path(json.loads(root.read_text()).get("root", "")) / "terp")
+        if not os.environ.get("SEZS_V2_TERPD"):
+            try:
+                out = subprocess.run(
+                    ["bash", str(ROOT / "scripts/e2e/lab-env.sh"), "--terp-only"],
+                    capture_output=True, text=True, check=True,
+                ).stdout
+                for line in out.splitlines():
+                    if line.startswith("export SEZS_V2_TERPD="):
+                        staff_env["SEZS_V2_TERPD"] = line.split("=", 1)[1].strip()
+            except Exception:
+                pass
+        proc = subprocess.run(
+            ["node", str(ROOT / "scripts/guides/staff-session.mjs"), app, args.staff_key],
+            env={**os.environ, **staff_env}, capture_output=True, text=True,
+        )
+        line = (proc.stdout.strip().splitlines() or [""])[-1]
+        try:
+            login = json.loads(line)
+        except Exception:
+            print(f"trail-capture: staff login failed: {proc.stderr.strip()[:200]}", file=sys.stderr)
+        else:
+            caps.add("usher")
+            caps.add("staff")
+            staff_env["SEZS_TRAIL_COOKIE"] = login["header"]
+            staff_env["SEZS_TRAIL_SESSION"] = json.dumps(
+                {
+                    "credId": f"lab-{login['role']}",
+                    "authenticators": [{"credId": f"lab-{login['role']}", "label": "lab", "addedAt": 0}],
+                    "policy": "anyOf",
+                    "role": "guest",
+                    "alias": f"lab {login['role']}",
+                    "wallet": {"kind": "browser", "address": login["address"], "registered": True},
+                    "createdAt": 0,
+                }
+            )
+            print(f"trail-capture: staff session {login['role']} ({login['address'][:12]}…)")
 
     for guide in guides:
         trail_path = TRAILS / guide / "trail.yaml"
@@ -267,6 +311,7 @@ def main() -> int:
                 guide, trail_path, args.viewport, app, backend, caps, shots, trace, video,
                 extra_env={
                     "SEZS_TRAIL_REGISTER_NAME": os.environ.get("SEZS_TRAIL_REGISTER_NAME", "Artist vendor"),
+                    **staff_env,
                 },
             )
             if code != 0:

@@ -6,8 +6,9 @@
  * nullifier = Poseidon(ticketSecret, event_id)
  * Parent = Poseidon(left, right)
  *
- * Round constants: SHA256("sezs-poseidon-pallas-t3-v1" || i_le) reduced into Fp.
- * MDS: Cauchy 1/(i+j+3). from_bytes: 32-byte LE, b[31] &= 0x3f.
+ * Round constants and MDS: the standard halo2_gadgets P128Pow5T3 tables
+ * (Orchard), generated into poseidon-p128.mjs from the same crate the circuit
+ * uses. from_bytes: 32-byte LE, b[31] &= 0x3f.
  */
 
 /** Compact SHA-256 (sync). Same digest as node crypto / Web Crypto. */
@@ -64,6 +65,8 @@ const sha256 = (bytes) => {
   ov.setUint32(24, h6, false); ov.setUint32(28, h7, false)
   return out
 }
+
+import { RC_HEX, MDS_HEX } from './poseidon-p128.mjs'
 
 const P = [0x992d30ed00000001n, 0x224698fc094cf91bn, 0x0000000000000000n, 0x4000000000000000n]
 const MASK64 = 0xffffffffffffffffn
@@ -267,30 +270,14 @@ let MDS = null
 
 const roundConstants = () => {
   if (RC) return RC
-  const prefix = new TextEncoder().encode('sezs-poseidon-pallas-t3-v1')
-  RC = []
-  let i = 0
-  while (RC.length < ROUNDS * T) {
-    const le = new Uint8Array(4)
-    le[0] = i & 0xff
-    le[1] = (i >> 8) & 0xff
-    le[2] = (i >> 16) & 0xff
-    le[3] = (i >> 24) & 0xff
-    const buf = new Uint8Array(prefix.length + 4)
-    buf.set(prefix)
-    buf.set(le, prefix.length)
-    RC.push(fromBytes(sha256(buf)))
-    i += 1
-  }
+  RC = RC_HEX.flat().map((h) => fromBytes(fromHex(h)))
+  if (RC.length !== ROUNDS * T) throw new Error('poseidon round constant table')
   return RC
 }
 
 const mds = () => {
   if (MDS) return MDS
-  MDS = Array.from({ length: T }, () => Array.from({ length: T }, () => ZERO))
-  for (let i = 0; i < T; i++) {
-    for (let j = 0; j < T; j++) MDS[i][j] = invFp(fromU64(i + j + 3))
-  }
+  MDS = MDS_HEX.map((row) => row.map((h) => fromBytes(fromHex(h))))
   return MDS
 }
 
@@ -329,23 +316,21 @@ const permute = (state) => {
 }
 
 export const poseidonHash = (inputs) => {
+  // halo2_gadgets P128Pow5T3 sponge: capacity = L << 64 in the last state
+  // element, inputs absorbed into the rate (first RATE elements), output is
+  // state[0]. The old convention (capacity at 0, output at 1) produced a
+  // commitment the circuit could never prove.
   const state = [ZERO, ZERO, ZERO]
-  state[0] = fromU64(inputs.length)
-  if (inputs.length === 0) {
-    permute(state)
-    return state[1]
-  }
+  state[T - 1] = [0n, BigInt(inputs.length), 0n, 0n]
   let i = 0
-  while (i < inputs.length) {
-    let r = 1
-    while (r < T && i < inputs.length) {
+  do {
+    for (let r = 0; r < T - 1 && i < inputs.length; r += 1) {
       state[r] = addFp(state[r], inputs[i])
       i += 1
-      r += 1
     }
     permute(state)
-  }
-  return state[1]
+  } while (i < inputs.length)
+  return state[0]
 }
 
 export const poseidon2 = (a, b) => poseidonHash([a, b])

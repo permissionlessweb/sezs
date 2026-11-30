@@ -66,6 +66,24 @@ impl Door {
         self.life.lock().expect("life").p3_cancel_refund_exclusive()
     }
 
+    pub fn refunded(&self, commitment: &str) -> bool {
+        self.life
+            .lock()
+            .expect("life")
+            .get(commitment)
+            .map(|t| t.refunded)
+            .unwrap_or(false)
+    }
+
+    pub fn cancelled(&self, commitment: &str) -> bool {
+        self.life
+            .lock()
+            .expect("life")
+            .get(commitment)
+            .map(|t| t.cancelled)
+            .unwrap_or(false)
+    }
+
     pub fn admitted(&self, commitment: &str) -> bool {
         self.life
             .lock()

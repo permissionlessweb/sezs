@@ -35,20 +35,17 @@ test('sha256 matches node crypto', () => {
   }
 })
 
-// Legacy SEZS-custom Poseidon lock (SHA256("sezs-poseidon-pallas-t3-v1")
-// constants in poseidon.mjs). These values deliberately differ from the
-// production P128Pow5T3 suite used by circuits/sezs-ticket-v2 and the Node
-// wasm; the circuit vectors are locked in
-// crates/sezs-server/tests/p128_pow5t3_tree_root_parity.rs instead. This test
-// guards the legacy JS implementation from accidental drift, not circuit
-// agreement -- do not "fix" these to the circuit values.
-test('fixed secret produces a 32-byte leaf and a different nullifier', () => {
+// P128Pow5T3 parity lock. poseidon.mjs now uses the circuit's constants,
+// MDS, and sponge layout (capacity L<<64 at state[2], output state[0]), so
+// these values must match the wasm/circuit. The nullifier differs from the
+// leaf and swapping sku/event must not match.
+test('fixed secret produces the circuit leaf and a different nullifier', () => {
   const secret = new Uint8Array(32)
   secret[0] = 1
   const C = ticketLeaf(secret, 'ga', 'speakez-sessions')
   const N = doorNullifier(secret, 'speakez-sessions')
-  assert.equal(toHex(C), '160e5061e5dcb8379fe73619d551389373d14c01a21b190cb8c78d009dd1c822')
-  assert.equal(toHex(N), '0608fffc9fe8c9a4222dd28b055ce70cc808caec1ca5ba655e40d1a09ef9b328')
+  assert.equal(toHex(C), '912fa2e76e7b76fd58491f66e500d34a2fffc885512c3446c969e0c796d2451d')
+  assert.equal(toHex(N), 'a8a667be7c7a9151d97b1cfe72ba8cc9c1f5371eeb51b598c6cf1298c6667230')
   assert.notEqual(toHex(C), toHex(N))
   // sku-before-event_id: swapping the string arguments must not match the circuit leaf
   const wrong = ticketLeaf(secret, 'speakez-sessions', 'ga')
@@ -58,12 +55,12 @@ test('fixed secret produces a 32-byte leaf and a different nullifier', () => {
 test('tree empty root is stable; append is incremental', () => {
   const t = makeTree()
   assert.equal(t.depth, TREE_DEPTH)
-  assert.equal(toHex(t.rootBytes()), '4980b61c7a5cb4518e1654df1e499f2c30a681984477c3f4b9e23a5ff3052f01')
+  assert.equal(toHex(t.rootBytes()), '74cb897bc0643f418ac9a2eaaafaeb83179d6d6fa54ef6d559b32998b747020f')
   const secret = new Uint8Array(32)
   secret[0] = 1
   const idx = t.append(ticketLeaf(secret, 'ga', 'speakez-sessions'))
   assert.equal(idx, 0)
-  assert.equal(toHex(t.rootBytes()), '2014c4329a468cb7a38cf6e80c4a824c7b4cf7c8c3c8a21ba405145e41874c34')
+  assert.equal(toHex(t.rootBytes()), 'f8247880912757f7417341b489a3949ec05d88cb30f8569d74830e03949ccd09')
 })
 
 test('newSecret masks the top two bits and is 32 bytes', () => {

@@ -53,6 +53,9 @@ fn v2_invoice_records_only_c_rail_sku_event_and_refuses_correlators() {
             "paidAt",
             "phase",
             "rail",
+            // The one-time refund capability. Not a correlator: it is random,
+            // returned only to the buyer, and stored only as a hash.
+            "refundToken",
             "sku",
             "status",
             "txid",

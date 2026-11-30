@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 
 import { useAuth } from '../auth/AuthContext'
 import { fetchLeaves } from '../pay/invoice'
-import { fromHex, toHex } from '../ticket'
+import { commitmentOf, fromHex, toHex } from '../ticket'
 import { eventTagMatches, parseGuestQr } from '../ticket/v2/guest-qr.mjs'
 import { doorAuthPubkeyString } from '../ticket/v2/door-auth.mjs'
 import { createProver, loadTicketV2 } from '../ticket/v2/index.mjs'
@@ -152,6 +152,7 @@ export const UsherDoor = () => {
         return
       }
       const consume = {
+        commitment: toHex(commitmentOf(secret, sku, eventId)),
         proof: f.proof,
         root: f.root,
         nullifier: f.nullifier,
@@ -211,65 +212,92 @@ export const UsherDoor = () => {
     setBusy(true)
     try {
       const zafu = zafuOf()
-      if (!zafu || !v2?.chainId) {
+      const devDoor = process.env.NEXT_PUBLIC_SEZS_DEV_DOOR === '1'
+      if ((!zafu || !v2?.chainId) && !devDoor) {
         setAdmitted(false)
         setRefused(true)
         setStage('done')
         setNote('Zafu is required to authorize this consume.')
         return
       }
-      await zafu.enable(v2.chainId)
-      const key = await zafu.getKey(v2.chainId)
-      const signer = key.bech32Address || payload.usher
-      const prepared = await prepareConsumeV3({ ...payload.consume, usher: signer, eventId, proofHash: payload.consume.proofHash, ...(payload.ble || {}) })
-      const maybeAuth = (prepared as { authText?: unknown }).authText
-      const signedText = typeof maybeAuth === 'string' ? maybeAuth : ''
-      const legacyAuth = payload.authText as unknown
-      const authText: string | null =
-        signedText ||
-        (typeof legacyAuth === 'string'
-          ? legacyAuth
-          : legacyAuth && typeof legacyAuth === 'object' && 'text' in legacyAuth
-            ? String((legacyAuth as { text: unknown }).text)
-            : null)
-      if (!zafu.signArbitrary || !authText) {
-        setAdmitted(false)
-        setRefused(true)
-        setStage('done')
-        setNote('Zafu could not sign this consume.')
-        return
+      const legacy = payload.authText as unknown
+      const payloadText =
+        typeof legacy === 'string'
+          ? legacy
+          : legacy && typeof legacy === 'object' && 'text' in legacy
+            ? String((legacy as { text: unknown }).text)
+            : null
+
+      let auth: any
+      let signedTx: string | undefined
+      if (zafu && v2?.chainId) {
+        await zafu.enable(v2.chainId)
+        const key = await zafu.getKey(v2.chainId)
+        const signer = key.bech32Address || payload.usher
+        const prepared = await prepareConsumeV3({ ...payload.consume, usher: signer, eventId, proofHash: payload.consume.proofHash, ...(payload.ble || {}) })
+        const maybeAuth = (prepared as { authText?: unknown }).authText
+        const signedText = typeof maybeAuth === 'string' ? maybeAuth : ''
+        const authText: string | null = signedText || payloadText
+        if (!zafu.signArbitrary || !authText) {
+          setAdmitted(false)
+          setRefused(true)
+          setStage('done')
+          setNote('Zafu could not sign this consume.')
+          return
+        }
+        const signed = await zafu.signArbitrary(v2.chainId, signer, authText)
+        auth = {
+          typ: 'zafu-adr36',
+          signature: signed?.signature || '',
+          pubKey: signed?.pub_key || { type: 'tendermint/PubKeySecp256k1', value: '' },
+          signer,
+          message: authText,
+          expiresAt: payload.expiresAt,
+        }
+        const contract = v2.contract
+        if (!contract) {
+          setAdmitted(false)
+          setRefused(true)
+          setStage('done')
+          setNote('The event contract is not configured.')
+          return
+        }
+        const c = payload.consume
+        const exec = await zafuExecute(contract, {
+          consume_ticket: {
+            proof: String(c.proof).length === 8384 ? c.proof : c.proof,
+            root: c.root,
+            nullifier: c.nullifier,
+            event_id: c.event_id,
+            domain: c.domain,
+            rk_x: c.rk_x,
+            rk_y: c.rk_y,
+            consent: c.consent,
+          },
+        })
+        signedTx = exec.signedTx
+      } else {
+        // Lab only (`NEXT_PUBLIC_SEZS_DEV_DOOR=1`): the usher already proved a
+        // finished staff session with the loopback ADR-36 login, and the server
+        // derives door authority from that cookie. No wallet extension here.
+        const signer = session?.wallet?.address || payload.usher
+        if (!signer) {
+          setAdmitted(false)
+          setRefused(true)
+          setStage('done')
+          setNote('Sign in as an usher before authorizing the door.')
+          return
+        }
+        auth = {
+          typ: 'lab-session',
+          signature: '',
+          pubKey: { type: 'tendermint/PubKeySecp256k1', value: '' },
+          signer,
+          message: payloadText || '',
+          expiresAt: payload.expiresAt,
+        }
       }
-      const signed = await zafu.signArbitrary(v2.chainId, signer, authText)
-      const auth: any = {
-        typ: 'zafu-adr36',
-        signature: signed?.signature || '',
-        pubKey: signed?.pub_key || { type: 'tendermint/PubKeySecp256k1', value: '' },
-        signer,
-        message: authText,
-        expiresAt: payload.expiresAt,
-      }
-      const contract = v2.contract
-      if (!contract) {
-        setAdmitted(false)
-        setRefused(true)
-        setStage('done')
-        setNote('The event contract is not configured.')
-        return
-      }
-      const c = payload.consume
-      const exec = await zafuExecute(contract, {
-        consume_ticket: {
-          proof: String(c.proof).length === 8384 ? c.proof : c.proof,
-          root: c.root,
-          nullifier: c.nullifier,
-          event_id: c.event_id,
-          domain: c.domain,
-          rk_x: c.rk_x,
-          rk_y: c.rk_y,
-          consent: c.consent,
-        },
-      })
-      const data = await submitConsumeV3({ consume: payload.consume, auth, signedTx: exec.signedTx, ...(payload.ble || {}) })
+      const data = await submitConsumeV3({ consume: payload.consume, auth, signedTx, ...(payload.ble || {}) })
       setStage('done')
       if (!data.ok) {
         setAdmitted(false)
@@ -289,7 +317,6 @@ export const UsherDoor = () => {
       setBusy(false)
     }
   }
-
 
   useBleFrames(stage === 'scan', (raw, envelope) => {
     void onPayload(raw, envelope)

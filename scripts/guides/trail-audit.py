@@ -36,7 +36,7 @@ KNOWN_ACTIONS = {
 }
 KNOWN_CAPS = {
     "server", "splash", "chain", "contract", "usher",
-    "ticket-uri", "register-key", "payout-addresses", "zafu", "email", "email-code",
+    "ticket-uri", "register-key", "payout-addresses", "zafu", "email", "email-code", "staff",
 }
 SELECTOR_RE = re.compile(r"data-(sezs|pay-[a-z]+)(?:=['\"]?([A-Za-z0-9_-]+))?")
 

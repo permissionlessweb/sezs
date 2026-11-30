@@ -23,7 +23,9 @@ use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
 
-const MAX_BODY: usize = 8192;
+// A door consume carries the proof bundle (several KB of hex) plus the
+// consent and auth envelope. 8 KiB rejected every real consume.
+const MAX_BODY: usize = 256 * 1024;
 
 pub struct SezsApp {
     session: Arc<SessionService>,
@@ -347,11 +349,21 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
                 .get("commitment")
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
+            let token = body.get("refundToken").and_then(|v| v.as_str()).unwrap_or("");
+            let Some(inv) = h.tickets.invoice_by_commitment(c) else {
+                return json_response(400, serde_json::json!({"ok": false, "error": "no_payment"}), vec![]);
+            };
+            if inv.status == "paid" {
+                // A paid ticket must go through refund so the 20% processing
+                // fee cannot be avoided by cancelling it.
+                return json_response(400, serde_json::json!({"ok": false, "error": "use_refund"}), vec![]);
+            }
+            if !h.tickets.refund_token_ok(c, token) {
+                return json_response(400, serde_json::json!({"ok": false, "error": "not_owner"}), vec![]);
+            }
             match h.door.cancel(c) {
                 Ok(()) => {
-                    if let Some(inv) = h.tickets.invoice_by_commitment(c) {
-                        let _ = h.tickets.void_invoice(&inv.id);
-                    }
+                    let _ = h.tickets.void_invoice(&inv.id);
                     serde_json::json!({"ok": true, "cancelled": true, "p3": h.door.p3()})
                 }
                 Err(e) => serde_json::json!({"ok": false, "error": e}),
@@ -362,20 +374,42 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
                 .get("commitment")
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
+            let token = body.get("refundToken").and_then(|v| v.as_str()).unwrap_or("");
+            let Some(inv) = h.tickets.invoice_by_commitment(c) else {
+                let already = h.door.refunded(c);
+                let error = if already { "already_refunded" } else { "no_payment" };
+                return json_response(if already { 409 } else { 400 }, serde_json::json!({"ok": false, "error": error}), vec![]);
+            };
+            if inv.status != "paid" {
+                return json_response(400, serde_json::json!({"ok": false, "error": "not_paid"}), vec![]);
+            }
+            if !h.tickets.refund_token_ok(c, token) {
+                return json_response(400, serde_json::json!({"ok": false, "error": "not_owner"}), vec![]);
+            }
             match h.door.refund(c) {
                 Ok(()) => {
-                    if let Some(inv) = h.tickets.invoice_by_commitment(c) {
-                        let _ = h.tickets.void_invoice(&inv.id);
-                    }
-                    serde_json::json!({"ok": true, "refunded": true, "p3": h.door.p3()})
+                    let (refund_cents, fee_cents) = crate::ticketing::v2::refund_split(inv.amount_cents);
+                    let _ = h.tickets.void_invoice(&inv.id);
+                    serde_json::json!({
+                        "ok": true,
+                        "refunded": true,
+                        "p3": h.door.p3(),
+                        "amountCents": inv.amount_cents,
+                        "refundCents": refund_cents,
+                        "feeCents": fee_cents,
+                        "feeBps": crate::ticketing::v2::REFUND_FEE_BPS,
+                    })
                 }
                 Err(e) => serde_json::json!({"ok": false, "error": e}),
             }
         }
         ("POST", "/sezs/v2/door/consume") | ("POST", "/sezs/door/consume") => {
+            // The v3 client sends `{consume: {commitment, proof, ...}}`; the
+            // flat form is kept for the older scripts.
             let c = body
                 .get("commitment")
                 .or_else(|| body.get("ticket"))
+                .or_else(|| body.get("consume").and_then(|v| v.get("commitment")))
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
             match h.door.consume(c, role) {

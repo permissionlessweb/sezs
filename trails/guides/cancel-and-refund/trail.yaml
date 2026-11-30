@@ -1,0 +1,46 @@
+# Trail: cancel or refund a ticket (cancel-and-refund)
+#
+# Step ids match docs/guides/narration/cancel-and-refund.yaml. A fresh browser
+# has no ticket, so refund-02 buys one through the real checkout first; the
+# server issues the refund capability with that invoice and the ticket record
+# stores it. The 20% fee is computed by the server, not by this recipe.
+#
+#   SEZS_SPLASH=1 just guide-trail --guide cancel-and-refund
+
+guide: cancel-and-refund
+title: Cancel or refund a ticket
+base_url: http://127.0.0.1:3051
+steps:
+  - id: refund-02
+    requires: [splash]
+    actions:
+      - goto: /tickets
+      - waitFor: "[data-sezs='tickets-rail-zec']"
+      - click: "[data-sezs='tickets-rail-zec']"
+      - waitFor: "#ticket-qty"
+      - click: "[data-sezs='checkout-open']"
+      - waitFor: "[data-checkout-modal='open']"
+      - click: "[data-sezs='checkout-start']"
+      - waitFor: "[data-pay-panel]"
+      - pay:
+          rail: zec
+      - click: "[data-sezs='checkout-poll']"
+      - waitText: Payment is on the guest list
+      - goto: /ticket
+      - waitFor: "[data-sezs='ticket-card']"
+      - click: "[data-sezs='ticket-card']"
+      - waitFor: "[data-sezs='ticket-refund']"
+
+  - id: refund-03
+    actions:
+      - click: "[data-sezs='ticket-refund']"
+      - waitFor: "[data-sezs='ticket-refund-confirm']"
+
+  - id: refund-04
+    actions:
+      - waitFor: "[data-sezs='ticket-refund-confirm']"
+
+  - id: refund-05
+    actions:
+      - click: "[data-sezs='ticket-refund-confirm']"
+      - waitText: Refunded

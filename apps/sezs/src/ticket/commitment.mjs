@@ -79,6 +79,7 @@ export const ticketRecord = ({
   commitment: given,
   alphaNonce,
   bundleB64,
+  refundToken,
 }) => {
   const commitment = given
     ? given instanceof Uint8Array
@@ -101,6 +102,7 @@ export const ticketRecord = ({
     sealed: sealed || null,
     alphaNonce: alphaNonce || null,
     bundleB64: bundleB64 || null,
+    refundToken: refundToken || null,
   }
 }
 

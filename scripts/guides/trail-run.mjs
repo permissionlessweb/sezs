@@ -457,6 +457,15 @@ async function main() {
   await send('Emulation.setDeviceMetricsOverride', {
     width: SIZE[0], height: SIZE[1], deviceScaleFactor: 1, mobile: SIZE[0] < 600,
   })
+  // A local staff session: cookie + a browser session record seeded before
+  // any app script runs. Both come from `scripts/guides/staff-session.mjs`,
+  // which signs the ADR-36 challenge with the session keyring.
+  if (process.env.SEZS_TRAIL_SESSION) {
+    const raw = process.env.SEZS_TRAIL_SESSION
+    await send('Page.addScriptToEvaluateOnNewDocument', {
+      source: `try { sessionStorage.setItem('sezs-auth-v1-device', ${JSON.stringify(raw)}) } catch (e) {}`,
+    })
+  }
   // A signed-in usher session is supplied as `name=value` (cookie), never
   // invented by the runner.
   if (process.env.SEZS_TRAIL_COOKIE) {
