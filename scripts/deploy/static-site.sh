@@ -102,8 +102,18 @@ sync_dir() { # local subprefix
     --region "$REGION" \
     --exclude "_next/static/*" --exclude "assets/*" --exclude "*.woff2" \
     --exclude "*.html" --exclude "*.json" --exclude "*.txt" --exclude "*.xml" \
+    --exclude "guides/media/*" \
     --cache-control "public,max-age=3600" \
     --delete
+
+  # Guide media is append-only across builds: a docs-only deploy must not
+  # delete a video that the media job did not re-render. New files still land.
+  if [ -d "$src/guides/media" ]; then
+    log "sync $src/guides/media -> $dest/guides/media (no delete)"
+    aws s3 sync "$src/guides/media" "$dest/guides/media" $DRYRUN \
+      --region "$REGION" \
+      --cache-control "public,max-age=3600"
+  fi
 }
 
 sync_dir "websites/sezs-docs/dist/public" "docs"

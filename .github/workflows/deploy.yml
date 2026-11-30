@@ -31,7 +31,10 @@ on:
       - "websites/sezs-docs/**"
       - "apps/sezs/**"
       - "docs/**"
+      - "trails/**"
+      - "e2e/walkthroughs/**"
       - "scripts/deploy/**"
+      - "scripts/guides/**"
       - ".github/workflows/deploy.yml"
   workflow_dispatch:
     inputs:
@@ -56,14 +59,72 @@ env:
   NEXT_TELEMETRY_DISABLED: "1"
 
 jobs:
+  # -------------------------------------------------------------------------
+  # Render the designed walkthrough videos. One job per guide keeps a single
+  # slow render from blocking the others, and the artifacts feed the docs
+  # build below so every walkthrough page has its video in the bucket.
+  # -------------------------------------------------------------------------
+  guide-media:
+    name: guide video (${{ matrix.guide }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        guide:
+          - install
+          - onramp-zec
+          - onramp-zec-coinbase
+          - onramp-zec-gemini
+          - onramp-zec-peer
+          - registration-and-purchase
+          - ticket-transfer
+          - payout-wallet
+          - usher-check-in
+          - usher-zirc-chat
+          - admin-multisig-payments
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+      - name: cache Remotion browser and deps
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cache/remotion
+            e2e/walkthroughs/node_modules
+          key: remotion-${{ runner.os }}-${{ hashFiles('e2e/walkthroughs/pnpm-lock.yaml') }}
+      - name: install the walkthrough package
+        working-directory: e2e/walkthroughs
+        run: |
+          pnpm install --ignore-workspace --frozen-lockfile
+          pnpm rebuild esbuild --config.ignore-scripts=false
+      - name: render
+        run: bash e2e/walkthroughs/scripts/render.sh ${{ matrix.guide }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: guide-${{ matrix.guide }}
+          path: docs/guides/renders/${{ matrix.guide }}.mp4
+          if-no-files-found: error
+          retention-days: 7
+
   static:
     name: static (build + sync)
     if: vars.SEZS_S3_BUCKET != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     environment: production
+    needs: [guide-media]
     steps:
       - uses: actions/checkout@v4
+      - name: fetch rendered walkthrough videos
+        uses: actions/download-artifact@v4
+        with:
+          pattern: guide-*
+          path: docs/guides/renders
+          merge-multiple: true
       - uses: pnpm/action-setup@v4
       - uses: actions/setup-node@v4
         with:
@@ -76,9 +137,13 @@ jobs:
       - name: install docs deps
         working-directory: websites/sezs-docs
         run: pnpm install --frozen-lockfile
+      - name: python deps for the docs generator
+        run: |
+          python3 -m venv .venv-docs
+          .venv-docs/bin/pip install --quiet pyyaml
       - name: build docs site
         working-directory: websites/sezs-docs
-        run: pnpm build
+        run: PATH="$GITHUB_WORKSPACE/.venv-docs/bin:$PATH" pnpm build
       - name: build app export
         run: pnpm build
         env:

@@ -24,6 +24,9 @@ chmod +x "$TMP/bin/aws"
 mkdir -p "$ROOT/websites/sezs-docs/dist/public" "$ROOT/apps/sezs/out"
 [ -n "$(ls -A "$ROOT/websites/sezs-docs/dist/public" 2>/dev/null)" ] || \
   printf '<!doctype html>\n' >"$ROOT/websites/sezs-docs/dist/public/index.html"
+# A staged guide video exercises the append-only media sync.
+mkdir -p "$ROOT/websites/sezs-docs/dist/public/guides/media/install"
+printf 'video\n' >"$ROOT/websites/sezs-docs/dist/public/guides/media/install/install.mp4"
 [ -n "$(ls -A "$ROOT/apps/sezs/out" 2>/dev/null)" ] || \
   printf '<!doctype html>\n' >"$ROOT/apps/sezs/out/index.html"
 
@@ -34,8 +37,8 @@ AWS_LOG="$TMP/calls.log" PATH="$TMP/bin:$PATH" \
 calls="$TMP/calls.log"
 fail() { echo "FAIL: $*" >&2; echo "--- calls ---" >&2; cat "$calls" >&2; exit 1; }
 
-# 1. Three passes per prefix = six syncs.
-[ "$(grep -c '^s3 sync' "$calls")" -eq 6 ] || fail "expected 6 s3 sync passes, got $(grep -c '^s3 sync' "$calls")"
+# 1. Three passes per prefix, plus the append-only docs media pass = seven.
+[ "$(grep -c '^s3 sync' "$calls")" -eq 7 ] || fail "expected 7 s3 sync passes, got $(grep -c '^s3 sync' "$calls")"
 
 # 2. Hashed assets are immutable for a year.
 grep -q 'max-age=31536000,immutable' "$calls" || fail "no immutable cache policy"
@@ -61,9 +64,22 @@ done <"$calls"
 grep -q 's3://test-bucket/alpha/sezs' "$calls" || fail "app export not synced under /alpha/sezs"
 grep -q 's3://test-bucket/app ' "$calls" && fail "app export still synced to a bare app/ prefix"
 
-# 6. Refuses without --yes and without --dryrun.
+# 6. Guide media is append-only and excluded from the deleting pass.
+grep -q 'docs/guides/media' "$calls" || fail "guide media not synced"
+grep -q -- '--exclude guides/media/\*' "$calls" || fail "media not excluded from --delete pass"
+while IFS= read -r line; do
+  case "$line" in
+    *"s3://test-bucket/docs/guides/media"*)
+      case "$line" in
+        *--delete*) fail "guide media sync used --delete: $line" ;;
+      esac
+      ;;
+  esac
+done <"$calls"
+
+# 7. Refuses without --yes and without --dryrun.
 if SEZS_S3_BUCKET=test-bucket PATH="$TMP/bin:$PATH" bash "$ROOT/scripts/deploy/static-site.sh" >/dev/null 2>&1; then
   fail "script uploaded without --yes"
 fi
 
-echo "static deploy plan ok (6 passes, scoped --delete, base-path aware)"
+echo "static deploy plan ok (7 passes, scoped --delete, append-only media, base-path aware)"

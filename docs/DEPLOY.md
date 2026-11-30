@@ -20,9 +20,18 @@ SEZS_S3_BUCKET=sezs-static ./scripts/deploy/static-site.sh --yes
 Bucket layout:
 
 ```
-docs/         <- websites/sezs-docs/dist/public   (vocs build)
-alpha/sezs/   <- apps/sezs/out                    (next export, base path /alpha/sezs)
+docs/                  <- websites/sezs-docs/dist/public   (vocs build)
+docs/guides/media/     <- rendered walkthrough videos, stills, and trails
+alpha/sezs/            <- apps/sezs/out                    (next export, base path /alpha/sezs)
 ```
+
+Walkthrough pages are generated at docs-build time from `docs/guides/narration`,
+`docs/guides/shots`, `docs/guides/renders`, and `trails/`. The deploy workflow
+renders one video per guide in a matrix (`guide-media`), hands them to the
+static job as artifacts, and the docs build stages them under
+`public/guides/media/`. Guide media is synced append-only: a docs-only deploy
+never deletes a video that was not re-rendered. Pages without a render show the
+transcript and trail with an explicit note instead of a dead player.
 
 The app export is built with `NEXT_PUBLIC_BASE_PATH=/alpha/sezs`, so it must
 live under that prefix or every asset URL 404s. `SEZS_APP_PREFIX` overrides it.
@@ -36,9 +45,11 @@ Cache policy is split by object class:
 | everything else | `public,max-age=3600` |
 
 `--delete` is scoped to `docs/` and `alpha/sezs/`, so a bucket shared with
-other keys is safe. `scripts/deploy/test-static-site.sh` proves that with a
-stub `aws`: six sync passes, the three cache classes, and no `--delete` outside
-the prefixes. Set `SEZS_CLOUDFRONT_DISTRIBUTION` to invalidate after the sync.
+other keys is safe. Guide media (`docs/guides/media/`) is excluded from the
+deleting pass and synced separately without `--delete`.
+`scripts/deploy/test-static-site.sh` proves that with a stub `aws`: seven sync
+passes, the three cache classes, no `--delete` outside the prefixes, and no
+`--delete` on guide media. Set `SEZS_CLOUDFRONT_DISTRIBUTION` to invalidate after the sync.
 
 Why three passes instead of one: a single `aws s3 sync` can only set one
 `Cache-Control` per run, and mixing hashed and unhashed objects is how stale
