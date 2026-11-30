@@ -41,7 +41,7 @@ on:
 
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -53,6 +53,40 @@ env:
   NEXT_TELEMETRY_DISABLED: "1"
 
 jobs:
+  # -------------------------------------------------------------------------
+  # What did this commit actually touch? Rust is the expensive lane (and its
+  # artifact feeds e2e). A docs or UI-only change must not rebuild it.
+  # -------------------------------------------------------------------------
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    outputs:
+      rust: ${{ steps.changed.outputs.rust }}
+      contracts: ${{ steps.changed.outputs.contracts }}
+      supply: ${{ steps.changed.outputs.supply }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: changed
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          base=""
+          case "$EVENT" in
+            schedule|workflow_dispatch) base="" ;;
+            pull_request) base="$PR_BASE" ;;
+            *) base="$BEFORE" ;;
+          esac
+          if [ -n "$base" ] && ! git rev-parse --verify "$base^{commit}" >/dev/null 2>&1; then
+            base="$(git rev-parse HEAD^ 2>/dev/null || true)"
+          fi
+          python3 scripts/ci/changed-areas.py --self-test
+          python3 scripts/ci/changed-areas.py --base "$base" >> "$GITHUB_OUTPUT"
+
   # -------------------------------------------------------------------------
   # JS / Next.js app
   # -------------------------------------------------------------------------
@@ -85,6 +119,8 @@ jobs:
   # -------------------------------------------------------------------------
   rust:
     name: rust (crates)
+    if: needs.changes.outputs.rust == 'true'
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -122,6 +158,8 @@ jobs:
   # -------------------------------------------------------------------------
   contracts:
     name: contracts (wasm)
+    if: needs.changes.outputs.contracts == 'true'
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -144,6 +182,8 @@ jobs:
   # -------------------------------------------------------------------------
   deny:
     name: deny (licenses, bans, sources, advisories)
+    if: needs.changes.outputs.rust == 'true' || needs.changes.outputs.contracts == 'true' || needs.changes.outputs.supply == 'true'
+    needs: changes
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -208,9 +248,12 @@ jobs:
   # -------------------------------------------------------------------------
   e2e-unit:
     name: e2e (mock / unit)
+    # Needs the Rust binary artifact; if Rust did not change, the binary is the
+    # same one the previous green run exercised.
+    if: ${{ !cancelled() && needs.changes.outputs.rust == 'true' }}
+    needs: [changes, js, rust]
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    needs: [js, rust]
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -278,8 +321,8 @@ jobs:
 
   e2e-chain:
     name: e2e (lab chain)
-    if: github.event_name == 'schedule' || inputs.e2e_chain
-    needs: [rust, ict-ci]
+    if: ${{ !cancelled() && (github.event_name == 'schedule' || inputs.e2e_chain) && needs.changes.outputs.rust == 'true' }}
+    needs: [changes, rust, ict-ci]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:

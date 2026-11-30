@@ -6,16 +6,26 @@ is opt-in.
 
 ## Jobs
 
+The `changes` job diffs the push (or the PR base) and gates the expensive Rust
+lanes. A docs, guide, or app-UI commit does not rebuild `crates/` or
+`contracts/`; a Rust-only commit still runs the mock e2e so the rebuilt binary
+is exercised. `apps/sezs/e2e/` and `scripts/e2e/` changes count as Rust
+changes, because those suites consume the binary artifact.
+
 | Job | Runs on | What it proves |
 | --- | --- | --- |
+| `changes` | push, PR | Which of `rust`, `contracts`, `supply` this commit touches. |
 | `js` | push, PR | `tsc --noEmit`, 112 node unit tests, `next build` production export. |
-| `rust` | push, PR | `cargo test --workspace` in `crates/` (82 tests), clippy (report-only), and a release `sezs-frost-payroll` binary uploaded as an artifact. |
-| `contracts` | push, PR | `cargo test` in `contracts/` plus a `wasm32-unknown-unknown` check. |
-| `deny` | push, PR | `cargo deny check` in both workspaces and `scripts/ci/check-ship-safe.sh`. |
-| `specs` | push, PR | Quint typecheck + tests + invariant runs, the full guide pipeline, and the static deploy plan against a stub `aws`. |
-| `e2e-unit` | push, PR | The FROST DKG ceremony actually runs (no silent skip), then `scripts/e2e/run.sh mock` including `user-journeys`. |
+| `rust` | when `crates/`, root Cargo files, or the e2e suites change | `cargo test --workspace` in `crates/` (82 tests), clippy (report-only), and release `sezs-frost-payroll`/`sezs-server`/`sezs-outpost` binaries as an artifact. |
+| `contracts` | when `contracts/` changes | `cargo test` in `contracts/` plus a `wasm32-unknown-unknown` check. |
+| `deny` | when Rust, contracts, or supply-chain pins change | `cargo deny check` in both workspaces and `scripts/ci/check-ship-safe.sh`. |
+| `specs` | push, PR | Quint typecheck + tests + invariant runs, the full guide pipeline (including trail audit), and the static deploy plan against a stub `aws`. |
+| `e2e-unit` | when Rust changes | The FROST DKG ceremony actually runs (no silent skip), then `scripts/e2e/run.sh mock` including `user-journeys`. |
 | `ict-ci` | dispatch, nightly | Resolves the pooled `ict-ci` binary from `deploy/BINARIES.toml [ict_ci]`. Best effort: never fails the pipeline. |
 | `e2e-chain` | dispatch, nightly | `scripts/e2e/run.sh chain` against a loopback session. Skips what the runner cannot provide unless `e2e_strict` is checked. |
+
+Superseded runs are cancelled (`concurrency.cancel-in-progress: true`), so a
+docs follow-up does not leave a half-hour Rust lane running on the old commit.
 
 `e2e-chain` needs `ict-ci` only for the interchain suites; the terpd session
 itself comes from `scripts/env/sezs_session_env.sh`.

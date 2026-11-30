@@ -113,6 +113,7 @@ run_job() {
       step "ship-safe" bash scripts/ci/check-ship-safe.sh || { job_end 1; return; }
       ;;
     specs)
+      step "ci lane classifier" python3 scripts/ci/changed-areas.py --self-test || { job_end 1; return; }
       step "quint typecheck/tests/invariants" bash -c '
         set -e
         quint typecheck docs/specs/quint/ticket_lifecycle.qnt
