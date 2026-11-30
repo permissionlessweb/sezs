@@ -65,6 +65,11 @@ The capture probes what this machine can actually do and passes the set to the
 runner. A step that needs something absent is recorded as **skipped**, with the
 reason, and no still is marked captured for it.
 
+`--viewport both` (the default) runs the trail once and captures both metrics
+from the same state, so a desktop+phone combo cannot pair two different
+tickets. Selecting one viewport prints a warning when the guide also has slots
+for the other.
+
 | Capability | Probe | Needed for |
 | --- | --- | --- |
 | `server` | `/sezs/session/health` answers | invoices, paid state |

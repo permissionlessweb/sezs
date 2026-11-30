@@ -395,7 +395,7 @@ guide-trail *args:
 # Loopback session (Terp + optional Zakura/Zcash regtest + Penumbra). Reuses
 # scripts/env/sezs_session_env.sh; loopback only, never a public endpoint.
 guide-session action="status":
-    SEZS_APP="{{root}}/apps/sezs" bash "{{root}}/scripts/env/sezs_session_env.sh" {{action}}
+    eval "$(bash "{{root}}/scripts/e2e/lab-env.sh")" && SEZS_APP="{{root}}/apps/sezs" bash "{{root}}/scripts/env/sezs_session_env.sh" {{action}}
 
 # ZIP-style specs: typecheck and simulate Quint models (P1, P2, P3).
 # Symbolic verify (`quint verify`) needs Apalache and is optional.

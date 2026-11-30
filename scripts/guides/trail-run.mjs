@@ -60,6 +60,8 @@ const TRAIL = isAbsolute(trailArg) ? trailArg : resolve(ROOT, trailArg)
 const APP = String(arg('app', process.env.SEZS_APP || 'http://127.0.0.1:3051')).replace(/\/$/, '')
 const BACKEND = String(arg('backend', process.env.SEZS_BACKEND || 'http://127.0.0.1:3058')).replace(/\/$/, '')
 const VIEWPORT = String(arg('viewport', 'desktop'))
+const DEVICES = VIEWPORT === 'both' ? ['desktop', 'mobile'] : [VIEWPORT]
+const PRIMARY_DEVICE = DEVICES[0]
 const SHOTS = arg('shots', null)
 const TRACE = arg('trace', null)
 const VIDEO = arg('video', null)
@@ -70,7 +72,8 @@ const FPS = Number(arg('fps', 10))
 const CAPS = new Set(String(process.env.SEZS_TRAIL_CAPS || 'server').split(',').map((s) => s.trim()).filter(Boolean))
 const PAY_CMD = process.env.SEZS_TRAIL_PAY_CMD || ''
 
-const SIZE = VIEWPORT === 'mobile' ? [390, 844] : VIEWPORT === 'tablet' ? [834, 1112] : [1440, 900]
+const sizeOf = (device) => device === 'mobile' ? [390, 844] : device === 'tablet' ? [834, 1112] : [1440, 900]
+const SIZE = sizeOf(PRIMARY_DEVICE)
 
 // ---------------------------------------------------------------- yaml
 
@@ -176,6 +179,7 @@ const trace = {
   trail: TRAIL.replace(`${ROOT}/`, ''),
   app: APP,
   viewport: VIEWPORT,
+  devices: DEVICES,
   caps: [...CAPS],
   startedAt: new Date().toISOString(),
   steps: [],
@@ -190,12 +194,30 @@ function note(caption) {
 }
 
 async function shoot(send, name) {
-  const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })
-  if (!SHOTS) return null
+  if (!SHOTS) {
+    // Still take the shot so a `shot` action fails loudly if capture is off?
+    // No: callers only need the file when SHOTS is set.
+    return null
+  }
   mkdirSync(SHOTS, { recursive: true })
-  const file = join(SHOTS, `${String(name).replace(/[^a-zA-Z0-9_.-]/g, '_')}.png`)
-  writeFileSync(file, Buffer.from(shot.data, 'base64'))
-  return file
+  const base = String(name).replace(/[^a-zA-Z0-9_.-]/g, '_')
+  const files = []
+  for (const device of DEVICES) {
+    const [w, h] = sizeOf(device)
+    await send('Emulation.setDeviceMetricsOverride', {
+      width: w, height: h, deviceScaleFactor: 1, mobile: w < 600,
+    })
+    await sleep(200)
+    const shot = await send('Page.captureScreenshot', { format: 'png', captureBeyondViewport: false })
+    const file = join(SHOTS, `${base}-${device}.png`)
+    writeFileSync(file, Buffer.from(shot.data, 'base64'))
+    files.push(file)
+  }
+  // Leave the primary metrics in place for the next action and for video.
+  await send('Emulation.setDeviceMetricsOverride', {
+    width: SIZE[0], height: SIZE[1], deviceScaleFactor: 1, mobile: SIZE[0] < 600,
+  })
+  return files[0]
 }
 
 async function holdAndRecord(send, ms) {

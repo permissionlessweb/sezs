@@ -86,20 +86,24 @@ def session_file() -> Path | None:
 
 
 def contract_present() -> bool:
+    """A contract is only 'present' if the chain still serves it.
+
+    A reused session root keeps yesterday's terp-boot.json, so trusting the
+    file alone would claim a door that no longer exists.
+    """
     js = session_file()
     if not js:
         return False
     try:
         root = Path(json.loads(js.read_text()).get("root", ""))
+        boot = json.loads((root / "terp-boot.json").read_text())
     except Exception:
         return False
-    boot = root / "terp-boot.json"
-    if not boot.exists():
+    contract = str(boot.get("contract") or "")
+    lcd = str(boot.get("lcd") or "http://127.0.0.1:1317").rstrip("/")
+    if not contract:
         return False
-    try:
-        return bool(json.loads(boot.read_text()).get("contract"))
-    except Exception:
-        return False
+    return http_ok(f"{lcd}/cosmwasm/wasm/v1/contract/{contract}")
 
 
 def capabilities(backend: str) -> set[str]:
@@ -202,7 +206,6 @@ def main() -> int:
         print("trail-capture: pass --guide <id> or --all", file=sys.stderr)
         return 2
 
-    viewports = ["desktop", "mobile"] if args.viewport == "both" else [args.viewport]
     TRACE_DIR.mkdir(parents=True, exist_ok=True)
     failures = 0
 
@@ -225,6 +228,20 @@ def main() -> int:
         if missing:
             print(f"trail-capture: {guide} has no trail step for {', '.join(missing)}")
 
+        if args.viewport != "both":
+            other = "web-mobile-390" if args.viewport == "desktop" else "web-desktop-1440"
+            paired = [
+                s["id"] for s in narration.get("steps") or []
+                if any(v.get("source_device") == other for v in s.get("video_slots") or [])
+                and any(v.get("source_device") != other for v in s.get("video_slots") or [])
+            ]
+            if paired:
+                print(
+                    f"trail-capture: {guide}: {', '.join(paired)} also has {other} slots; "
+                    "run --viewport both so the combo shot does not pair two different states",
+                    file=sys.stderr,
+                )
+
         if args.dry_run:
             for step in trail["steps"]:
                 req = ",".join(step.get("requires") or []) or "-"
@@ -233,48 +250,49 @@ def main() -> int:
 
         tmp = Path(tempfile.mkdtemp(prefix=f"sezs-trail-{guide}-"))
         try:
-            for viewport in viewports:
-                device, _, _ = VIEWPORTS[viewport]
-                shots = tmp / viewport
-                trace = TRACE_DIR / f"{guide}-{viewport}.json"
-                video = None
-                if args.video:
-                    video_dir = ROOT / "docs/guides/video"
-                    video_dir.mkdir(parents=True, exist_ok=True)
-                    video = video_dir / f"{guide}-{viewport}-trail.mp4"
-                code = run_viewport(
-                    guide, trail_path, viewport, app, backend, caps, shots, trace, video,
-                    extra_env={
-                        "SEZS_TRAIL_REGISTER_NAME": os.environ.get("SEZS_TRAIL_REGISTER_NAME", "Artist vendor"),
-                    },
-                )
-                if code != 0:
-                    failures += 1
-                if not shots.exists():
+            # One run, every device: the desktop and phone stills come from the
+            # same state, so a combo shot cannot pair two different tickets.
+            shots = tmp / "shots"
+            trace = TRACE_DIR / f"{guide}-{args.viewport}.json"
+            video = None
+            if args.video:
+                video_dir = ROOT / "docs/guides/video"
+                video_dir.mkdir(parents=True, exist_ok=True)
+                video = video_dir / f"{guide}-trail.mp4"
+            code = run_viewport(
+                guide, trail_path, args.viewport, app, backend, caps, shots, trace, video,
+                extra_env={
+                    "SEZS_TRAIL_REGISTER_NAME": os.environ.get("SEZS_TRAIL_REGISTER_NAME", "Artist vendor"),
+                },
+            )
+            if code != 0:
+                failures += 1
+            touched = False
+            for step in trail["steps"] if shots.exists() else []:
+                narration_step = steps_by_id.get(step["id"])
+                if not narration_step:
                     continue
-                touched = False
-                for step in trail["steps"]:
-                    shot = shots / f"{step['id']}.png"
-                    if not shot.exists():
+                for slot in narration_step.get("video_slots") or []:
+                    if slot.get("type") != "still-screenshot" or slot.get("source_app") != "sezs-web":
                         continue
-                    narration_step = steps_by_id.get(step["id"])
-                    if not narration_step:
-                        continue
-                    for slot in narration_step.get("video_slots") or []:
-                        if slot.get("type") != "still-screenshot" or slot.get("source_app") != "sezs-web":
-                            continue
-                        if slot.get("source_device") != device:
-                            continue
-                        dest = ROOT / slot["path"]
-                        dest.parent.mkdir(parents=True, exist_ok=True)
-                        shutil.copyfile(shot, dest)
-                        slot["status"] = "captured"
-                        touched = True
-                        print(f"  still {slot['path']}")
-                if touched:
-                    narration_path.write_text(
-                        yaml.safe_dump(narration, sort_keys=False, allow_unicode=True, width=100)
+                    device = next(
+                        (view for view, (slot_device, _, _) in VIEWPORTS.items()
+                         if slot_device == slot.get("source_device")),
+                        None,
                     )
+                    shot = shots / f"{step['id']}-{device}.png" if device else None
+                    if not shot or not shot.exists():
+                        continue
+                    dest = ROOT / slot["path"]
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(shot, dest)
+                    slot["status"] = "captured"
+                    touched = True
+                    print(f"  still {slot['path']}")
+            if touched:
+                narration_path.write_text(
+                    yaml.safe_dump(narration, sort_keys=False, allow_unicode=True, width=100)
+                )
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
