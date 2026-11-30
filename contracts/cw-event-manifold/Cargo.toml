@@ -8,6 +8,10 @@ license = { workspace = true }
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+# bob (terp-optimizer) selects workspace members that carry this marker.
+[package.metadata.optimizer]
+standard-build = true
+
 [features]
 library = []
 

@@ -203,6 +203,10 @@ fn main() -> Result<()> {
             "coordinators": addrs.cw420_coordinators,
             "ushers": addrs.cw420_ushers,
             "doorAuthPubkey": if spec.door_auth_pubkey.is_some() { spec.door_auth_pubkey.clone() } else if !choice.is_remote() { Some(door_auth_hex()) } else { None },
+            // The app's root publisher and door verifier read this from boot.
+            // `upgrade-v2.mjs` wrote it; the suite must too or the two boot
+            // writers disagree.
+            "guestRootVk": env_nonempty("SEZS_GUEST_ROOT_VK"),
             "dao": addrs.dao_dao_core,
             "calendar": addrs.dao_calendar,
             "randomness": addrs.terp_beacon,

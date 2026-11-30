@@ -759,16 +759,41 @@ instantiate_event() {
     return 1
   fi
   log "instantiating a fresh event contract for this session"
-  SEZS_LOCALTERP_HOME="${SEZS_LOCALTERP_HOME:-$ROOT/terp}" \
-  SEZS_BOOT_OUT="$ROOT/terp-boot.json" \
-  SEZS_GUEST_ROOT_VK="$vk" \
-  SEZS_CHAIN_ID="$TERP_CHAIN_ID" \
-  SEZS_V2_TERPD="$TERPD" \
-    node "$SEZS_APP/dev/localterp/upgrade-v2.mjs" >"$ROOT/logs/upgrade-v2.out" 2>"$ROOT/logs/upgrade-v2.log" || {
-      log "upgrade-v2 failed (see logs/upgrade-v2.log, no secrets printed here)"
-      return 1
-    }
-  log "event contract instantiated (address in terp-boot.json)"
+  local deployed=0
+  # The cw-orch suite is the single deployment interface. It resolves wasm
+  # artifacts from contracts/artifacts (built by the terp-optimizer image via
+  # `just optimize`). The raw node script is a fallback only, so a machine
+  # without the suite build can still run the older e2e lanes.
+  if [[ "${SEZS_SESSION_USE_SUITE:-1}" != "0" ]]; then
+    log "deploying through the cw-orch suite (sezs-orch-deploy)"
+    if SEZS_SESSION_ROOT="$ROOT" \
+       SEZS_LOCALTERP_HOME="${SEZS_LOCALTERP_HOME:-$ROOT/terp}" \
+       SEZS_GUEST_ROOT_VK="$vk" \
+       SEZS_CHAIN_ID="$TERP_CHAIN_ID" \
+       SEZS_V2_TERPD="$TERPD" \
+       SEZS_SKIP_CIRCUIT_UPLOAD="${SEZS_SKIP_CIRCUIT_UPLOAD:-0}" \
+       bash "$(cd "$(dirname "$0")/../.." && pwd)/scripts/deploy.sh" \
+         >"$ROOT/logs/suite-deploy.out" 2>"$ROOT/logs/suite-deploy.log"; then
+      if python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1])).get("contract") else 1)' "$ROOT/terp-boot.json" 2>/dev/null; then
+        deployed=1
+        log "cw-orch suite instantiated the event (address in terp-boot.json)"
+      fi
+    else
+      log "suite deploy failed (see logs/suite-deploy.log); falling back to upgrade-v2"
+    fi
+  fi
+  if [[ "$deployed" != "1" ]]; then
+    SEZS_LOCALTERP_HOME="${SEZS_LOCALTERP_HOME:-$ROOT/terp}" \
+    SEZS_BOOT_OUT="$ROOT/terp-boot.json" \
+    SEZS_GUEST_ROOT_VK="$vk" \
+    SEZS_CHAIN_ID="$TERP_CHAIN_ID" \
+    SEZS_V2_TERPD="$TERPD" \
+      node "$SEZS_APP/dev/localterp/upgrade-v2.mjs" >"$ROOT/logs/upgrade-v2.out" 2>"$ROOT/logs/upgrade-v2.log" || {
+        log "upgrade-v2 failed (see logs/upgrade-v2.log, no secrets printed here)"
+        return 1
+      }
+    log "event contract instantiated via upgrade-v2 fallback (address in terp-boot.json)"
+  fi
   export_event_env
 }
 

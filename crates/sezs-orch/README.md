@@ -31,6 +31,9 @@ sibling crates checkout.
 
 Artifact lookup is env-first, then in-repo `contracts/artifacts`, then
 an optional relative sibling. See `src/wasm.rs` and `docs/BUILD.md`.
+Build them with the terp-optimizer image (`just optimize`), never raw cargo:
+bob selects workspace members that carry
+`[package.metadata.optimizer] standard-build = true`.
 No absolute machine paths are hardcoded.
 
 ## Networks

@@ -111,4 +111,6 @@ trap cleanup EXIT
 
 mkdir -p "$SESSION"
 cd "$ROOT"
-cargo run --manifest-path "$ROOT/packages/Cargo.toml" --bin sezs-orch-deploy --release
+# The suite lives in the crates workspace (packages/ never held a
+# Cargo.toml; this path was stale and made `just deploy-local` unrunnable).
+cargo run --manifest-path "$ROOT/crates/Cargo.toml" -p sezs-orch --bin sezs-orch-deploy --release

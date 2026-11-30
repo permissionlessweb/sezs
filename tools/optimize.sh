@@ -41,20 +41,19 @@ if [[ ! -f "$SRC/Cargo.toml" ]]; then
   exit 1
 fi
 
-# Canonical mount: /src. Never mount at a host home or workspace path.
-canon=/src
-echo "optimize: image=$image"
-echo "optimize: mounting $SRC -> $canon"
-mkdir -p "$OUT"
+# terp-optimizer expects the *repository root* at /code and one argument: the
+# Cargo project directory relative to it. Mounting contracts/ itself made the
+# image scan /src/contracts (absent) and build nothing.
+REL="${SEZS_CONTRACTS_REL:-./contracts}"
 
 docker run --rm \
-  -v "$SRC:$canon" \
-  -e PROJECT_DIR="$canon" \
-  -e CANONICAL_PROJECT_DIR="$canon" \
-  -w "$canon" \
+  -v "$ROOT:/code" \
+  -e PROJECT_DIR="/code/$REL" \
+  -e CANONICAL_PROJECT_DIR="/code/$REL" \
+  -w /code \
   --mount type=volume,source="${SEZS_OPTIMIZE_TARGET_VOLUME:-sezs_contracts_cache}",target=/target \
   --mount type=volume,source="${SEZS_OPTIMIZE_REGISTRY_VOLUME:-sezs_registry_cache}",target=/usr/local/cargo/registry \
-  "$image"
+  "$image" "$REL"
 
 # The optimizer writes artifacts/ inside the mounted project.
 if [[ -d "$SRC/artifacts" ]]; then
