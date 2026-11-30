@@ -716,6 +716,7 @@ exp("SEZS_EVENT_CONTRACT", d.get("contract"))
 exp("SEZS_COORD_GROUP", d.get("coordinators"))
 exp("SEZS_USHER_GROUP", d.get("ushers"))
 exp("SEZS_GUEST_ROOT_VK", d.get("guestRootVk"))
+exp("SEZS_EVENT_ID", d.get("eventId"))
 PY
 )"
     export SEZS_V2_ROOT_SIGNER="${SEZS_V2_ROOT_SIGNER:-frost}"

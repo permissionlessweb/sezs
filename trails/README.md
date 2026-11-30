@@ -141,3 +141,12 @@ just guide-session up
 
 `just optimize` mounts the repo at `/code` and builds `./contracts`; the
 contract crate must carry `[package.metadata.optimizer]` for bob to select it.
+
+The suite also needs the cw420 group contract. It is not vendored here; point
+it at a built cw-ave tree, and keep the local stack minimal for guides:
+
+```bash
+export SEZS_CW_AVE_ARTIFACTS=/path/to/cw-ave/artifacts
+export SEZS_MINIMAL_STACK=1
+just guide-session up
+```

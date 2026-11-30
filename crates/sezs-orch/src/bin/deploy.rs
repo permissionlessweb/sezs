@@ -196,6 +196,7 @@ fn main() -> Result<()> {
 
         last_boot = json!({
             "contract": event_addr,
+            "eventId": spec.id,
             "lcd": lcd,
             "chainId": chain_id,
             "rpc": rpc,
