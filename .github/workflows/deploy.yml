@@ -64,27 +64,33 @@ jobs:
   # slow render from blocking the others, and the artifacts feed the docs
   # build below so every walkthrough page has its video in the bucket.
   # -------------------------------------------------------------------------
+  guide-plan:
+    name: guide plan
+    if: vars.SEZS_S3_BUCKET != ''
+    runs-on: ubuntu-latest
+    outputs:
+      guides: ${{ steps.plan.outputs.guides }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: which guides have captured stills
+        id: plan
+        run: |
+          python3 -m venv .venv-plan
+          .venv-plan/bin/pip install --quiet pyyaml
+          echo "guides=$(.venv-plan/bin/python scripts/guides/renderable.py)" >> "$GITHUB_OUTPUT"
+
   guide-media:
     name: guide video (${{ matrix.guide }})
-    # Only worth rendering when this repository is actually allowed to publish.
-    if: vars.SEZS_S3_BUCKET != ''
+    # Only worth rendering when this repository is actually allowed to publish,
+    # and only for guides that have real captured stills.
+    if: vars.SEZS_S3_BUCKET != '' && needs.guide-plan.outputs.guides != '[]'
+    needs: guide-plan
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
       fail-fast: false
       matrix:
-        guide:
-          - install
-          - onramp-zec
-          - onramp-zec-coinbase
-          - onramp-zec-gemini
-          - onramp-zec-peer
-          - registration-and-purchase
-          - ticket-transfer
-          - payout-wallet
-          - usher-check-in
-          - usher-zirc-chat
-          - admin-multisig-payments
+        guide: ${{ fromJson(needs.guide-plan.outputs.guides) }}
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
