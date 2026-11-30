@@ -107,6 +107,12 @@ fake UI. It also adds the title card, the flow graph with the current node lit,
 callouts, and the end card. Its compositions are generated from
 `public/timelines/`, so a new guide needs no code change.
 
+Every guide also has a docs page at
+`/alpha/sezs/docs/guides/walkthroughs/<guide-id>/`, generated at docs-build
+time from the narration, the staged stills, and the trail. `just docs` builds
+the site locally; `just docs-check` fails when a guide has no page or a media
+reference is dead.
+
 Remotion is under the [Remotion License](https://github.com/remotion-dev/remotion/blob/main/LICENSE.md),
 not MIT; it is free for individuals and teams up to three people and is used
 here as an individual, open-source complement to the app (documentation only).

@@ -66,6 +66,8 @@ jobs:
   # -------------------------------------------------------------------------
   guide-media:
     name: guide video (${{ matrix.guide }})
+    # Only worth rendering when this repository is actually allowed to publish.
+    if: vars.SEZS_S3_BUCKET != ''
     runs-on: ubuntu-latest
     timeout-minutes: 35
     strategy:
