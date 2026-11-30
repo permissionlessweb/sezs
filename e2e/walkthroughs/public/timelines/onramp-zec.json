@@ -1,0 +1,82 @@
+{
+  "guideId": "onramp-zec",
+  "title": "Onramp ZEC",
+  "audience": "A guest who has a ZIP-321 wallet but does not yet hold shielded ZEC for checkout.",
+  "durationInFrames": 720,
+  "fps": 30,
+  "flowSvgSrc": "flows/onramp-zec.svg",
+  "featurePills": [
+    "Speak-Ez Sessions"
+  ],
+  "cta": "Once the wallet holds ZEC, you're ready to buy a ticket.",
+  "scenes": [
+    {
+      "id": "onramp-intro",
+      "role": "intro",
+      "startFrame": 0,
+      "durationInFrames": 150,
+      "title": "Onramp ZEC",
+      "subtitle": "You're the guest who has a wallet but no shielded ZEC yet. Here's what to do before checkout.",
+      "action": "Title card",
+      "flowNode": "NeedZec",
+      "layout": "title",
+      "desktopSrc": null,
+      "phoneSrc": null,
+      "audioSrc": "audio-cache/onramp-zec/onramp-intro.wav",
+      "callout": null,
+      "placeholderLabel": "onramp-zec · onramp-intro",
+      "gap": null
+    },
+    {
+      "id": "onramp-02",
+      "role": "step",
+      "startFrame": 150,
+      "durationInFrames": 210,
+      "title": "Onramp ZEC",
+      "subtitle": "There's no onramp inside the app. You add shielded ZEC in your ZIP-321 wallet, then come back.",
+      "action": "No in-app onramp surface",
+      "flowNode": "NoOnramp",
+      "layout": "placeholder",
+      "desktopSrc": null,
+      "phoneSrc": null,
+      "audioSrc": "audio-cache/onramp-zec/onramp-02.wav",
+      "callout": "No in-app onramp surface",
+      "placeholderLabel": "onramp-zec · onramp-02",
+      "gap": "No in-app ZEC onramp, buy, or exchange UI exists in the current routes."
+    },
+    {
+      "id": "onramp-03",
+      "role": "step",
+      "startFrame": 360,
+      "durationInFrames": 210,
+      "title": "Onramp ZEC",
+      "subtitle": "When your wallet holds ZEC, return to the Tickets page.",
+      "action": "Open /tickets after the wallet holds ZEC",
+      "flowNode": "Tickets",
+      "layout": "placeholder",
+      "desktopSrc": null,
+      "phoneSrc": null,
+      "audioSrc": "audio-cache/onramp-zec/onramp-03.wav",
+      "callout": "Open /tickets after the wallet holds ZEC",
+      "placeholderLabel": "onramp-zec · onramp-03",
+      "gap": null
+    },
+    {
+      "id": "onramp-outro",
+      "role": "outro",
+      "startFrame": 570,
+      "durationInFrames": 150,
+      "title": "Onramp ZEC",
+      "subtitle": "Once the wallet holds ZEC, you're ready to buy a ticket.",
+      "action": "Title card",
+      "flowNode": "Checkout",
+      "layout": "endcard",
+      "desktopSrc": null,
+      "phoneSrc": null,
+      "audioSrc": "audio-cache/onramp-zec/onramp-outro.wav",
+      "callout": null,
+      "placeholderLabel": null,
+      "gap": null
+    }
+  ]
+}

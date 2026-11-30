@@ -33,7 +33,8 @@ Legend: **T** transcript (YAML + rendered md) · **A** narration audio
 | Voice | `scripts/render-guide-tts.py` (Say It + Kokoro) | 11 guides / 72 steps rendered |
 | UI accuracy | `scripts/guides/ui-audit.py --strict` | routes exist, labels exist in app source |
 | Stills | `scripts/guides/capture-shots.py` → `cdp-shot.mjs` | CDP, waits for hydration; `sezs-web` slots only |
-| Video | `scripts/guides/record-video.py` → `cdp-record.mjs` | per-step route clips, ffmpeg concat; gitignored |
+| Raw clips | `scripts/guides/record-video.py` → `cdp-record.mjs` | per-step route clips, ffmpeg concat; gitignored |
+| Video | `just guide-render` → `e2e/walkthroughs` (Remotion) | designed 1080p30 two-column render; gitignored |
 | Human takes | `just studio-serve` | browser `MediaRecorder`; manual |
 
 ## Gaps, in priority order
@@ -42,17 +43,19 @@ Legend: **T** transcript (YAML + rendered md) · **A** narration audio
    tier, pay, or scan. Those actions are proven headlessly by the Rust parity
    tests and `user-journeys`, but not filmed. Next layer: a per-guide action
    script (`click: text`, `type:`, `wait:`) executed over CDP before capture.
-2. **Coverage of stills/video.** Two guides have stills; one has a partial
-   video. `capture-shots.py --all` fills the app-facing ones; onramp stills
-   need a human because they are third-party screens.
-3. **Narration is not muxed into the video.** Clips are silent. The TTS output
-   per step exists; combining `audio/<guide>/tts/<step>.aiff` with its clip is
-   the missing ffmpeg step.
+2. **Coverage of stills/video.** Two guides have stills; all 11 render as
+   designed video, but the right column is "Capture pending" wherever a slot
+   is not `captured`. `capture-shots.py --all` fills the app-facing ones;
+   onramp stills need a human because they are third-party screens.
+3. **Raw clips are silent.** The designed Remotion render already carries the
+   narration audio per step; the `guide-video` fallback does not. Muxing TTS
+   into the raw clips is still missing, but it is no longer the primary path.
 4. **Missing guides.** Email sign-in and cancel/refund work but have no guide;
    the private auction has no implementation.
 5. **Usher leg needs a chain.** The only end-to-end admit test skips on a
    machine without terpd + an instantiated contract (`just e2e-chain` with
    `SEZS_E2E_USHER=1` covers it).
-6. **Old walkthrough recipes were dead.** `walkthrough-*` pointed at
-   `e2e/walkthroughs/`, which never existed in the repo; they are replaced by
-   `guide-shots` / `guide-video`.
+6. **The harness used to be missing.** The `e2e/walkthroughs` Remotion package
+   lived only in a private staging tree; it now lives in this repo, with
+   compositions generated from `public/timelines/` instead of two hardcoded
+   imports.

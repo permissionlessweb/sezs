@@ -1,0 +1,58 @@
+{
+  "schema_version": "1.0.0",
+  "guide_id": "usher-check-in",
+  "base_url": null,
+  "recorded_at": null,
+  "trail": null,
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "steps": [
+    {
+      "step_id": "checkin-intro",
+      "trail_step": null,
+      "events": []
+    },
+    {
+      "step_id": "checkin-02",
+      "trail_step": "trails/sezs-speakeasy/usher-checkin/trail.yaml#checkin-02",
+      "events": []
+    },
+    {
+      "step_id": "checkin-03",
+      "trail_step": "trails/sezs-speakeasy/usher-checkin/trail.yaml#checkin-03",
+      "events": []
+    },
+    {
+      "step_id": "checkin-04",
+      "trail_step": "trails/sezs-speakeasy/usher-checkin/trail.yaml#checkin-04",
+      "events": []
+    },
+    {
+      "step_id": "checkin-05",
+      "trail_step": "trails/sezs-speakeasy/usher-checkin/trail.yaml#checkin-05",
+      "events": []
+    },
+    {
+      "step_id": "checkin-06",
+      "trail_step": "trails/sezs-speakeasy/usher-checkin/trail.yaml#checkin-06",
+      "events": []
+    },
+    {
+      "step_id": "checkin-07",
+      "trail_step": "trails/sezs-speakeasy/usher-checkin/trail.yaml#checkin-07",
+      "events": []
+    },
+    {
+      "step_id": "checkin-08",
+      "trail_step": "trails/sezs-speakeasy/usher-checkin/trail.yaml#checkin-08",
+      "events": []
+    },
+    {
+      "step_id": "checkin-outro",
+      "trail_step": null,
+      "events": []
+    }
+  ]
+}

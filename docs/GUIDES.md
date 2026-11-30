@@ -73,27 +73,45 @@ Say It's CLI is sandboxed: `--output` must be a relative path, and the file
 lands in its container (`~/Library/Containers/sh.sayit.mac.cli/Data`). The
 renderer writes there and converts to the AIFF the studio manifest expects.
 
-## Stills and video
+## Stills, clips, and the video layer
 
-The app renders in a real browser on this machine: the Playwright Chromium is
-already installed, and both capture tools drive it over CDP (waiting for
-hydration, which Chromium's `--screenshot` flag does not). Start the app and
-the backend first:
+There are three layers, and they feed each other:
+
+| Layer | Tool | Output |
+| --- | --- | --- |
+| Stills | `just guide-shots` → `scripts/guides/capture-shots.py` → `cdp-shot.mjs` | `docs/guides/shots/<guide>/*.png` (committed) |
+| Raw page clips | `just guide-video` → `record-video.py` → `cdp-record.mjs` | `docs/guides/video/<guide>.mp4` (gitignored) |
+| Designed video | `just guide-render GUIDE=<id>` → `e2e/walkthroughs` (Remotion) | `docs/guides/renders/<id>.mp4` (gitignored) |
+
+The stills and clips come from the app in a real browser. The Playwright
+Chromium is already installed and both tools drive it over CDP, because
+Chromium's one-shot `--screenshot` fires before Next removes its
+`body{display:none}` FOUC style. Start the app and the backend first:
 
 ```bash
 pnpm dev                     # Next on 127.0.0.1:3051
 just sezs-server             # backend on 127.0.0.1:3058
 just guide-shots --guide usher-check-in     # stills for sezs-web slots
 just guide-shots --all                      # every app-facing step
-just guide-video --guide usher-check-in     # per-step MP4 (ffmpeg)
+just guide-video --guide usher-check-in     # raw per-step MP4 (ffmpeg)
+just guide-render GUIDE=usher-check-in      # designed 1080p30 walkthrough
 ```
 
 `capture-shots.py` only touches `still-screenshot` slots with
 `source_app: sezs-web`; third-party screens and title cards need a human.
-`record-video.py` writes `docs/guides/video/<guide>.mp4` (gitignored) by
-filming each routed step and concatenating the clips.
+`record-video.py` is the dependency-light fallback: it films each routed step
+and concatenates the clips. `e2e/walkthroughs` is the real presentation layer:
+it reads the same narration YAML, shows a still only when the slot is
+`captured`, and otherwise renders a labeled "Capture pending" card rather than
+fake UI. It also adds the title card, the flow graph with the current node lit,
+callouts, and the end card. Its compositions are generated from
+`public/timelines/`, so a new guide needs no code change.
 
-Neither tool clicks through the flow yet. Acceptance for the next layer is in
+Remotion is under the [Remotion License](https://github.com/remotion-dev/remotion/blob/main/LICENSE.md),
+not MIT; it is free for individuals and teams up to three people and is used
+here as an individual, open-source complement to the app (documentation only).
+
+None of these clicks through a flow yet. Acceptance for the next layer is in
 [`FLOW-COVERAGE.md`](FLOW-COVERAGE.md): a per-guide action script run before
 capture, so the video shows the payment and the scan, not just the page.
 

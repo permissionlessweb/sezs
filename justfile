@@ -365,6 +365,19 @@ studio-takes:
     bash "{{root}}/scripts/studio-takes.sh"
     just studio
 
+# Walkthrough video (Remotion, 1920x1080 @ 30 fps, Ficus-style two-column).
+# This package is deliberately not in the pnpm workspace; render.sh installs it
+# on first use with `pnpm install --ignore-workspace`. Renders land in
+# docs/guides/renders/ (gitignored).
+guide-timeline GUIDE="all":
+    cd "{{root}}/e2e/walkthroughs" && pnpm exec tsx scripts/build-timeline.ts --guide={{GUIDE}}
+
+guide-render GUIDE="install":
+    bash "{{root}}/e2e/walkthroughs/scripts/render.sh" {{GUIDE}}
+
+guide-preview:
+    bash "{{root}}/e2e/walkthroughs/scripts/preview.sh"
+
 # Walkthrough capture. The app (pnpm dev, :3051) and the backend (:3058) must
 # be running; these drive the already-installed Playwright Chromium over CDP,
 # so there is no package install and no `--screenshot` race with hydration.

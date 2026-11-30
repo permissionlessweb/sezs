@@ -1,0 +1,30 @@
+export const palette = {
+  field: "#07070a",
+  core: "#ffb347",
+  hot: "#fff1c9",
+  pale: "#f7d9a8",
+  ember: "#a0521a",
+  ink: "#ece6dc",
+  dim: "rgba(236,230,220,0.62)",
+  hair: "rgba(247,217,168,0.22)",
+  hair2: "rgba(247,217,168,0.45)",
+  ok: "#9fd8b0",
+  bad: "#f09a86",
+  windowChrome: "#16161c",
+} as const;
+
+export const layout = {
+  width: 1920,
+  height: 1080,
+  fps: 30,
+  leftWidth: 768,
+  rightWidth: 1152,
+  windowRadius: 12,
+  phoneRadius: 32,
+  spring: {stiffness: 100, damping: 20},
+  moveSeconds: 0.7,
+  calloutHoldSeconds: 1.8,
+  minStepSeconds: 7,
+  minTitleSeconds: 5,
+  fadeFrames: 14,
+} as const;

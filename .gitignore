@@ -80,7 +80,6 @@ scripts/env/node_modules/
 docs/guides/renders/
 e2e/walkthroughs/out/
 e2e/walkthroughs/public/audio-cache/
-e2e/walkthroughs/public/timelines/
 e2e/walkthroughs/.cache/
 
 # Never commit secrets or host state

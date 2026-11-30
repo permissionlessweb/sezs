@@ -1,0 +1,48 @@
+{
+  "schema_version": "1.0.0",
+  "guide_id": "install",
+  "base_url": null,
+  "recorded_at": null,
+  "trail": null,
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "steps": [
+    {
+      "step_id": "install-intro",
+      "trail_step": null,
+      "events": []
+    },
+    {
+      "step_id": "install-02",
+      "trail_step": "trails/install.trail.yaml#install-02",
+      "events": []
+    },
+    {
+      "step_id": "install-03",
+      "trail_step": "trails/install.trail.yaml#install-03",
+      "events": []
+    },
+    {
+      "step_id": "install-04",
+      "trail_step": "trails/install.trail.yaml#install-04",
+      "events": []
+    },
+    {
+      "step_id": "install-05",
+      "trail_step": "trails/install.trail.yaml#install-05",
+      "events": []
+    },
+    {
+      "step_id": "install-06",
+      "trail_step": "trails/install.trail.yaml#install-06",
+      "events": []
+    },
+    {
+      "step_id": "install-outro",
+      "trail_step": null,
+      "events": []
+    }
+  ]
+}

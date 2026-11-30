@@ -1,0 +1,34 @@
+{
+  "name": "@sezs/walkthroughs",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Remotion harness for SEZS walkthrough videos. Not part of the root pnpm workspace.",
+  "scripts": {
+    "timeline": "tsx scripts/build-timeline.ts",
+    "preview": "tsx scripts/build-timeline.ts && remotion studio src/index.ts --host 127.0.0.1 --port 3058",
+    "render": "tsx scripts/build-timeline.ts && remotion render src/index.ts",
+    "capture-stub": "tsx scripts/capture-trail-clicks.ts"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.545",
+    "@remotion/google-fonts": "4.0.545",
+    "@remotion/media-utils": "4.0.545",
+    "@remotion/renderer": "4.0.545",
+    "react": "19.0.0",
+    "react-dom": "19.0.0",
+    "remotion": "4.0.545",
+    "yaml": "2.8.1"
+  },
+  "devDependencies": {
+    "@types/node": "22.15.29",
+    "@types/react": "19.0.10",
+    "@types/react-dom": "19.0.4",
+    "tsx": "4.19.4",
+    "typescript": "5.8.3"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "esbuild"
+    ]
+  }
+}
