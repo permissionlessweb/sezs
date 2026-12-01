@@ -30,14 +30,18 @@ export function signedHeaders({
   region = 'us-east-1',
   service = 's3',
   now = new Date(),
+  sessionToken = '',
 }) {
   const { full, short } = amzDate(now)
   const payloadHash = sha256hex(payload ?? Buffer.alloc(0))
   const canonicalUri = encPath(path)
   const canonicalQuery = query
   const canonicalHeaders =
-    `host:${host}\n` + `x-amz-content-sha256:${payloadHash}\n` + `x-amz-date:${full}\n`
-  const signed = 'host;x-amz-content-sha256;x-amz-date'
+    `host:${host}\n` +
+    `x-amz-content-sha256:${payloadHash}\n` +
+    `x-amz-date:${full}\n` +
+    (sessionToken ? `x-amz-security-token:${sessionToken}\n` : '')
+  const signed = 'host;x-amz-content-sha256;x-amz-date' + (sessionToken ? ';x-amz-security-token' : '')
   const canonicalRequest = [
     method,
     canonicalUri,
@@ -58,6 +62,7 @@ export function signedHeaders({
       host,
       'x-amz-date': full,
       'x-amz-content-sha256': payloadHash,
+      ...(sessionToken ? { 'x-amz-security-token': sessionToken } : {}),
       authorization: `AWS4-HMAC-SHA256 Credential=${accessKey}/${scope}, SignedHeaders=${signed}, Signature=${signature}`,
     },
     signature,
@@ -68,6 +73,11 @@ export function s3Store({
   endpoint,
   accessKey,
   secretKey,
+  sessionToken = '',
+  // Optional short-lived credential provider (STS / o-line auth plane).
+  // Returns { accessKey, secretKey, sessionToken? } and is called per request,
+  // so an expired key is never cached in the broker.
+  credentials = null,
   region = 'us-east-1',
   forcePathStyle = true,
 }) {
@@ -77,14 +87,19 @@ export function s3Store({
 
   const call = async (method, path, { query = '', body, contentType } = {}) => {
     const payload = body ? Buffer.from(body) : Buffer.alloc(0)
+    const creds = credentials
+      ? await credentials()
+      : { accessKey, secretKey, sessionToken }
+    if (!creds?.accessKey || !creds?.secretKey) throw new Error('s3: no credentials')
     const { headers } = signedHeaders({
       method,
       host,
       path,
       query,
       payload,
-      accessKey,
-      secretKey,
+      accessKey: creds.accessKey,
+      secretKey: creds.secretKey,
+      sessionToken: creds.sessionToken || '',
       region,
     })
     const req = { ...headers }

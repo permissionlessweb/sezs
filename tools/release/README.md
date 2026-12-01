@@ -127,6 +127,7 @@ promote beta once each, and neither can be replayed.
 | `SEZS_POINTER_DIR` | where the nginx include is written |
 | `SEZS_NGINX_TEST`, `SEZS_NGINX_RELOAD` | gate the pointer write on `nginx -t`, then reload |
 | `SEZS_BROKER_TOKEN` | optional shared token for every request |
+| `SEZS_S3_CREDENTIAL_CMD` | optional command that prints `{accessKey,secretKey,sessionToken?}` JSON; called per request, so an STS key can be short-lived and never stored |
 
 Public keys are hex: 32 bytes for ed25519 (ZID), 65 bytes uncompressed
 (`04||X||Y`) for secp256k1.

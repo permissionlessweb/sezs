@@ -174,6 +174,10 @@ docs-dev:
 docs-check:
     python3 "{{root}}/scripts/guides/docs-check.py"
 
+# Serve the built docs at the production path (/alpha/sezs/docs/...).
+docs-preview:
+    python3 "{{root}}/scripts/guides/preview-docs.py"
+
 # ---------------------------------------------------------------------------
 # Circuits (optional; needs the zakura git pins and Rust)
 # ---------------------------------------------------------------------------
@@ -375,6 +379,11 @@ release-site-test:
 # cannot load extensions). Finish onboarding once with --headed --onboarding.
 extension-preflight *args:
     node "{{root}}/scripts/guides/extension-preflight.mjs" {{args}}
+
+# Prove what a bucket credential can do (PUT/GET/HEAD/DELETE on a scratch key).
+# Uses SEZS_S3_* or SEZS_S3_CREDENTIAL_CMD; never prints the credential.
+bucket-probe *args:
+    node "{{root}}/scripts/deploy/bucket-probe.mjs" {{args}}
 
 guide-transcripts:
     python3 "{{root}}/scripts/guides/transcript.py"

@@ -89,8 +89,33 @@ for a page whose whole purpose is to hand a release digest to a cold device.
 
 `scripts/deploy/test-release-site.sh` exercises the whole path against the fs
 store and the dev key: manifest, signing URL/UI, signed upload, promotion,
-pointer write, and tamper refusal. Set `SEZS_RELEASE_STORE=s3` on the broker
-host with the bucket credential to publish for real.
+pointer write, and tamper refusal.
+
+### Provisioned origin (2026-12-01)
+
+- `sezs-static` exists on the silo MinIO origin (`127.0.0.1:9000` on the deploy
+  host). Anonymous read is allowed; listing is not.
+- A dedicated `sezs-release` principal has `PutObject`/`GetObject`/
+  `DeleteObject` on `sezs-static/*` and `releases/sezs/*`, plus `ListBucket`.
+  Its key exists only in `~/.config/sezs-release/broker.env` (mode `600`) on
+  the deploy host; it is not in this repo, CI, or the cold device.
+- The broker runs as the `sezs-release-broker` container on the deploy host
+  (`--network host`, loopback `:9444`), with state in `~/sezs-release/state`
+  and the nginx include in `~/sezs-release/pointer`.
+- Verified end to end: a dev-signed docs release was uploaded to
+  `sezs-static/sites/.../docs/r/0.0.0+b999`, promoted, fetched anonymously
+  through `https://s3.terp.network`, and removed. The production docs manifest
+  (445 objects) is built and waiting for a cold-wallet signature.
+
+The public-edge keys (`s3terp`, `phaseg-via-s3`) are read-only by policy; a PUT
+probe returns `AccessDenied`. `just bucket-probe` reports this without printing
+the credential. Use it before blaming the broker.
+
+**Second zigner key.** `deploy/release/authorized-keys.json` currently has a
+65-hex-character `zigner-slot-2` ed25519 key; a valid key is exactly 64. The
+broker logs a warning and slot 1 still authorizes upload/beta, but stable
+promotion needs two distinct valid keys. Replace slot 2 with the canonical
+64-character key before promoting stable.
 
 ## Backend swap
 

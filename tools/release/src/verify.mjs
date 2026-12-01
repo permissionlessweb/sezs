@@ -200,6 +200,18 @@ export function verifyRelease({ manifest, envelope, keys, now, nonceUsed, action
   return { ...res, key: res.signers[0].name, text: '' }
 }
 
+/** Shape warning for an authorized key; null when canonical. */
+export function keyWarning(k) {
+  const hex = String(k.pubkey || '')
+  if (k.alg === 'ed25519' && !/^[0-9a-f]{64}$/i.test(hex)) {
+    return `key ${k.name || '?'}: ed25519 pubkey must be exactly 64 hex chars (got ${hex.length})`
+  }
+  if (k.alg === 'secp256k1' && !/^04[0-9a-f]{128}$/i.test(hex)) {
+    return `key ${k.name || '?'}: secp256k1 pubkey must be 130 hex chars starting 04 (got ${hex.length})`
+  }
+  return null
+}
+
 export function loadKeys(json) {
   const keys = Array.isArray(json) ? json : json.keys
   if (!Array.isArray(keys) || keys.length === 0) throw new Error('authorized key list is empty')

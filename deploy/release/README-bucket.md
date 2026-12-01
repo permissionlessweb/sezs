@@ -33,3 +33,18 @@ mc cat  s3terp/sezs-static/sites/permissionless.money/alpha/sezs/r/0.1.0+b1/inde
 ```
 
 The second value must equal the object's `sha256` in the signed manifest.
+
+
+## Provisioned state (2026-12-01)
+
+The bucket exists on the silo origin and is public-read only:
+
+```bash
+mc anonymous get root/sezs-static    # download
+```
+
+Writes come from a dedicated `sezs-release` principal scoped to
+`sezs-static/*` and `releases/sezs/*`. The secret lives only in the broker's
+env file on the deploy host (mode 600). The public-edge aliases in
+`~/.mc/config.json` are read-only and return `AccessDenied` on PUT; do not use
+them for publishing.

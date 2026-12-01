@@ -18,7 +18,8 @@ import { createBroker } from '../src/broker.mjs'
 import { createPointer, confText } from '../src/pointer.mjs'
 import { memoryStore } from '../src/store.mjs'
 import { generateDevKey, signEnvelope } from '../src/devsign.mjs'
-import { verifyRelease, verifyReleaseSignatures } from '../src/verify.mjs'
+import { keyWarning, verifyRelease, verifyReleaseSignatures } from '../src/verify.mjs'
+import { signedHeaders } from '../src/s3.mjs'
 import { buildZigmPrefix, parseZigmPrefix, zigmMessage, zigmPrefixForManifest } from '../src/zigm.mjs'
 
 const HERE = import.meta.dirname
@@ -634,4 +635,33 @@ test('agent refuses a release without the server binary', async () => {
     () => swapRelease({ root, version: 'empty', restart: () => {}, healthy: () => true }),
     /no sezs-server binary/,
   )
+})
+
+
+test('SigV4 signs an STS session token when present', () => {
+  const base = {
+    method: 'PUT',
+    host: 'minio.example',
+    path: '/bucket/key',
+    payload: Buffer.from('x'),
+    accessKey: 'AK',
+    secretKey: 'SK',
+    now: new Date('2026-01-01T00:00:00Z'),
+  }
+  const plain = signedHeaders(base)
+  assert.doesNotMatch(plain.headers.authorization, /x-amz-security-token/)
+  assert.equal(plain.headers['x-amz-security-token'], undefined)
+
+  const sts = signedHeaders({ ...base, sessionToken: 'session-token' })
+  assert.match(sts.headers.authorization, /SignedHeaders=host;x-amz-content-sha256;x-amz-date;x-amz-security-token/)
+  assert.equal(sts.headers['x-amz-security-token'], 'session-token')
+  assert.match(sts.signature, /^[0-9a-f]{64}$/)
+  assert.notEqual(sts.signature, plain.signature)
+})
+
+
+test('authorized key shape warns on a 65-hex ed25519 key', () => {
+  assert.equal(keyWarning({ name: 'ok', alg: 'ed25519', pubkey: 'ab'.repeat(32) }), null)
+  assert.match(keyWarning({ name: 'typo', alg: 'ed25519', pubkey: 'ab'.repeat(32) + 'c' }), /exactly 64/)
+  assert.match(keyWarning({ name: 'short', alg: 'ed25519', pubkey: 'ab'.repeat(31) }), /exactly 64/)
 })
