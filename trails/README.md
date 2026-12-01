@@ -102,6 +102,30 @@ posts it to the backend's `/sezs/v2/paid` sink, which is the same contract the
 `SEZS_PAY_TXID`, and the trace records `payer-command`. A render never claims a
 chain payment it did not make.
 
+## Wallet extension preflight
+
+The headless shell cannot load extensions. `scripts/guides/extension-preflight.mjs`
+uses the full Playwright Chromium with a persistent profile and verifies the
+Zafu extension target:
+
+```bash
+just extension-preflight                     # discovers a built Zafu unpacked dir
+just extension-preflight --headed --onboarding   # finish wallet onboarding once
+```
+
+It writes `~/.sezs/chromium/zafu.json`. Reuse that profile for a trail:
+
+```bash
+SEZS_TRAIL_CHROME="$(jq -r .executable ~/.sezs/chromium/zafu.json)" \
+SEZS_TRAIL_PROFILE="$(jq -r .profile ~/.sezs/chromium/zafu.json)" \
+SEZS_TRAIL_EXTENSION="$(jq -r .extension ~/.sezs/chromium/zafu.json)" \
+  just guide-trail --guide install --viewport both
+```
+
+Onboarding is one human step per profile; the script never creates or prints a
+seed. Later runs reuse the profile, so the extension and its wallet are always
+available to the capture.
+
 ## Selectors
 
 Trails bind to `data-sezs` attributes, not copy or DOM order. Ids name a role,

@@ -115,9 +115,17 @@ function cmdBuild(values) {
   })
 }
 
+const b64url = (v) => Buffer.from(typeof v === 'string' ? v : JSON.stringify(v)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '')
+
+function uiUrl(base, payload) {
+  if (!base) return null
+  return `${String(base).replace(/\/$/, '')}/ui/sign#p=${b64url(payload)}`
+}
+
 async function cmdSignRequest(values) {
   const manifest = readJson(values.manifest || values._[1] || die('manifest path required'))
   const format = values.format || 'sezs-release-text-v1'
+  const broker = values.ui || ''
   const summary = {
     component: manifest.component,
     version: manifest.version,
@@ -141,16 +149,19 @@ async function cmdSignRequest(values) {
       prefix_sha256: zigmPrefixSha256(prefix),
       device_will_show: parsed,
       qr_svg: qr,
+      ui_url: uiUrl(broker, { format, scan_base64: b64, device_will_show: parsed, summary, broker }),
       summary,
     })
     return
   }
 
+  const text = manifestText(manifest)
   out({
     ok: true,
     format,
-    sign_this_text: manifestText(manifest),
+    sign_this_text: text,
     digest: manifestDigest(manifest),
+    ui_url: uiUrl(broker, { format, sign_text: text, summary, broker }),
     summary,
   })
 }
@@ -336,6 +347,7 @@ const { values, positionals } = parseArgs({
     alg: { type: 'string' },
     format: { type: 'string' },
     qr: { type: 'boolean' },
+    ui: { type: 'string' },
     required: { type: 'string' },
     key: { type: 'string', multiple: true },
     sig: { type: 'string' },

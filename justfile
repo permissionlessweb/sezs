@@ -358,6 +358,24 @@ deploy-static *args:
 deploy-backend *args:
     bash "{{root}}/scripts/deploy/backend.sh" {{args}}
 
+# Cold-signed static deploy. Builds docs/app, then prints a signing URL for the
+# zigner. Re-run with --sig once the envelope is saved. The broker must be
+# reachable on 127.0.0.1:9444 (ssh -L 9444:127.0.0.1:9444 <host>).
+deploy-docs *args:
+    bash "{{root}}/scripts/deploy/release-site.sh" --component sezs-docs {{args}}
+
+deploy-app *args:
+    bash "{{root}}/scripts/deploy/release-site.sh" --component sezs-app {{args}}
+
+# Exercise manifest -> signing UI -> signed upload -> promote with a dev key.
+release-site-test:
+    bash "{{root}}/scripts/deploy/test-release-site.sh"
+
+# Load the Zafu extension into a reusable full-Chromium profile (headless shell
+# cannot load extensions). Finish onboarding once with --headed --onboarding.
+extension-preflight *args:
+    node "{{root}}/scripts/guides/extension-preflight.mjs" {{args}}
+
 guide-transcripts:
     python3 "{{root}}/scripts/guides/transcript.py"
 

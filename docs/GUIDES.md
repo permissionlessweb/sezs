@@ -131,6 +131,7 @@ just guide-trail --list                                  # capabilities here
 just guide-trail --guide registration-and-purchase       # real clicks
 just guide-trail --guide usher-check-in --viewport both --staff
 just guide-trail --guide cancel-and-refund --viewport both
+just extension-preflight --headed --onboarding   # once per Chromium profile
 just e2e-chain                                           # loopback Terp session
 ```
 

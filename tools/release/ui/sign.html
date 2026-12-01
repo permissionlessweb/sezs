@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>SEZS release signer</title>
+<style>
+  :root { color-scheme: dark; --field:#07070a; --core:#ffb347; --hot:#fff1c9; --ink:#ece6dc; --dim:#9b948a; --bad:#f09a86; --ok:#9fd8b0; }
+  * { box-sizing: border-box; }
+  body { margin:0; background: radial-gradient(1200px 700px at 50% 0%, #17120b, var(--field) 60%); color:var(--ink); font: 15px/1.5 ui-sans-serif, system-ui, sans-serif; }
+  main { max-width: 980px; margin: 0 auto; padding: 32px 20px 80px; }
+  h1 { font: 600 32px/1.1 "Iowan Old Style", Palatino, Georgia, serif; margin: 0 0 6px; color: var(--hot); }
+  .sub { color: var(--dim); margin-bottom: 24px; }
+  .grid { display:grid; grid-template-columns: minmax(260px, 340px) 1fr; gap: 28px; align-items:start; }
+  @media (max-width: 760px) { .grid { grid-template-columns: 1fr; } }
+  .card { background: #101014; border: 1px solid #2a2620; border-radius: 16px; padding: 18px; }
+  .qr { background:#fff; border-radius: 12px; padding: 10px; width: 100%; height: auto; image-rendering: pixelated; }
+  dt { color: var(--dim); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-top: 10px; }
+  dd { margin: 2px 0 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; word-break: break-all; }
+  pre { background:#0b0b0e; border:1px solid #2a2620; border-radius:12px; padding:12px; overflow:auto; font-size:12px; white-space:pre-wrap; word-break:break-all; }
+  textarea { width:100%; min-height:120px; background:#0b0b0e; color:var(--ink); border:1px solid #3a342b; border-radius:12px; padding:12px; font: 12px/1.5 ui-monospace, monospace; }
+  button, .btn { background: var(--core); color:#1a1206; border:0; border-radius:999px; padding:10px 18px; font-weight:600; cursor:pointer; display:inline-block; text-decoration:none; }
+  button:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-top:12px; }
+  .ok { color: var(--ok); } .bad { color: var(--bad); }
+  .note { color: var(--dim); font-size: 13px; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <h1>SEZS release signer</h1>
+  <div class="sub">Scan with the zigner cold wallet, then paste the returned envelope. This page has no server state; the review payload is in the URL fragment.</div>
+  <div id="error" class="bad hidden"></div>
+
+  <div class="grid">
+    <section class="card">
+      <div id="qrwrap"><img id="qr" class="qr" alt="QR to scan with the cold wallet" /></div>
+      <div class="row"><span id="qrnote" class="note"></span></div>
+    </section>
+
+    <section class="card">
+      <h2 style="margin:0 0 8px;font-size:18px">Review</h2>
+      <dl id="summary"></dl>
+      <div id="textwrap" class="hidden">
+        <dt>Text the device signs</dt>
+        <pre id="sigtext"></pre>
+      </div>
+      <div id="device" class="hidden">
+        <dt>The device will show</dt>
+        <pre id="devicefields"></pre>
+      </div>
+    </section>
+  </div>
+
+  <section class="card" style="margin-top:24px">
+    <h2 style="margin:0 0 8px;font-size:18px">Returned envelope</h2>
+    <p class="note">Paste the JSON envelope from the zigner (or the raw <code>index:sighex</code> plus its pubkey). It is checked for shape here; the broker verifies the signature against the manifest.</p>
+    <textarea id="envelope" placeholder='{"schema":"sezs.release-sig/v1","format":"zigner-module-v1","alg":"ed25519","pubkey":"…","sig":"…","signed_sha256":"…"}'></textarea>
+    <div class="row">
+      <button id="check" type="button">Check envelope</button>
+      <a id="download" class="btn hidden" download="sig.json">Download sig.json</a>
+      <span id="status" class="note"></span>
+    </div>
+    <pre id="pretty" class="hidden"></pre>
+  </section>
+
+  <p class="note">Broker: <code id="broker"></code></p>
+</main>
+
+<script type="module">
+  import qrcode from './qrcode-generator.mjs'
+
+  const params = new URLSearchParams(location.hash.slice(1))
+  const raw = params.get('p') || ''
+  const err = document.getElementById('error')
+  const b64urlDecode = (s) => {
+    const b = s.replace(/-/g, '+').replace(/_/g, '/')
+    const pad = b.length % 4 ? '='.repeat(4 - (b.length % 4)) : ''
+    return JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(b + pad), (c) => c.charCodeAt(0))))
+  }
+
+  let payload
+  try {
+    payload = b64urlDecode(raw)
+  } catch {
+    err.textContent = 'No signing payload in the URL. Re-run sign-request with --ui and open the printed URL.'
+    err.classList.remove('hidden')
+  }
+
+  if (payload) {
+    const summary = payload.summary || {}
+    const rows = [
+      ['Component', summary.component],
+      ['Version', summary.version],
+      ['Bucket', summary.bucket],
+      ['Prefix', summary.prefix],
+      ['Objects', summary.objects],
+      ['Scope', (summary.scope || []).join(', ')],
+      ['Format', payload.format],
+      ['Expires', summary.expires_at ? new Date(typeof summary.expires_at === 'number' ? summary.expires_at * 1000 : summary.expires_at).toISOString() : '—'],
+    ]
+    document.getElementById('summary').innerHTML = rows
+      .filter(([, v]) => v !== undefined && v !== null && v !== '')
+      .map(([k, v]) => `<dt>${k}</dt><dd>${String(v).replace(/</g, '&lt;')}</dd>`)
+      .join('')
+
+    document.getElementById('broker').textContent = payload.broker || ''
+
+    const qrText = payload.scan_base64 || payload.sign_text || ''
+    if (qrText) {
+      try {
+        const qr = qrcode(0, 'M')
+        qr.addData(qrText)
+        qr.make()
+        const wrap = document.getElementById('qr')
+        wrap.outerHTML = qr.createSvgTag({ cellSize: 5, margin: 2 })
+      } catch (e) {
+        document.getElementById('qrnote').textContent = `QR: ${e.message}`
+      }
+    }
+    if (payload.sign_text) {
+      document.getElementById('textwrap').classList.remove('hidden')
+      document.getElementById('sigtext').textContent = payload.sign_text
+    }
+    if (payload.device_will_show) {
+      document.getElementById('device').classList.remove('hidden')
+      document.getElementById('devicefields').textContent = JSON.stringify(payload.device_will_show, null, 2)
+    }
+  }
+
+  const status = document.getElementById('status')
+  document.getElementById('check').addEventListener('click', () => {
+    status.textContent = ''
+    status.className = 'note'
+    try {
+      const env = JSON.parse(document.getElementById('envelope').value)
+      for (const k of ['format', 'alg', 'pubkey', 'sig', 'signed_sha256']) {
+        if (!env[k] || typeof env[k] !== 'string') throw new Error(`missing ${k}`)
+      }
+      if (payload && env.format !== payload.format) throw new Error(`format ${env.format} does not match ${payload.format}`)
+      const pretty = document.getElementById('pretty')
+      pretty.textContent = JSON.stringify(env, null, 2)
+      pretty.classList.remove('hidden')
+      const url = URL.createObjectURL(new Blob([JSON.stringify(env, null, 2) + '\n'], { type: 'application/json' }))
+      const dl = document.getElementById('download')
+      dl.href = url
+      dl.classList.remove('hidden')
+      status.textContent = 'Shape looks right. Hand this file to `sezs-release upload`.'
+      status.className = 'ok'
+    } catch (e) {
+      status.textContent = e.message
+      status.className = 'bad'
+    }
+  })
+</script>
+</body>
+</html>

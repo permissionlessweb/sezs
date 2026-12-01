@@ -34,6 +34,9 @@ node tools/release/src/cli.mjs build apps/sezs/out \
 
 # 2. show the text the cold device must sign (QR or copy/paste)
 node tools/release/src/cli.mjs sign-request release.json
+#    or render the signing page served by the broker:
+node tools/release/src/cli.mjs sign-request release.json --format zigner-module-v1 \
+  --ui http://127.0.0.1:9444
 
 # 3. the zigner returns an envelope {alg, pubkey, sig, signed_sha256}
 #    local stand-in only:
@@ -145,5 +148,7 @@ stable, and a bad upload token never reaches the store.
 
 Phase 0 of the rollout. Working today: manifest, verifier (both algs), broker,
 SigV4 store client, pointer with `nginx -t` gate, CLI, tests, exercise.
-Not yet: the real zigner signing page (blocking question 1 in the plan), the
-production key enrollment, and the canary cutover on the deploy host.
+The signing page is served by the broker (`/ui/sign`) and carries its payload in
+the URL fragment; it renders the ZIGM QR and accepts the returned envelope.
+Still not done: production key enrollment and the canary cutover on the deploy
+host.

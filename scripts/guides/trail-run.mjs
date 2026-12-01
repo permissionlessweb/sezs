@@ -71,6 +71,9 @@ const DWELL_MS = Number(arg('dwell', process.env.SEZS_TRAIL_DWELL_MS || 1200))
 const FPS = Number(arg('fps', 10))
 const CAPS = new Set(String(process.env.SEZS_TRAIL_CAPS || 'server').split(',').map((s) => s.trim()).filter(Boolean))
 const PAY_CMD = process.env.SEZS_TRAIL_PAY_CMD || ''
+const PROFILE_DIR = process.env.SEZS_TRAIL_PROFILE || ''
+const EXTENSION_DIR = process.env.SEZS_TRAIL_EXTENSION || ''
+const CHROME_OVERRIDE = process.env.SEZS_TRAIL_CHROME || process.env.SEZS_CHROME || ''
 
 const sizeOf = (device) => device === 'mobile' ? [390, 844] : device === 'tablet' ? [834, 1112] : [1440, 900]
 const SIZE = sizeOf(PRIMARY_DEVICE)
@@ -115,8 +118,7 @@ function findBrowser() {
       }
     }
   }
-  const chrome = process.env.SEZS_CHROME
-  return chrome && existsSync(chrome) ? chrome : null
+  return CHROME_OVERRIDE && existsSync(CHROME_OVERRIDE) ? CHROME_OVERRIDE : null
 }
 
 function findFfmpeg() {
@@ -159,18 +161,24 @@ if (!browser) {
   process.exit(2)
 }
 
-const profile = mkdtempSync(join(tmpdir(), 'sezs-trail-'))
+const profile = PROFILE_DIR ? resolve(PROFILE_DIR) : mkdtempSync(join(tmpdir(), 'sezs-trail-'))
+if (PROFILE_DIR) mkdirSync(profile, { recursive: true })
 const framesDir = VIDEO ? mkdtempSync(join(tmpdir(), 'sezs-trail-frames-')) : null
 const port = 9100 + Math.floor(Math.random() * 800)
 const proc = spawn(browser, [
-  '--headless', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check',
+  '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--no-default-browser-check',
   '--autoplay-policy=no-user-gesture-required',
+  ...(EXTENSION_DIR
+    ? [`--load-extension=${resolve(EXTENSION_DIR)}`, `--disable-extensions-except=${resolve(EXTENSION_DIR)}`]
+    : []),
   `--remote-debugging-port=${port}`, `--user-data-dir=${profile}`, 'about:blank',
 ], { stdio: 'ignore' })
 
 const cleanup = () => {
   try { proc.kill('SIGKILL') } catch {}
-  try { rmSync(profile, { recursive: true, force: true }) } catch {}
+  if (!PROFILE_DIR) {
+    try { rmSync(profile, { recursive: true, force: true }) } catch {}
+  }
   try { if (framesDir) rmSync(framesDir, { recursive: true, force: true }) } catch {}
 }
 
@@ -178,6 +186,8 @@ const trace = {
   guide: trail.guide || basename(dirname(TRAIL)),
   trail: TRAIL.replace(`${ROOT}/`, ''),
   app: APP,
+  profile: PROFILE_DIR || null,
+  extension: EXTENSION_DIR || null,
   viewport: VIEWPORT,
   devices: DEVICES,
   caps: [...CAPS],

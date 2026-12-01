@@ -36,3 +36,17 @@ whose private half lives in a KMS or in the GitHub OIDC exchange, and give it
 
 The device shows the release pubkey as QR on the same screen. Compare the full
 hex, not a fingerprint: the broker authorizes the whole key.
+
+
+## Signing UI access
+
+Keep the broker on `127.0.0.1` and reach `/ui/sign` through an SSH tunnel:
+
+```bash
+ssh -N -L 9444:127.0.0.1:9444 <deploy-host>
+# then open the URL printed by `just deploy-docs`
+```
+
+A Cloudflare tunnel is optional for remote operators, but it must be behind
+Cloudflare Access and `SEZS_BROKER_TOKEN`. The default is the tunnel because the
+page exists only to hand a release digest to a cold device.

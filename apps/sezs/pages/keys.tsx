@@ -34,7 +34,7 @@ const Keys = () => {
       <Halo
         kicker="Sign-in"
         title="Keys"
-        sub="Sign in with Zafu, or a passkey plus a browser key. A passkey on its own does not sign you in. Signing in does not mark you paid. Email sign-in is not available on this build."
+        sub="Sign in with Zafu, a passkey plus a browser key, or email when this event enables it. A passkey on its own does not sign you in. Signing in does not mark you paid."
       />
 
       <Movement n={1} title="Ways to sign in">

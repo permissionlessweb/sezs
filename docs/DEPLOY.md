@@ -55,6 +55,42 @@ Why three passes instead of one: a single `aws s3 sync` can only set one
 `Cache-Control` per run, and mixing hashed and unhashed objects is how stale
 HTML ends up pointing at deleted chunks.
 
+## Authorized static deploy (cold signer)
+
+The direct `static-site.sh` path needs an S3 credential in the runner. The
+sanctioned path is the release broker: CI or an operator builds a manifest over
+the exact files, the zigner cold wallet signs the manifest after a QR scan, and
+the broker verifies the signature and writes the objects. No CI job holds a
+bucket credential.
+
+```bash
+# The broker binds loopback on the deploy host. Reach it with a tunnel:
+ssh -N -L 9444:127.0.0.1:9444 <deploy-host>
+
+# Build docs + manifest and print a signing URL.
+just deploy-docs
+
+# Open the URL, scan with the zigner, paste the envelope, save sig.json:
+just deploy-docs --sig /tmp/sig.json
+```
+
+The signing page is served by the broker at `/ui/sign`; its review payload is
+in the URL fragment, so no server state or account is involved. The broker
+rejects a byte changed after signing, replays, and a beta-only signature
+promoting stable.
+
+**Access choice.** Use the SSH tunnel as the default: the broker stays bound to
+loopback, there is no DNS or public certificate, no Cloudflare token to leak,
+and it works on an air-gapped LAN. A Cloudflare tunnel is a reasonable fallback
+for an operator who is not on the LAN, but it must sit behind Cloudflare Access
+plus `SEZS_BROKER_TOKEN`; it is not the default because it widens the surface
+for a page whose whole purpose is to hand a release digest to a cold device.
+
+`scripts/deploy/test-release-site.sh` exercises the whole path against the fs
+store and the dev key: manifest, signing URL/UI, signed upload, promotion,
+pointer write, and tamper refusal. Set `SEZS_RELEASE_STORE=s3` on the broker
+host with the bucket credential to publish for real.
+
 ## Backend swap
 
 ```bash

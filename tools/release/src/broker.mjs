@@ -11,7 +11,8 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import { createServer } from 'node:http'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname } from 'node:path'
+import { dirname, join } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
 import { sha256 } from './manifest.mjs'
 import { promoteAllowed } from './policy.mjs'
@@ -22,6 +23,12 @@ const json = (status, body) => ({
   headers: { 'content-type': 'application/json' },
   body: JSON.stringify(body),
 })
+
+const UI_DIR = join(dirname(fileURLToPath(import.meta.url)), '../ui')
+const UI_FILES = {
+  '/ui/sign': ['sign.html', 'text/html; charset=utf-8'],
+  '/ui/qrcode-generator.mjs': ['qrcode-generator.mjs', 'text/javascript; charset=utf-8'],
+}
 
 const nowSeconds = () => Math.floor(Date.now() / 1000)
 
@@ -345,6 +352,17 @@ export function createBroker({
       res.end(body)
     }
     try {
+      // The signing page is read-only and carries its payload in the URL
+      // fragment, so it is safe to serve under a broker token. Operators reach
+      // it through the loopback tunnel.
+      if (req.method === 'GET' && UI_FILES[url.pathname]) {
+        const [file, type] = UI_FILES[url.pathname]
+        return send({
+          status: 200,
+          headers: { 'content-type': type, 'cache-control': 'no-store' },
+          body: readFileSync(join(UI_DIR, file)),
+        })
+      }
       if (!authBroker(req)) return send(json(401, { ok: false, error: 'broker token required' }))
       const hit = match(req.method, url.pathname)
       if (!hit) return send(json(404, { ok: false, error: 'not found' }))
