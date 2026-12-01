@@ -57,7 +57,8 @@ HTML ends up pointing at deleted chunks.
 
 ## Authorized static deploy (cold signer)
 
-The direct `static-site.sh` path needs an S3 credential in the runner. The
+The direct `static-site.sh` path needs an S3 credential in the runner. It is
+disabled in CI unless `vars.SEZS_ALLOW_DIRECT_UPLOAD=1` is set explicitly. The
 sanctioned path is the release broker: CI or an operator builds a manifest over
 the exact files, the zigner cold wallet signs the manifest after a QR scan, and
 the broker verifies the signature and writes the objects. No CI job holds a
