@@ -27,7 +27,7 @@ set -uo pipefail
 export PATH=/opt/homebrew/bin:/usr/local/bin:$PATH
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 
-COMPONENT=""; CHANNEL=beta; DIR=""; SNAP_URLS=""; VERSION="${SEZS_RELEASE_VERSION:-0.1.0+b$(date +%s)}"
+COMPONENT=""; CHANNEL=beta; DIR=""; SNAP_URLS=""; SCOPE=""; ALLOW_REMOVED=""; VERSION="${SEZS_RELEASE_VERSION:-0.1.0+b$(date +%s)}"
 while [ $# -gt 0 ]; do
   case "$1" in
     --component) COMPONENT="$2"; shift 2 ;;
@@ -35,6 +35,9 @@ while [ $# -gt 0 ]; do
     --dir) DIR="$2"; shift 2 ;;
     --version) VERSION="$2"; shift 2 ;;
     --snapshot-urls) SNAP_URLS="$2"; shift 2 ;;
+    # Content changes under this URL prefix are expected (compare-release rules).
+    --changed-scope) SCOPE="$2"; shift 2 ;;
+    --allow-removed) ALLOW_REMOVED="$2"; shift 2 ;;
     -h|--help) sed -n '2,30p' "$0"; exit 0 ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
@@ -79,6 +82,13 @@ rsh "mkdir -p $REMOTE" && scp -q "$M" "$HOST:$REMOTE/manifest.json" \
   && scp -q scripts/deploy/check-served.py scripts/deploy/site-snapshot.py "$HOST:$REMOTE/" || { say "FAIL copying checks to $HOST"; exit 1; }
 if [ -n "$SNAP_URLS" ]; then
   scp -q "$SNAP_URLS" "$HOST:$REMOTE/urls.txt" || { say "FAIL copying snapshot urls"; exit 1; }
+  if [ -n "$ALLOW_REMOVED" ]; then cp "$ALLOW_REMOVED" "$RUN/allow-removed.txt"; else : > "$RUN/allow-removed.txt"; fi
+  scp -q "$RUN/allow-removed.txt" "$HOST:$REMOTE/allow-removed.txt" || { say "FAIL copying allow-removed"; exit 1; }
+fi
+if [ -n "$SCOPE" ]; then
+  CMP="compare-release before2.jsonl %s --volatile volatile.jsonl --scope $SCOPE --allow-removed allow-removed.txt"
+else
+  CMP="compare before2.jsonl %s --volatile volatile.jsonl"
 fi
 
 ( while ! grep -q "http://127.0.0.1:$SEZS_SCAN_PORT/s/" "$LOG" 2>/dev/null; do sleep 0.5; done
@@ -114,7 +124,7 @@ else
 fi
 grep '^edge' "$RUN/served.txt" | while read -r l; do say "  $l"; done
 if [ -n "$SNAP_URLS" ]; then
-  if rsh "cd $REMOTE && python3 site-snapshot.py snap --urls urls.txt > after.jsonl && python3 site-snapshot.py compare before2.jsonl after.jsonl --volatile volatile.jsonl" > "$RUN/compare.txt" 2>&1; then
+  if rsh "cd $REMOTE && python3 site-snapshot.py snap --urls urls.txt > after.jsonl && python3 site-snapshot.py $(printf "$CMP" after.jsonl)" > "$RUN/compare.txt" 2>&1; then
     say "OK snapshot: $(tail -1 "$RUN/compare.txt")"
   else
     say "FAIL snapshot: $(tail -1 "$RUN/compare.txt") (compare.txt)"; FAIL=1
