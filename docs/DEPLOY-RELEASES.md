@@ -164,7 +164,12 @@ breaks the app's configured `basePath`, so it is rejected.
 | Bucket | Contents | Policy |
 | --- | --- | --- |
 | **`sezs-static`** (new) | `sites/permissionless.money/alpha/sezs/{r,docs}/<version>/…` | anonymous `s3:GetObject` only, no listing |
-| `releases` (existing) | `releases/sezs/<version>/{sezs-server,sezs-outpost,sezs-frost-payroll,manifest.json,sha256sum.txt}` | follows `minio-ipfs/docs/S3-LAYOUT.md` (repo-name first segment) |
+| `releases` (existing) | key `sezs/<version>/{sezs-server,sezs-outpost,sezs-frost-payroll,manifest.json,sha256sum.txt}` | follows `minio-ipfs/docs/S3-LAYOUT.md` (repo-name first segment) |
+
+`sezs-static` also holds the main site: `sites/permissionless.money/site/r/<version>/`
+(component `permissionless-site`). In `policy.mjs` the runtime components use
+root `sezs/` in bucket `releases` (an earlier `releases/sezs/` root produced
+`releases/releases/sezs/…`).
 
 Keeping binaries under `releases/sezs/` matches the canonical layout instead of
 inventing a second store. Web assets get the dedicated bucket the request asks
@@ -281,6 +286,29 @@ be published as `sezs-static/.sezs/authorized-keys.json` and the broker restarte
 on `SEZS_RELEASE_KEYS_OBJECT`. A MinIO image for the SigV4-against-real-server
 check is still blocked by the registry deny; the stub covers the client path and
 the deploy host covers the server path.
+
+## 7c. Status 2026-12-03 21:10 (Africa/Dakar)
+
+- Broker `6df0d1c` (`sezs-release-broker`, previous container kept stopped as
+  `sezs-release-broker-fc2448e`). Components: `sezs-app`, `sezs-docs`,
+  `permissionless-site` (static); `sezs-server`, `sezs-outpost`,
+  `sezs-frost-payroll` (runtime, `releases/sezs/<v>/`).
+- Broker policy `sezs-release-broker` (`deploy/release/broker-policy.json`):
+  Get/Put on `sezs-static/sites/permissionless.money/{alpha/sezs,site}/*` and
+  `releases/sezs/*`; List only under those prefixes; Get on the key registry;
+  no delete anywhere; Put/Delete/Tagging/Retention/LegalHold denied on
+  `sezs-static/.sezs/*`. Probed with a throwaway service account (allowed inside,
+  denied everywhere else, delete denied), which was then removed.
+- `sezs-docs/beta` serves signed `0.1.0+b1796330957`. The main site reads from
+  `$release_root` (`permissionless-site/beta`); a 1,102-URL snapshot was
+  identical before and after the change. Its first signed release is a mirror of
+  the live dist (see `docs/STATIC-SITES.md`).
+- Releases run through `scripts/deploy/run-release.sh` (verify + auto-rollback).
+  Versions: `<semver>+b<counter>`.
+
+Open: the `/dist/` catch-all on the main site, the main site's build source,
+the shared runtime prefix for the three binaries, and MinIO 404 XML naming
+bucket paths (details in `docs/STATIC-SITES.md`, "Open issues").
 
 ## 8. Open decisions (blocking)
 
