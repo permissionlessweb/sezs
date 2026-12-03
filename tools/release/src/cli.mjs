@@ -190,6 +190,12 @@ function cmdBuild(values) {
     .filter(Boolean)
   const objects = collectObjects(dir)
   if (!objects.length) die(`no files under ${dir}`)
+  // --types <json>: { "<path>": "<content-type>" } to keep the types a site is
+  // already served with (signed like everything else in the manifest).
+  if (values.types) {
+    const types = JSON.parse(readFileSync(values.types, 'utf8'))
+    for (const o of objects) if (typeof types[o.path] === 'string' && types[o.path]) o.content_type = types[o.path]
+  }
   const manifest = buildManifest({
     kind,
     component,
@@ -558,6 +564,7 @@ const { values, positionals } = parseArgs({
     channel: { type: 'string' },
     scope: { type: 'string' },
     ttl: { type: 'string' },
+    types: { type: 'string' },
     repo: { type: 'string' },
     commit: { type: 'string' },
     ref: { type: 'string' },
