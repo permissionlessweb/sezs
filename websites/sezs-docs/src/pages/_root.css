@@ -253,3 +253,220 @@ article[data-v-content] > h2 {
   outline: 1px dashed var(--sez-core);
   outline-offset: 3px;
 }
+
+/* Guide walkthrough carousel (shadcn/Embla pattern, docs styling).
+   The component initializes Embla on the client; these rules only control
+   layout so the static HTML and the hydrated carousel look the same. */
+.sezs-guide-steps {
+  margin: 1.5rem auto 2rem;
+  max-width: 60rem;
+}
+
+.sezs-carousel {
+  position: relative;
+}
+
+.sezs-carousel-viewport {
+  overflow: hidden;
+}
+
+.sezs-carousel-track {
+  display: flex;
+  touch-action: pan-y pinch-zoom;
+}
+
+.sezs-carousel-track.is-vertical {
+  flex-direction: column;
+}
+
+.sezs-carousel-slide {
+  flex: 0 0 100%;
+  min-width: 0;
+}
+
+.sezs-guide-status {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+  font-family: var(--sez-font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--vocs-text-color-muted);
+}
+
+.sezs-guide-kicker {
+  color: var(--vocs-color-accent);
+}
+
+.sezs-guide-progress {
+  height: 2px;
+  margin: 0.5rem 0 1rem;
+  overflow: hidden;
+  background: var(--vocs-border-color-primary);
+}
+
+.sezs-guide-progress > span {
+  display: block;
+  height: 100%;
+  background: var(--vocs-color-accent);
+  transition: width 0.25s ease;
+}
+
+.sezs-guide-step {
+  padding: clamp(1rem, 2.5vw, 2rem);
+  border: 1px solid var(--vocs-border-color-primary);
+  border-radius: 14px;
+  background: var(--vocs-background-color-surface);
+}
+
+.sezs-guide-step h3 {
+  margin-top: 0;
+  font-family: var(--sez-font-body);
+  font-size: clamp(1.15rem, 2vw, 1.5rem);
+}
+
+.sezs-guide-action {
+  margin-bottom: 0;
+  color: var(--vocs-text-color-muted);
+  font-style: italic;
+}
+
+.sezs-guide-shots {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+
+.sezs-guide-shot {
+  flex: 1 1 260px;
+  max-width: 100%;
+  margin: 0;
+}
+
+.sezs-guide-shot img {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-inline: auto;
+  border: 1px solid var(--vocs-border-color-primary);
+  border-radius: 12px;
+  background: var(--vocs-background-color-surfaceMuted);
+}
+
+.sezs-guide-shot figcaption {
+  margin-top: 0.4rem;
+  text-align: center;
+  font-family: var(--sez-font-mono);
+  font-size: 0.68rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--vocs-text-color-muted);
+}
+
+.sezs-guide-noscreen {
+  margin-top: 1.25rem;
+  padding: 1.25rem;
+  border: 1px dashed var(--vocs-border-color-primary);
+  border-radius: 12px;
+  text-align: center;
+  color: var(--vocs-text-color-muted);
+  font-family: var(--sez-font-mono);
+  font-size: 0.8rem;
+}
+
+/* Standalone video: centered and never wider than the reading column. */
+.sezs-guide-media {
+  display: flex;
+  justify-content: center;
+  max-width: 60rem;
+  margin: 1.5rem auto;
+}
+
+.sezs-guide-media video {
+  display: block;
+  width: 100%;
+  margin-inline: auto;
+  border-radius: 16px;
+}
+
+.sezs-guide-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.sezs-carousel-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.5rem 0.9rem;
+  border: 1px solid var(--vocs-border-color-secondary);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--vocs-text-color-primary);
+  font-family: var(--sez-font-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  appearance: none;
+}
+
+.sezs-carousel-button:hover:not(:disabled) {
+  border-color: var(--vocs-color-accent);
+  color: var(--vocs-color-accent);
+}
+
+.sezs-carousel-button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.sezs-guide-dots {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
+.sezs-guide-dots button {
+  width: 0.6rem;
+  height: 0.6rem;
+  padding: 0;
+  border: 1px solid var(--vocs-border-color-secondary);
+  border-radius: 999px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.sezs-guide-dots button.is-current {
+  border-color: var(--vocs-color-accent);
+  background: var(--vocs-color-accent);
+}
+
+.sezs-carousel-button:focus-visible,
+.sezs-guide-dots button:focus-visible {
+  outline: 2px solid var(--vocs-color-accent);
+  outline-offset: 2px;
+}
+
+@media (max-width: 640px) {
+  .sezs-guide-step {
+    padding: 1rem;
+  }
+
+  .sezs-guide-nav {
+    flex-wrap: wrap;
+  }
+
+  .sezs-guide-dots {
+    order: 3;
+    width: 100%;
+  }
+}

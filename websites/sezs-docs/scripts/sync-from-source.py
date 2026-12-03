@@ -12,6 +12,7 @@ repository so a clean clone still builds. Machine-local trees such as
 """
 from __future__ import annotations
 
+import json
 import re
 import shutil
 from pathlib import Path
@@ -32,6 +33,76 @@ TRAILS = REPO / "trails" / "guides"
 WALKTHROUGH_OUT = PAGES / "guides" / "walkthroughs"
 MEDIA_OUT = SITE / "public" / "guides" / "media"
 MEDIA_URL = "/alpha/sezs/docs/guides/media"
+STEPS_OUT = GENERATED_DIR / "walkthrough-steps"
+
+# ZecHub's community wiki is independent of Speak-Ez. Each entry is
+# (title, path, one-line reason). Paths are checked against zechub.wiki; keep
+# the list short and specific instead of linking the wiki home page everywhere.
+ZECHUB_BASE = "https://zechub.wiki"
+ZECHUB: dict[str, list[tuple[str, str, str]]] = {
+    "install": [
+        ("Zcash New User Guide", "/start-here/new-user-guide", "the four things a new Zcash user needs"),
+        ("All wallets", "/wallets", "compare mobile, desktop, web, and hardware wallets"),
+        ("Mobile wallets", "/mobile-wallets", "the short list for a phone"),
+    ],
+    "onramp-zec": [
+        ("Buying ZEC", "/using-zcash/buying-zec", "the ways to obtain ZEC and what each one exposes"),
+        ("Custodial exchanges", "/using-zcash/custodial-exchanges", "what an exchange account can see"),
+        ("Non-custodial exchanges", "/using-zcash/non-custodial-exchanges", "swap routes that never hold your funds"),
+    ],
+    "onramp-zec-coinbase": [
+        ("Buying ZEC", "/using-zcash/buying-zec", "the exchange route and its trade-offs"),
+        ("Custodial exchanges", "/using-zcash/custodial-exchanges", "identity, account, and withdrawal basics"),
+    ],
+    "onramp-zec-gemini": [
+        ("Buying ZEC", "/using-zcash/buying-zec", "the exchange route and its trade-offs"),
+        ("Custodial exchanges", "/using-zcash/custodial-exchanges", "identity, account, and withdrawal basics"),
+    ],
+    "onramp-zec-peer": [
+        ("Buying ZEC", "/using-zcash/buying-zec", "peer and exchange routes side by side"),
+        ("Non-custodial exchanges", "/using-zcash/non-custodial-exchanges", "swap without handing custody to a platform"),
+    ],
+    "registration-and-purchase": [
+        ("Payment request URIs", "/using-zcash/payment-request-uris", "how a ZIP-321 request carries amount and memo"),
+        ("Transactions", "/using-zcash/transactions", "what a shielded payment reveals and to whom"),
+        ("Memos", "/using-zcash/memos", "the encrypted field a ticket payment uses"),
+    ],
+    "ticket-transfer": [
+        ("Transactions", "/using-zcash/transactions", "fees, confirmations, and what the sender sees"),
+        ("Memos", "/using-zcash/memos", "the encrypted field carried with the transfer"),
+        ("Unified addresses", "/using-zcash/unified-addresses", "one address that spans transparent and shielded pools"),
+    ],
+    "usher-check-in": [
+        ("Transactions", "/using-zcash/transactions", "what an on-chain admit does and does not reveal"),
+        ("Memos", "/using-zcash/memos", "how the ticket payload travels without being public"),
+        ("Who can see your Zcash payment?", "/start-here/who-can-see-your-zcash-payment", "the privacy boundary at the door"),
+    ],
+    "usher-zirc-chat": [
+        ("Secure messengers", "/privacy-tools/secure-messengers", "sealed channels and their trust models"),
+        ("Memos", "/using-zcash/memos", "encrypted fields and who can read them"),
+        ("Who can see your Zcash payment?", "/start-here/who-can-see-your-zcash-payment", "what the chain exposes around a payment"),
+    ],
+    "payout-wallet": [
+        ("Unified addresses", "/using-zcash/unified-addresses", "choose the pool a payout should land in"),
+        ("TEX addresses", "/using-zcash/transparent-exchange-addresses", "when a venue needs a transparent address"),
+        ("Transactions", "/using-zcash/transactions", "finality and what the recipient can see"),
+    ],
+    "cancel-and-refund": [
+        ("Recovering funds", "/using-zcash/recovering-funds", "what recovery can and cannot undo"),
+        ("Transactions", "/using-zcash/transactions", "refund mechanics and confirmation"),
+        ("Memos", "/using-zcash/memos", "keeping the refund reference encrypted"),
+    ],
+    "admin-multisig-payments": [
+        ("FROST", "/zcash-tech/frost", "the threshold-signature protocol behind the admin set"),
+        ("FROST threshold custody", "/zcash-tech/frost-threshold-custody", "how a quorum controls funds"),
+        ("FROST and viewing keys", "/research/frost-and-viewing-keys-zcash-dash-interop", "interoperability notes for threshold setups"),
+    ],
+    "email-sign-in": [
+        ("Sign in with Zcash", "/zcash-use-cases/sign-in-with-zcash", "identity and sign-in patterns in the Zcash ecosystem"),
+        ("Unified addresses", "/using-zcash/unified-addresses", "how one address can stand for a wallet"),
+        ("Memos", "/using-zcash/memos", "what travels with a payment when identity is attached"),
+    ],
+}
 
 PREAMBLE_RE = re.compile(r"^```(?:\w+)?\n(.*?)\n```", re.S)
 ABSTRACT_RE = re.compile(r"^## Abstract\s*\n\n(.+?)(?:\n\n|\n## )", re.S)
@@ -325,7 +396,7 @@ def stage_media(guide: dict) -> dict:
         media["trail"] = f"{MEDIA_URL}/{gid}/trail.yaml"
 
     for step in guide.get("steps") or []:
-        urls = []
+        shots = []
         for slot in step.get("video_slots") or []:
             if slot.get("type") != "still-screenshot" or slot.get("source_app") != "sezs-web":
                 continue
@@ -335,28 +406,82 @@ def stage_media(guide: dict) -> dict:
                 continue
             dest = out / src.name
             shutil.copyfile(src, dest)
-            urls.append(f"{MEDIA_URL}/{gid}/{src.name}")
-        if urls:
-            media["stills"][step["id"]] = urls
+            shots.append(
+                {
+                    "src": f"{MEDIA_URL}/{gid}/{src.name}",
+                    "alt": f"{gid} · {step['id']}",
+                    "label": still_label(src.name),
+                }
+            )
+        if shots:
+            media["stills"][step["id"]] = shots
     return media
 
 
-def step_rows(guide: dict, media: dict) -> str:
-    out = []
+def still_label(name: str) -> str:
+    """Viewport label for the two captures of the same step."""
+    lower = name.lower()
+    if "mobile" in lower:
+        return "Mobile"
+    if "desktop" in lower:
+        return "Desktop"
+    return ""
+
+
+def collect_steps(guide: dict, media: dict) -> list[dict]:
+    """The carousel payload: one slide per spoken step, with its stills."""
+    steps = []
     for step in guide.get("steps") or []:
         if step.get("role") == "intro":
             continue
-        text = re.sub(r"\s+", " ", str(step.get("narration_ste") or "")).strip()
-        if not text:
+        title = re.sub(r"\s+", " ", str(step.get("narration_ste") or "")).strip()
+        if not title:
             continue
-        out.append(f"### {text}\n")
-        action = step.get("on_screen_action")
-        if action:
-            out.append(f"*{mdx_safe(str(action)).strip()}*\n")
-        for url in media["stills"].get(step["id"], []):
-            alt = f"{guide['id']} · {step['id']}"
-            out.append(f'<img src="{url}" alt="{alt}" loading="lazy" style={{{{ maxWidth: "100%", borderRadius: 12 }}}} />\n')
-    return "\n".join(out)
+        action = re.sub(
+            r"\s+", " ", str(step.get("on_screen_action") or "")
+        ).strip()
+        steps.append(
+            {
+                "id": str(step.get("id") or len(steps)),
+                "title": title,
+                "action": action,
+                "images": media["stills"].get(step["id"], []),
+            }
+        )
+    return steps
+
+
+def write_steps_module(gid: str, steps: list[dict]) -> None:
+    """Write the typed props module the generated MDX imports.
+
+    The page passes these as plain data to a client component. Keeping the
+    module separate avoids inline JSON in JSX and keeps the static HTML
+    generated from the same values the carousel hydrates.
+    """
+    STEPS_OUT.mkdir(parents=True, exist_ok=True)
+    out = STEPS_OUT / f"{gid}.ts"
+    body = (
+        "// Generated by scripts/sync-from-source.py. Do not edit.\n"
+        "import type { GuideStep } from '../../pages/_components/guide-types'\n\n"
+        f"export const steps: GuideStep[] = {json.dumps(steps, indent=2, ensure_ascii=False)}\n"
+    )
+    out.write_text(body)
+    print(f"wrote {out.relative_to(SITE)}")
+
+
+def zechub_reading(gid: str) -> str:
+    """Visible further-reading block, scoped to this flow's Zcash surface."""
+    links = ZECHUB.get(gid)
+    if not links:
+        return ""
+    body = "\n## Further reading (ZecHub Wiki)\n\n"
+    body += (
+        "The [ZecHub Wiki](https://zechub.wiki) is an independent community wiki; "
+        "it goes deeper on the Zcash side of this flow.\n\n"
+    )
+    for title, path, blurb in links:
+        body += f"- [{title}]({ZECHUB_BASE}{path}) — {blurb}.\n"
+    return body + "\n"
 
 
 def write_walkthrough_pages(guides: list[dict]) -> list[tuple[str, str]]:
@@ -368,31 +493,52 @@ def write_walkthrough_pages(guides: list[dict]) -> list[tuple[str, str]]:
         gid = guide["id"]
         title = str(guide.get("title") or gid)
         media = stage_media(guide)
+        steps = collect_steps(guide, media)
+        write_steps_module(gid, steps)
         audience = str(guide.get("audience") or "").strip()
         intro = next((s for s in guide.get("steps") or [] if s.get("role") == "intro"), None)
         intro_text = re.sub(r"\s+", " ", str(intro.get("narration_ste") if intro else "")).strip()
         body = frontmatter(title, intro_text or f"Walkthrough for {title}.")
+        body += "import { GuideSteps } from '../../_components/GuideSteps.client'\n"
+        body += f"import {{ steps }} from '../../../generated/walkthrough-steps/{gid}'\n\n"
         body += f"# {title}\n\n"
         if audience:
             body += f"**Who this is for:** {mdx_safe(audience)}\n\n"
         if intro_text:
             body += f"{mdx_safe(intro_text)}\n\n"
         if media["video"]:
-            poster = next(iter(next(iter(media["stills"].values()), [])), None)
+            poster = next(
+                (
+                    shot["src"]
+                    for shots in media["stills"].values()
+                    for shot in shots
+                ),
+                None,
+            )
             poster_attr = f' poster="{poster}"' if poster else ""
-            body += f'<video controls playsInline preload="metadata" src="{media["video"]}"{poster_attr} style={{{{ width: "100%", borderRadius: 16 }}}}></video>\n\n'
+            body += (
+                '<div className="sezs-guide-media">\n'
+                f'<video controls playsInline preload="metadata" src="{media["video"]}"{poster_attr}></video>\n'
+                "</div>\n\n"
+            )
         else:
-            body += "> **Note.** The designed video for this walkthrough is not rendered yet. The script, stills (where captured), and trail below are the source of truth.\n\n"
+            body += (
+                "> **Note.** The designed video for this walkthrough is not rendered yet. "
+                "The steps and captured stills below are the source of truth.\n\n"
+            )
         body += "## Steps\n\n"
-        body += step_rows(guide, media) or "_No spoken steps yet._\n"
-        body += "\n## Reproduce this walkthrough\n\n"
+        body += "<GuideSteps steps={steps} />\n\n" if steps else "_No spoken steps yet._\n\n"
+        body += zechub_reading(gid)
+        # Kept in the generated source for maintainers, hidden from the page:
+        # the trail is a replay recipe, not reader-facing documentation.
+        body += "\n{/* Reproduce this walkthrough (source only, hidden in the page):\n\n"
         if media["trail"]:
             body += f"[Download the trail ({gid}.yaml)]({media['trail']}) and replay it with `just guide-trail --guide {gid}`. "
         else:
             body += f"This guide does not have a trail yet; `just guide-trail --guide {gid}` will report that. "
         body += "A trail is a deterministic recipe: the same clicks, in order, against the real app. "
         body += "Steps the machine could not run are recorded as explicit skips, never faked.\n\n"
-        body += f"Source: `docs/guides/narration/{gid}.yaml`.\n"
+        body += f"Source: `docs/guides/narration/{gid}.yaml`.\n*/}}\n"
         out = WALKTHROUGH_OUT / f"{gid}.mdx"
         out.write_text(body)
         entries.append((gid, title))
@@ -400,11 +546,12 @@ def write_walkthrough_pages(guides: list[dict]) -> list[tuple[str, str]]:
         print(f"wrote {out.relative_to(SITE)}")
 
     index = (
-        frontmatter("Walkthroughs", "Step-by-step walkthroughs rendered from the narration and replayed as trails.")
+        frontmatter("Walkthroughs", "Step-by-step walkthroughs with screenshots, videos, and further reading.")
         + "import { Card, Cards } from 'vocs'\n\n"
         + "# Walkthroughs\n\n"
-        + "Each page is generated from the guide narration. Where a designed video or a captured still exists it is shown; "
-        + "where it does not, the page says so. Every trail is downloadable and replayable with `just guide-trail`.\n\n"
+        + "Each page is generated from the guide narration. Steps with captured screenshots run as a "
+        + "step-by-step carousel; a designed video is shown where one is rendered, and the page says so "
+        + "where it is not. Each flow links to the ZecHub Wiki for the Zcash background.\n\n"
         + "<Cards>\n" + "\n".join(cards) + "\n</Cards>\n"
     )
     (WALKTHROUGH_OUT / "index.mdx").write_text(index)
