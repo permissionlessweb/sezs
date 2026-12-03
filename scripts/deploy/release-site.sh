@@ -37,7 +37,10 @@
 # signing; the broker still re-verifies against the bucket registry on upload.
 #
 # Env: SEZS_BROKER_URL (default http://127.0.0.1:9444),
-#      SEZS_BROKER_TOKEN, SEZS_RELEASE_VERSION, SEZS_RELEASE_BUILD=0.
+#      SEZS_BROKER_TOKEN / SEZS_BROKER_TOKEN_FILE (default ~/.config/sezs-release/broker.token),
+#      SEZS_RELEASE_VERSION, SEZS_RELEASE_BUILD=0,
+#      SEZS_SCAN_PORT (fixed loopback port for the signing page, so it can be
+#      tunnelled to the operator's machine), SEZS_SCAN_TIMEOUT (seconds).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -156,6 +159,8 @@ if [ -n "$SIGN_OUT" ]; then
   log "open the page below and hold the zigner's signature QR to the camera"
   SIGN_ARGS=(sign-request "$MANIFEST" --format zigner-module-v1 --wait --out "$SIGN_OUT"
     --broker "$BROKER" --action "$ACTION" --channel "$CHANNEL" --required "$REQUIRED")
+  [ -n "${SEZS_SCAN_PORT:-}" ] && SIGN_ARGS+=(--scan-port "$SEZS_SCAN_PORT")
+  [ -n "${SEZS_SCAN_TIMEOUT:-}" ] && SIGN_ARGS+=(--scan-timeout "$SEZS_SCAN_TIMEOUT")
   [ -n "$KEYS" ] && SIGN_ARGS+=(--keys "$KEYS")
   "${CLI[@]}" "${SIGN_ARGS[@]}"
   log "signature saved: $SIGN_OUT (nothing uploaded)"
@@ -199,6 +204,8 @@ else
   # lands without a file crossing the operator's clipboard.
   log "hold the zigner's signature QR to the camera on the page this prints"
   UPLOAD_ARGS=(upload "$MANIFEST" --dir "$DIR" --broker "$BROKER" --wait)
+  [ -n "${SEZS_SCAN_PORT:-}" ] && UPLOAD_ARGS+=(--scan-port "$SEZS_SCAN_PORT")
+  [ -n "${SEZS_SCAN_TIMEOUT:-}" ] && UPLOAD_ARGS+=(--scan-timeout "$SEZS_SCAN_TIMEOUT")
   if [ "$PROMOTE" = "1" ]; then
     UPLOAD_ARGS+=(--promote "$CHANNEL")
   fi
