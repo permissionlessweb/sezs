@@ -75,3 +75,24 @@ Writes come from a dedicated `sezs-release` principal scoped to
 env file on the deploy host (mode 600). The public-edge aliases in
 `~/.mc/config.json` are read-only and return `AccessDenied` on PUT; do not use
 them for publishing.
+
+## Provisioned state (2026-12-03)
+
+- `sezs-static/.sezs/authorized-keys.json` is published (zigner slots 1 and 2,
+  public keys only; sha256 of the object `72c86282…3f3f`). Anonymous GET works
+  (bucket policy is `s3:GetObject` only); anonymous list and PUT return 403.
+- The `sezs-release` user now has `sezs-release-broker` (this file) attached;
+  the old `sezs-release-policy` is detached but kept for rollback. The broker
+  service account inherits it (implied policy).
+- Narrower than the first draft: writes only under
+  `sites/permissionless.money/alpha/sezs/*` (the only prefixes
+  `tools/release/src/policy.mjs` publishes to), no `DeleteObject` (release
+  objects are immutable), no `releases/sezs/*`, and no access to the `releases`
+  bucket. Probed with a temporary service account under the same user:
+  allowed = put/get/list under the sezs site prefix and get of the registry;
+  denied = any write to `.sezs/*`, other `sites/*`, bucket root, other buckets,
+  delete, and bucket-wide list.
+- Runtime components (`sezs-server`, `sezs-outpost`, `sezs-frost-payroll`)
+  target the `releases` bucket in `policy.mjs`; grant that explicitly when the
+  first runtime release goes through the broker.
+- Policy backups: `~/silo-policy-backups/20261203-sezs-release/` on groot2.
