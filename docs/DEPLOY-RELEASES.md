@@ -10,9 +10,9 @@ checked-in deployment files are marked.
 
 | Surface | Served by | Evidence |
 | --- | --- | --- |
-| `https://permissionless.money/alpha/sezs/` | nginx on **the deploy host** → MinIO object proxy | `deploy/release/nginx/alpha-sezs.template.conf` lines 150-190 |
-| `https://permissionless.money/alpha/sezs/docs/` | same | ib. lines 103-148 |
-| `https://permissionless.money/alpha/sezs/api/*` | nginx → `127.0.0.1:3058` (sezs-server) | ib. lines 11-101 |
+| `https://permissionless.money/alpha/sezs/` | nginx on groot2 → silo, via `$release_root` (see `docs/STATIC-SITES.md`) | `deploy/release/nginx/permissionless.money.static.conf` |
+| `https://permissionless.money/alpha/sezs/docs/` | same | ib. |
+| `https://permissionless.money/alpha/sezs/api/*` | nginx → `127.0.0.1:3058` (sezs-server) | ib. (`location ^~ /alpha/sezs/api/`) |
 | Object store | MinIO at `127.0.0.1:9000`, buckets `snapshots static upgrades releases` | `terp-core/crates/minio-ipfs/rootfs/usr/local/bin/bootstrap.sh:24` |
 | Static objects today | `static/permissionless.money/dist/alpha/sezs/...` | 7 `proxy_pass http://127.0.0.1:9000/...` lines in the inc |
 | Public read | `mc anonymous set download static` | `init-minio-events.sh:114` |
@@ -146,15 +146,15 @@ served `Cache-Control: public,max-age=31536000,immutable`. nginx resolves the
 channel through one generated file that the broker rewrites and reloads:
 
 ```nginx
-# /etc/nginx/conf.d/sezs-channels.conf (broker-owned, one line per channel)
-set $sezs_app  "sites/permissionless.money/alpha/sezs/r/0.1.0+b412";
-set $sezs_docs "sites/permissionless.money/alpha/sezs/docs/r/0.1.0+b412";
+# /srv/releases/live.map (broker-owned map entries, read by conf.d/releases.conf)
+sezs-app/beta  "sezs-static/sites/permissionless.money/alpha/sezs/r/0.1.0+b412";
+sezs-docs/beta "sezs-static/sites/permissionless.money/alpha/sezs/docs/r/0.1.0+b412";
 ```
 
-`proxy_pass http://127.0.0.1:9000/sezs-static/$sezs_app$uri;` replaces the seven
-hardcoded paths. Promotion is a one-line rewrite plus `nginx -s reload`
-(sub-second, fails safe: `nginx -t` gates the reload). Rollback is the previous
-line. This also drops the three-pass cache hack in `static-site.sh`.
+Each site's location sets `$release` and rewrites into the shared internal
+`/_release/{page,file}/` origin with `$release_root` (see `docs/STATIC-SITES.md`).
+Promotion is a one-line rewrite plus `nginx -t && reload` by the host
+(`release-map.path`); a rejected map is restored. Rollback is the previous line. This also drops the three-pass cache hack in `static-site.sh`.
 
 Alternative considered: a `/alpha/sezs/` → `/alpha/sezs/r/<v>/` redirect. It
 breaks the app's configured `basePath`, so it is rejected.

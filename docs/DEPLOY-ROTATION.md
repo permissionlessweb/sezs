@@ -57,44 +57,22 @@ fallback logic is exercised in CI without network.
       registry from `sezs-static/.sezs/authorized-keys.json`
       (`SEZS_RELEASE_KEYS_OBJECT`), published from
       `deploy/release/authorized-keys.json` (the two device keys).
-- [ ] Broker env sets the templates:
-      `SEZS_POINTER_DIR=/etc/nginx/sezs`,
-      `SEZS_NGINX_LIVE_TEMPLATE=<repo>/deploy/release/nginx/alpha-sezs.template.conf`,
-      `SEZS_NGINX_CANARY_TEMPLATE=<repo>/deploy/release/nginx/alpha-sezs-next.template.conf`,
-      `SEZS_NGINX_TEST=1`, `SEZS_NGINX_RELOAD=1`.
+- [ ] Broker env: `SEZS_POINTER_DIR=/pointer` (host `/srv/releases`),
+      `SEZS_POINTER_FILE=live.map`, `SEZS_NGINX_TEST=0`, `SEZS_NGINX_RELOAD=0`
+      (the host applies the map via `release-map.path`), and `SEZS_BROKER_TOKEN`
+      (also in `~/.config/sezs-release/broker.token`, 0600).
 - [ ] Each device shows its release key under **Settings → Release key**; the
       hex matches `deploy/release/authorized-keys.json`.
 - [ ] `nginx -t` passes *before* you start (so a later failure is ours).
 
-## 1. Wire the include (one time)
+## 1. nginx wiring (done on groot2, 2026-12-03)
 
-Replace the hand-maintained `/alpha/sezs/` and `/alpha/sezs/docs/` blocks in
-`/etc/nginx/sites-available/permissionless.money.conf` with:
-
-```nginx
-# Managed by sezs-release-broker: rendered from the templates, one version each.
-include /etc/nginx/sezs/alpha-sezs.conf;
-include /etc/nginx/sezs/alpha-sezs-next.conf;   # canary at /alpha/sezs-next/
-```
-
-Keep the `/alpha/sezs/api/` proxy blocks exactly as they are: they point at
-`127.0.0.1:3058`, which is unchanged.
-
-Then, before the broker has published anything, seed the pointer once so nginx
-still has valid files:
-
-```bash
-sudo install -d -m 0755 /etc/nginx/sezs
-sudo cp deploy/release/nginx/alpha-sezs.template.conf \
-        /etc/nginx/sezs/alpha-sezs.conf        # placeholder prefixes are invalid
-```
-
-Do **not** reload in that state. Instead publish the first release (§3) and let
-the broker render the real files; the first `promote` runs `nginx -t` and
-reloads.
-
-If nginx refuses to start because the include is missing, create both files with
-a single `return 503;` body first, `nginx -t`, reload, and continue.
+The snippet include is gone. `permissionless.money.conf` has one location per
+static site and reads the live release from `conf.d/releases.conf`
+(`$release_root`, fed by the broker's `/srv/releases/live.map`). Until a site's
+first signed release it serves its legacy path from `$release_legacy`, so the
+cut-over changed nothing that is served. Pattern and "add a site" steps:
+`docs/STATIC-SITES.md`.
 
 ## 2. Snapshot what is live
 

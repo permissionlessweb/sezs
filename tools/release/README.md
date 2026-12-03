@@ -153,9 +153,9 @@ promote beta once each, and neither can be replayed.
 | `SEZS_RELEASE_FS_ROOT` | root for the `fs` store |
 | `SEZS_BROKER_PORT`, `SEZS_BROKER_HOST` | listen address (default `127.0.0.1:9444`) |
 | `SEZS_BROKER_STATE` | JSON state file (nonces, releases, channels) |
-| `SEZS_POINTER_DIR` | where the nginx include is written |
-| `SEZS_NGINX_TEST`, `SEZS_NGINX_RELOAD` | gate the pointer write on `nginx -t`, then reload |
-| `SEZS_BROKER_TOKEN` | optional shared token for every request |
+| `SEZS_POINTER_DIR`, `SEZS_POINTER_FILE` | where the nginx map data file is written (default file `live.map`; see `docs/STATIC-SITES.md`) |
+| `SEZS_NGINX_TEST`, `SEZS_NGINX_RELOAD` | run `nginx -t` / reload from the broker; leave `0` in a container and let `release-map.path` apply it |
+| `SEZS_BROKER_TOKEN` | shared token required on every `/v1` request (`/healthz` and `/ui/*` stay open). Clients read `--broker-token`, `SEZS_BROKER_TOKEN`, `SEZS_BROKER_TOKEN_FILE`, or `~/.config/sezs-release/broker.token` |
 | `SEZS_S3_CREDENTIAL_CMD` | optional command that prints `{accessKey,secretKey,sessionToken?}` JSON; called per request, so an STS key can be short-lived and never stored |
 
 Public keys are hex: 32 bytes for ed25519 (ZID), 65 bytes uncompressed
