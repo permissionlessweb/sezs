@@ -85,7 +85,7 @@ export function s3Store({
   const base = url.origin
   const host = url.host
 
-  const call = async (method, path, { query = '', body, contentType } = {}) => {
+  const call = async (method, path, { query = '', body, contentType, cacheControl } = {}) => {
     const payload = body ? Buffer.from(body) : Buffer.alloc(0)
     const creds = credentials
       ? await credentials()
@@ -106,6 +106,8 @@ export function s3Store({
     if (method === 'PUT') {
       req['content-length'] = String(payload.length)
       req['content-type'] = contentType || 'application/octet-stream'
+      // Stored with the object and returned on every GET (served as-is by nginx).
+      if (cacheControl) req['cache-control'] = cacheControl
     }
     const res = await fetch(`${base}${path}${query ? `?${query}` : ''}`, { method, headers: req, body: method === 'PUT' ? payload : undefined })
     if (!res.ok && res.status !== 404) {
@@ -120,8 +122,8 @@ export function s3Store({
   return {
     kind: 's3',
     endpoint,
-    async put(bucket, key, bytes, { contentType = 'application/octet-stream' } = {}) {
-      await call('PUT', objPath(bucket, key), { body: bytes, contentType })
+    async put(bucket, key, bytes, { contentType = 'application/octet-stream', cacheControl = '' } = {}) {
+      await call('PUT', objPath(bucket, key), { body: bytes, contentType, cacheControl })
     },
     async get(bucket, key) {
       const res = await call('GET', objPath(bucket, key))
@@ -129,6 +131,7 @@ export function s3Store({
       return {
         bytes: Buffer.from(await res.arrayBuffer()),
         contentType: res.headers.get('content-type') || 'application/octet-stream',
+        cacheControl: res.headers.get('cache-control') || '',
       }
     },
     async head(bucket, key) {

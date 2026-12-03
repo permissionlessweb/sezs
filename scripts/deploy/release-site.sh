@@ -42,7 +42,8 @@
 #      SEZS_SCAN_PORT (fixed loopback port for the signing page, so it can be
 #      tunnelled to the operator's machine), SEZS_SCAN_TIMEOUT (seconds),
 #      SEZS_MANIFEST_TTL (signing window in seconds for --prepare; default 1800, max 3600),
-#      SEZS_CONTENT_TYPES (JSON {path: content-type} overriding the extension table).
+#      SEZS_CONTENT_TYPES (JSON {path: content-type} overriding the extension table),
+#      SEZS_OBJECT_HEADERS (JSON {path: {content-type, cache-control}}: stored headers to keep; signed in the tree).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -132,7 +133,8 @@ if [ "$PREPARE" = "1" ]; then
   "${CLI[@]}" build "$DIR" --component "$COMPONENT" --version "$VERSION" \
     --channel "$CHANNEL" --scope "upload,promote:$CHANNEL" --out "$MANIFEST" \
     ${SEZS_MANIFEST_TTL:+--ttl "$SEZS_MANIFEST_TTL"} \
-    ${SEZS_CONTENT_TYPES:+--types "$SEZS_CONTENT_TYPES"} >/dev/null
+    ${SEZS_CONTENT_TYPES:+--types "$SEZS_CONTENT_TYPES"} \
+    ${SEZS_OBJECT_HEADERS:+--headers "$SEZS_OBJECT_HEADERS"} >/dev/null
   log "prepared $COMPONENT/$VERSION; nothing uploaded"
   printf 'manifest=%s\n' "$MANIFEST"
   exit 0

@@ -16,8 +16,8 @@ export function memoryStore() {
   }
   return {
     kind: 'memory',
-    async put(bucket, key, bytes, { contentType = 'application/octet-stream' } = {}) {
-      b(bucket).set(key, { bytes: Buffer.from(bytes), contentType })
+    async put(bucket, key, bytes, { contentType = 'application/octet-stream', cacheControl = '' } = {}) {
+      b(bucket).set(key, { bytes: Buffer.from(bytes), contentType, cacheControl })
     },
     async get(bucket, key) {
       const hit = b(bucket).get(key)
@@ -44,23 +44,26 @@ export function fsStore(root) {
   return {
     kind: 'fs',
     root,
-    async put(bucket, key, bytes, { contentType = 'application/octet-stream' } = {}) {
+    async put(bucket, key, bytes, { contentType = 'application/octet-stream', cacheControl = '' } = {}) {
       const dest = pathOf(bucket, key)
       mkdirSync(dirname(dest), { recursive: true })
       const tmp = `${dest}.tmp-${process.pid}`
       writeFileSync(tmp, bytes)
       renameSync(tmp, dest)
-      writeFileSync(`${dest}.meta.json`, JSON.stringify({ contentType }))
+      writeFileSync(`${dest}.meta.json`, JSON.stringify({ contentType, cacheControl }))
     },
     async get(bucket, key) {
       const dest = pathOf(bucket, key)
       let contentType = 'application/octet-stream'
+      let cacheControl = ''
       try {
-        contentType = JSON.parse(readFileSync(`${dest}.meta.json`, 'utf8')).contentType || contentType
+        const meta = JSON.parse(readFileSync(`${dest}.meta.json`, 'utf8'))
+        contentType = meta.contentType || contentType
+        cacheControl = meta.cacheControl || ''
       } catch {
         /* no meta is fine */
       }
-      return { bytes: readFileSync(dest), contentType }
+      return { bytes: readFileSync(dest), contentType, cacheControl }
     },
     async head(bucket, key) {
       try {

@@ -299,6 +299,59 @@ test('interrupted upload never verifies and never promotes', async () => {
   assert.equal(pointer.snapshot()['sezs-app'], undefined)
 })
 
+test('stored Cache-Control is signed in the tree, set on upload and checked on complete', async () => {
+  const key = generateDevKey('ed25519')
+  const keys = [{ name: 'k', alg: 'ed25519', pubkey: key.public_hex }]
+  const dir = site({ 'index.html': '<h1>cc</h1>', 'app.js': 'x' })
+  const objects = collectObjects(dir).map((o) => (o.path === 'index.html' ? { ...o, cache_control: 'no-cache' } : o))
+  const m = manifestFor(dir, { objects })
+  assert.equal(m.objects.find((o) => o.path === 'index.html').cache_control, 'no-cache')
+  assert.equal(m.objects.find((o) => o.path === 'app.js').cache_control, undefined)
+  // The header is part of what the device signs: change it and the tree moves.
+  const other = manifestFor(dir, { objects: objects.map((o) => ({ ...o, cache_control: o.cache_control && 'public' })) })
+  assert.notEqual(other.tree_sha256, m.tree_sha256)
+  assert.notEqual(manifestFor(dir).tree_sha256, m.tree_sha256)
+  assert.throws(() => manifestFor(dir, { objects: [{ ...objects[0], cache_control: 'a\r\nX: y' }] }), /bad cache_control/)
+  // A manifest whose header was edited after signing no longer matches its tree.
+  const env = signEnvelope(m, key)
+  const forged = structuredClone(m)
+  forged.objects.find((o) => o.path === 'index.html').cache_control = 'public, max-age=31536000'
+  const { base, store } = await brokerHarness({ keys })
+  const refused = await api(base, '/v1/releases', { method: 'POST', body: { manifest: forged, envelope: env } })
+  assert.ok(refused.status >= 400, JSON.stringify(refused.body))
+
+  const created = await api(base, '/v1/releases', { method: 'POST', body: { manifest: m, envelope: env } })
+  assert.equal(created.status, 201, JSON.stringify(created.body))
+  await uploadAll(base, m, created.body.upload_token, dir)
+  const stored = await store.get('sezs-static', `${m.target.prefix}/index.html`)
+  assert.equal(stored.cacheControl, 'no-cache')
+  assert.equal(stored.contentType, 'text/html; charset=utf-8')
+  assert.equal((await store.get('sezs-static', `${m.target.prefix}/app.js`)).cacheControl, '')
+  // Someone rewrites the object's metadata in the bucket: complete refuses.
+  await store.put('sezs-static', `${m.target.prefix}/index.html`, Buffer.from('<h1>cc</h1>'), { contentType: 'text/html; charset=utf-8', cacheControl: 'public' })
+  const bad = await api(base, `/v1/releases/${created.body.id}/complete`, { method: 'POST', body: {}, headers: { 'x-upload-token': created.body.upload_token } })
+  assert.equal(bad.status, 409)
+  assert.match(bad.body.problems.join(' '), /cache-control mismatch index.html/)
+  await uploadAll(base, m, created.body.upload_token, dir)
+  const done = await api(base, `/v1/releases/${created.body.id}/complete`, { method: 'POST', body: {}, headers: { 'x-upload-token': created.body.upload_token } })
+  assert.equal(done.status, 200, JSON.stringify(done.body))
+})
+
+test('cli build --headers keeps stored headers and refuses unknown ones', async () => {
+  const dir = site({ 'index.html': 'i', 'a.md': 'm' })
+  const out = join(tmp('hdr-'), 'm.json')
+  const hdr = join(tmp('hdr-'), 'h.json')
+  writeFileSync(hdr, JSON.stringify({ 'index.html': { 'Cache-Control': 'no-cache', 'Content-Type': 'text/html' }, 'a.md': { 'content-type': 'text/markdown' } }))
+  const cli = resolve('tools/release/src/cli.mjs')
+  await promisify(execFile)('node', [cli, 'build', dir, '--component', 'permissionless-site', '--version', '0.0.1+b1', '--headers', hdr, '--out', out])
+  const m = JSON.parse(readFileSync(out, 'utf8'))
+  const idx = m.objects.find((o) => o.path === 'index.html')
+  assert.deepEqual([idx.content_type, idx.cache_control], ['text/html', 'no-cache'])
+  assert.deepEqual([m.objects.find((o) => o.path === 'a.md').content_type, m.objects.find((o) => o.path === 'a.md').cache_control], ['text/markdown', undefined])
+  writeFileSync(hdr, JSON.stringify({ 'index.html': { 'content-encoding': 'gzip' } }))
+  await assert.rejects(promisify(execFile)('node', [cli, 'build', dir, '--component', 'permissionless-site', '--version', '0.0.1+b1', '--headers', hdr, '--out', out]), /unsupported header/)
+})
+
 test('a tampered upload is rejected before it reaches the store', async () => {
   const key = generateDevKey('ed25519')
   const keys = [{ name: 'k', alg: 'ed25519', pubkey: key.public_hex }]

@@ -59,13 +59,25 @@ export function sortObjects(objects) {
   return [...objects].sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0))
 }
 
-/** sha256 over `path\0sha256\0bytes\n` in sorted order. */
+/**
+ * sha256 over `path\0sha256\0bytes\0content_type\0cache_control\n` in sorted
+ * order. The served headers are part of the tree, so the device's signature
+ * covers what visitors receive, not only the bytes.
+ */
 export function treeDigest(objects) {
   const h = createHash('sha256')
   for (const o of sortObjects(objects)) {
-    h.update(`${o.path}\0${o.sha256}\0${o.bytes}\n`, 'utf8')
+    h.update(`${o.path}\0${o.sha256}\0${o.bytes}\0${o.content_type || ''}\0${o.cache_control || ''}\n`, 'utf8')
   }
   return h.digest('hex')
+}
+
+/** A stored response header value: printable ASCII, no CR/LF, short. */
+export function assertHeaderValue(name, value) {
+  if (typeof value !== 'string' || !/^[\x20-\x7e]{1,256}$/.test(value)) {
+    throw new Error(`bad ${name} value: ${JSON.stringify(value)}`)
+  }
+  return value
 }
 
 /** The exact bytes a cold device signs. Field order is part of the format. */
@@ -129,7 +141,8 @@ export function newNonce() {
 
 /**
  * Assemble a manifest. `objects` may carry a `data` Buffer (used by the
- * uploader) but only path/sha256/bytes/content_type are serialized.
+ * uploader) but only path/sha256/bytes/content_type/cache_control are serialized
+ * (cache_control only when set: the object's stored Cache-Control).
  */
 export function buildManifest({
   kind,
@@ -153,7 +166,8 @@ export function buildManifest({
       path: assertSafePath(o.path),
       sha256: o.sha256,
       bytes: o.bytes,
-      content_type: o.content_type || contentTypeFor(o.path),
+      content_type: assertHeaderValue('content_type', o.content_type || contentTypeFor(o.path)),
+      ...(o.cache_control ? { cache_control: assertHeaderValue('cache_control', o.cache_control) } : {}),
     })),
   )
   const issued = new Date(issuedAt)

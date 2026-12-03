@@ -196,6 +196,23 @@ function cmdBuild(values) {
     const types = JSON.parse(readFileSync(values.types, 'utf8'))
     for (const o of objects) if (typeof types[o.path] === 'string' && types[o.path]) o.content_type = types[o.path]
   }
+  // --headers <json>: { "<path>": { "content-type": "...", "cache-control": "..." } },
+  // the stored response headers to keep (e.g. read from the live objects).
+  // Only these two are supported; anything else is refused, not dropped.
+  if (values.headers) {
+    const all = JSON.parse(readFileSync(values.headers, 'utf8'))
+    const known = new Set(objects.map((o) => o.path))
+    for (const p of Object.keys(all)) if (!known.has(p)) die(`--headers names a path not in the tree: ${p}`)
+    for (const o of objects) {
+      const h = all[o.path] || {}
+      for (const name of Object.keys(h)) {
+        if (!['content-type', 'cache-control'].includes(name.toLowerCase())) die(`--headers: unsupported header ${name} on ${o.path}`)
+      }
+      const lower = Object.fromEntries(Object.entries(h).map(([k, v]) => [k.toLowerCase(), v]))
+      if (lower['content-type']) o.content_type = lower['content-type']
+      if (lower['cache-control']) o.cache_control = lower['cache-control']
+    }
+  }
   const manifest = buildManifest({
     kind,
     component,
@@ -565,6 +582,7 @@ const { values, positionals } = parseArgs({
     scope: { type: 'string' },
     ttl: { type: 'string' },
     types: { type: 'string' },
+    headers: { type: 'string' },
     repo: { type: 'string' },
     commit: { type: 'string' },
     ref: { type: 'string' },

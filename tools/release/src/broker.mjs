@@ -245,6 +245,7 @@ export function createBroker({
       }
       await store.put(release.bucket, `${release.prefix}/${path}`, body, {
         contentType: want.content_type,
+        cacheControl: want.cache_control || '',
       })
       if (!release.uploads.includes(path)) release.uploads.push(path)
       persist()
@@ -272,6 +273,9 @@ export function createBroker({
         const digest = sha256(got.bytes)
         if (digest !== obj.sha256) problems.push(`digest mismatch ${obj.path}`)
         if (got.bytes.length !== obj.bytes) problems.push(`size mismatch ${obj.path}`)
+        // The signed tree covers the served headers too; the store must hold them.
+        if (obj.content_type && got.contentType !== obj.content_type) problems.push(`content-type mismatch ${obj.path}`)
+        if ((got.cacheControl || '') !== (obj.cache_control || '')) problems.push(`cache-control mismatch ${obj.path}`)
       }
       for (const extra of byKey.keys()) problems.push(`unexpected object ${extra}`)
       if (problems.length) {
