@@ -96,6 +96,37 @@ export function createPointer({
     return res
   }
 
+  // Write live.map (gated on `nginx -t` when enabled), then the state, then reload.
+  const commit = (next, message) => {
+    const conf = confText(next)
+    if (nginxTest) {
+      // `nginx -t` reads the map by its real path, so the candidate has to be
+      // in place for the test; a rejected candidate never survives on disk.
+      let previous = null
+      try {
+        previous = readFileSync(confPath, 'utf8')
+      } catch {
+        previous = null
+      }
+      writeAtomic(confPath, conf)
+      const res = nginx(['-t'])
+      if (res.status !== 0) {
+        if (previous !== null) writeAtomic(confPath, previous)
+        else rmSync(confPath, { force: true })
+        throw new Error(`nginx -t rejected the channel file: ${res.stderr || res.stdout}`)
+      }
+    } else {
+      writeAtomic(confPath, conf)
+    }
+    writeAtomic(stPath, JSON.stringify(next, null, 2) + '\n')
+    log(message)
+    if (reload) {
+      const res = nginx(['-s', 'reload'])
+      if (res.status !== 0) throw new Error(`nginx reload failed: ${res.stderr || res.stdout}`)
+    }
+    return next
+  }
+
   const pointer = {
     path: confPath,
     statePath: stPath,
@@ -118,40 +149,18 @@ export function createPointer({
         }
       }
 
-      const conf = confText(next)
-      if (nginxTest) {
-        // `nginx -t` reads the map by its real path, so the candidate has to be
-        // in place for the test; a rejected candidate never survives on disk.
-        let previous = null
-        try {
-          previous = readFileSync(confPath, 'utf8')
-        } catch {
-          previous = null
-        }
-        writeAtomic(confPath, conf)
-        const res = nginx(['-t'])
-        if (res.status !== 0) {
-          if (previous !== null) writeAtomic(confPath, previous)
-          else rmSync(confPath, { force: true })
-          throw new Error(`nginx -t rejected the channel file: ${res.stderr || res.stdout}`)
-        }
-      } else {
-        writeAtomic(confPath, conf)
-      }
-
-      writeAtomic(stPath, JSON.stringify(next, null, 2) + '\n')
-      log(`pointer ${component}/${channel} -> ${prefix}`)
-      if (reload) {
-        const res = nginx(['-s', 'reload'])
-        if (res.status !== 0) throw new Error(`nginx reload failed: ${res.stderr || res.stdout}`)
-      }
-      return next
+      return commit(next, `pointer ${component}/${channel} -> ${prefix}`)
     },
     rollback(component, channel) {
       const state = readState()
       const prev = state?.[`${component}:previous`]?.[channel]
-      if (!prev) throw new Error(`no previous ${component}/${channel} pointer`)
-      return pointer.set(component, channel, prev)
+      if (prev) return pointer.set(component, channel, prev)
+      if (!state?.[component]?.[channel]) throw new Error(`no ${component}/${channel} pointer to roll back`)
+      // First signed release: drop the entry, so nginx serves the site's
+      // legacy path again ($release_legacy).
+      const next = { ...state, [component]: { ...state[component] } }
+      delete next[component][channel]
+      return commit(next, `pointer ${component}/${channel} -> legacy (entry removed)`)
     },
     snapshot() {
       return readState()

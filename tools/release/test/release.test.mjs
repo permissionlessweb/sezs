@@ -385,6 +385,26 @@ test('broker token: /healthz open, /v1 requires the token, rollback too', async 
   assert.equal((await api(base, '/v1/keys', { headers: { 'x-broker-token': 't0ken-for-tests' } })).status, 200)
 })
 
+test('permissionless-site pointer; first-release rollback returns to legacy', () => {
+  const pointer = createPointer({ dir: tmp('nginx-pm-'), nginxTest: false })
+  const v1 = 'sites/permissionless.money/site/r/0.1.0+b1'
+  assert.throws(() => pointer.set('permissionless-site', 'beta', 'sites/permissionless.money/alpha/sezs/r/0.1.0+b1'), /refusing/)
+  pointer.set('permissionless-site', 'beta', v1)
+  assert.match(readFileSync(pointer.path, 'utf8'), /^permissionless-site\/beta "sezs-static\/sites\/permissionless\.money\/site\/r\/0\.1\.0\+b1";$/m)
+  pointer.rollback('permissionless-site', 'beta')
+  assert.equal(pointer.snapshot()['permissionless-site']?.beta, undefined)
+  assert.doesNotMatch(readFileSync(pointer.path, 'utf8'), /permissionless-site/)
+  assert.throws(() => pointer.rollback('permissionless-site', 'beta'), /no permissionless-site\/beta pointer/)
+})
+
+test('runtime components target releases/sezs/<version>', async () => {
+  const { expectedPrefix, componentPolicy } = await import('../src/policy.mjs')
+  for (const c of ['sezs-server', 'sezs-outpost', 'sezs-frost-payroll']) {
+    assert.equal(componentPolicy(c).bucket, 'releases')
+    assert.equal(expectedPrefix(c, '0.1.0+b1'), 'sezs/0.1.0+b1')
+  }
+})
+
 test('pointer refuses a value that could escape the prefix', () => {
   const pointer = createPointer({ dir: tmp('nginx-'), nginxTest: false })
   assert.throws(() => pointer.set('sezs-app', 'beta', '../../etc'), /refusing pointer value/)

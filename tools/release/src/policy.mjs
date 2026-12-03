@@ -19,9 +19,19 @@ export const COMPONENTS = {
     root: 'sites/permissionless.money/alpha/sezs/docs/r/',
     channel: 'beta',
   },
-  'sezs-server': { kind: 'runtime', bucket: RUNTIME_BUCKET, root: 'releases/sezs/' },
-  'sezs-outpost': { kind: 'runtime', bucket: RUNTIME_BUCKET, root: 'releases/sezs/' },
-  'sezs-frost-payroll': { kind: 'runtime', bucket: RUNTIME_BUCKET, root: 'releases/sezs/' },
+  // The permissionless.money site itself (pages, lib, public, locales, alpha/*),
+  // served by the allow-listed locations in permissionless.money.conf.
+  'permissionless-site': {
+    kind: 'static',
+    bucket: STATIC_BUCKET,
+    root: 'sites/permissionless.money/site/r/',
+    channel: 'beta',
+  },
+  // Runtime binaries: bucket `releases`, key `sezs/<version>/…`
+  // (S3-LAYOUT: repo name first), i.e. `releases/sezs/<version>/` in the docs.
+  'sezs-server': { kind: 'runtime', bucket: RUNTIME_BUCKET, root: 'sezs/' },
+  'sezs-outpost': { kind: 'runtime', bucket: RUNTIME_BUCKET, root: 'sezs/' },
+  'sezs-frost-payroll': { kind: 'runtime', bucket: RUNTIME_BUCKET, root: 'sezs/' },
 }
 
 export const CHANNELS = ['canary', 'beta', 'stable']

@@ -203,6 +203,8 @@ function cmdBuild(values) {
     channel: values.channel || (policy.kind === 'static' ? 'beta' : null),
     objects,
     scope,
+    // Signing window. verify.mjs refuses anything over one hour.
+    ...(values.ttl ? { ttlSeconds: Number(values.ttl) } : {}),
   })
   const target = values.out || join(dirname(dir), `${component}-${version}.release.json`)
   writeJson(target, manifest)
@@ -555,6 +557,7 @@ const { values, positionals } = parseArgs({
     prefix: { type: 'string' },
     channel: { type: 'string' },
     scope: { type: 'string' },
+    ttl: { type: 'string' },
     repo: { type: 'string' },
     commit: { type: 'string' },
     ref: { type: 'string' },

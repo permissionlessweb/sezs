@@ -8,19 +8,37 @@
       "Resource": ["arn:aws:s3:::sezs-static/.sezs/authorized-keys.json"]
     },
     {
-      "Sid": "PublishSezsSiteObjects",
+      "Sid": "PublishStaticSiteReleases",
       "Effect": "Allow",
       "Action": ["s3:GetObject", "s3:PutObject"],
-      "Resource": ["arn:aws:s3:::sezs-static/sites/permissionless.money/alpha/sezs/*"]
+      "Resource": [
+        "arn:aws:s3:::sezs-static/sites/permissionless.money/alpha/sezs/*",
+        "arn:aws:s3:::sezs-static/sites/permissionless.money/site/*"
+      ]
     },
     {
-      "Sid": "ListOnlyOwnPrefixes",
+      "Sid": "ListOnlyOwnStaticPrefixes",
       "Effect": "Allow",
       "Action": ["s3:ListBucket"],
       "Resource": ["arn:aws:s3:::sezs-static"],
       "Condition": {
-        "StringLike": { "s3:prefix": ["sites/permissionless.money/alpha/sezs/*"] }
+        "StringLike": {
+          "s3:prefix": ["sites/permissionless.money/alpha/sezs/*", "sites/permissionless.money/site/*"]
+        }
       }
+    },
+    {
+      "Sid": "PublishSezsRuntimeReleases",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:PutObject"],
+      "Resource": ["arn:aws:s3:::releases/sezs/*"]
+    },
+    {
+      "Sid": "ListOnlyOwnRuntimePrefix",
+      "Effect": "Allow",
+      "Action": ["s3:ListBucket"],
+      "Resource": ["arn:aws:s3:::releases"],
+      "Condition": { "StringLike": { "s3:prefix": ["sezs/*"] } }
     },
     {
       "Sid": "TheBrokerCannotAuthorizeItself",

@@ -11,7 +11,8 @@
 # is only a pointer rewrite (`nginx -t` gated on the broker host).
 #
 # Limits, by design of the broker:
-#   * one step only: the broker keeps a single "previous" prefix per channel;
+#   * one step only: the broker keeps a single "previous" prefix per channel
+#     (after a site's first signed release, one step back is its legacy path);
 #     running this twice swaps back to the release you rolled away from;
 #   * no signature is needed (it can only select a prefix a signed promotion
 #     already put there), so keep the broker on loopback / behind
@@ -49,8 +50,8 @@ done
 log() { printf '[rollback-release] %s\n' "$*"; }
 
 case "$COMPONENT" in
-  sezs-docs|sezs-app) ;;
-  *) echo "--component must be sezs-docs or sezs-app" >&2; exit 2 ;;
+  sezs-docs|sezs-app|permissionless-site) ;;
+  *) echo "--component must be sezs-docs, sezs-app or permissionless-site" >&2; exit 2 ;;
 esac
 case "$CHANNEL" in
   canary|beta) ;;
@@ -83,8 +84,12 @@ if ! OUT="$("${CLI[@]}" rollback --broker "$BROKER" --component "$COMPONENT" --c
 fi
 
 AFTER="$(current)"
-if [ -z "$AFTER" ] || [ "$AFTER" = "$BEFORE" ]; then
+if [ "$AFTER" = "$BEFORE" ]; then
   echo "rollback reported ok but the channel still points at $BEFORE" >&2
   exit 1
 fi
-log "rolled back: $COMPONENT/$CHANNEL -> $AFTER (was $BEFORE)"
+if [ -z "$AFTER" ]; then
+  log "rolled back: $COMPONENT/$CHANNEL -> legacy path (it had one signed release; was $BEFORE)"
+else
+  log "rolled back: $COMPONENT/$CHANNEL -> $AFTER (was $BEFORE)"
+fi

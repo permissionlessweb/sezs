@@ -40,7 +40,8 @@
 #      SEZS_BROKER_TOKEN / SEZS_BROKER_TOKEN_FILE (default ~/.config/sezs-release/broker.token),
 #      SEZS_RELEASE_VERSION, SEZS_RELEASE_BUILD=0,
 #      SEZS_SCAN_PORT (fixed loopback port for the signing page, so it can be
-#      tunnelled to the operator's machine), SEZS_SCAN_TIMEOUT (seconds).
+#      tunnelled to the operator's machine), SEZS_SCAN_TIMEOUT (seconds),
+#      SEZS_MANIFEST_TTL (signing window in seconds for --prepare; default 1800, max 3600).
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -88,7 +89,10 @@ CLI=(node "$ROOT/tools/release/src/cli.mjs")
 case "$COMPONENT" in
   sezs-docs) DEFAULT_DIR="$ROOT/websites/sezs-docs/dist/public" ;;
   sezs-app) DEFAULT_DIR="$ROOT/apps/sezs/out" ;;
-  *) echo "--component must be sezs-docs or sezs-app" >&2; exit 2 ;;
+  # The permissionless.money site is built outside this repo: pass --dir or
+  # SEZS_PERMISSIONLESS_SITE_DIR (its dist/: pages, lib, public, locales, alpha).
+  permissionless-site) DEFAULT_DIR="${SEZS_PERMISSIONLESS_SITE_DIR:-$ROOT/.release/src/permissionless-site}" ;;
+  *) echo "--component must be sezs-docs, sezs-app or permissionless-site" >&2; exit 2 ;;
 esac
 DIR="${DIR:-$DEFAULT_DIR}"
 VERSION="${VERSION:-0.1.0+b$(date +%s)}"
@@ -109,11 +113,11 @@ fi
 if [ "$BUILD" = "1" ]; then
   if [ ! -d "$DIR" ] || [ -z "$(ls -A "$DIR" 2>/dev/null)" ]; then
     log "building $COMPONENT"
-    if [ "$COMPONENT" = "sezs-docs" ]; then
-      just docs >/dev/null
-    else
-      pnpm build >/dev/null
-    fi
+    case "$COMPONENT" in
+      sezs-docs) just docs >/dev/null ;;
+      sezs-app) pnpm build >/dev/null ;;
+      *) echo "no build for $COMPONENT here; pass --dir <its dist>" >&2; exit 1 ;;
+    esac
   fi
 fi
 if [ "$PREPARE" = "1" ] || { [ -z "$SIGN_OUT" ] && [ "$VERIFY_ONLY" = "0" ]; }; then
@@ -125,7 +129,8 @@ if [ "$PREPARE" = "1" ]; then
   mkdir -p "$(dirname "$MANIFEST")"
   log "manifest: $MANIFEST (version $VERSION)"
   "${CLI[@]}" build "$DIR" --component "$COMPONENT" --version "$VERSION" \
-    --channel "$CHANNEL" --scope "upload,promote:$CHANNEL" --out "$MANIFEST" >/dev/null
+    --channel "$CHANNEL" --scope "upload,promote:$CHANNEL" --out "$MANIFEST" \
+    ${SEZS_MANIFEST_TTL:+--ttl "$SEZS_MANIFEST_TTL"} >/dev/null
   log "prepared $COMPONENT/$VERSION; nothing uploaded"
   printf 'manifest=%s\n' "$MANIFEST"
   exit 0
