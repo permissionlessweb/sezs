@@ -21,7 +21,8 @@
 #
 # stable is refused unless --allow-stable is given.
 #
-# Env: SEZS_BROKER_URL (default http://127.0.0.1:9444), SEZS_BROKER_TOKEN.
+# Env: SEZS_BROKER_URL (default http://127.0.0.1:9444); token from SEZS_BROKER_TOKEN,
+#      SEZS_BROKER_TOKEN_FILE, or ~/.config/sezs-release/broker.token.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -58,15 +59,10 @@ case "$CHANNEL" in
   *) echo "--channel must be canary, beta or stable" >&2; exit 2 ;;
 esac
 
-TOKEN_ARGS=()
-CURL_TOKEN=()
-if [ -n "${SEZS_BROKER_TOKEN:-}" ]; then
-  TOKEN_ARGS=(--broker-token "$SEZS_BROKER_TOKEN")
-  CURL_TOKEN=(-H "x-broker-token: $SEZS_BROKER_TOKEN")
-fi
-
+# The CLI sends the broker token itself (SEZS_BROKER_TOKEN, SEZS_BROKER_TOKEN_FILE,
+# or ~/.config/sezs-release/broker.token); nothing here handles it.
 current() {
-  curl -sf -m 10 ${CURL_TOKEN[@]+"${CURL_TOKEN[@]}"} "$BROKER/v1/channels" |
+  "${CLI[@]}" status --broker "$BROKER" |
     python3 -c 'import json,sys; c=json.load(sys.stdin).get("channels",{}).get(sys.argv[1],{}); print(c.get("prefix",""))' "$COMPONENT/$CHANNEL"
 }
 
@@ -80,7 +76,7 @@ if [ "$DRY" = "1" ]; then
   exit 0
 fi
 
-if ! OUT="$("${CLI[@]}" rollback --broker "$BROKER" --component "$COMPONENT" --channel "$CHANNEL" ${TOKEN_ARGS[@]+"${TOKEN_ARGS[@]}"} 2>&1)"; then
+if ! OUT="$("${CLI[@]}" rollback --broker "$BROKER" --component "$COMPONENT" --channel "$CHANNEL" 2>&1)"; then
   printf '%s\n' "$OUT" >&2
   echo "rollback refused (no previous release for this channel, or nginx -t failed)" >&2
   exit 1

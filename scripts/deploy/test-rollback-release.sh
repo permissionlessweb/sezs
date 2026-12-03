@@ -18,6 +18,9 @@ log() { printf '[test-rollback-release] %s\n' "$*"; }
 PORT="$(python3 -c 'import socket;s=socket.socket();s.bind(("127.0.0.1",0));print(s.getsockname()[1])')"
 export SEZS_BROKER_URL="http://127.0.0.1:$PORT"
 unset SEZS_BROKER_TOKEN
+# The broker requires a token; every script reads it from this file only.
+head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' >"$TMP/broker.token"
+export SEZS_BROKER_TOKEN_FILE="$TMP/broker.token"
 CLI=(node "$ROOT/tools/release/src/cli.mjs")
 RB="$ROOT/scripts/deploy/rollback-release.sh"
 
@@ -25,9 +28,12 @@ RB="$ROOT/scripts/deploy/rollback-release.sh"
 SEZS_RELEASE_KEYS="$TMP/keys/authorized-keys.json" SEZS_RELEASE_STORE=fs \
 SEZS_RELEASE_FS_ROOT="$TMP/store" SEZS_BROKER_STATE="$TMP/broker.json" \
 SEZS_POINTER_DIR="$TMP/pointer" SEZS_BROKER_PORT="$PORT" SEZS_BROKER_HOST=127.0.0.1 \
+SEZS_BROKER_TOKEN="$(cat "$TMP/broker.token")" \
   node "$ROOT/tools/release/src/server.mjs" >"$TMP/broker.log" 2>&1 &
 BROKER_PID=$!
-for _ in $(seq 1 50); do curl -sf -m 1 "$SEZS_BROKER_URL/v1/channels" >/dev/null 2>&1 && break; sleep 0.2; done
+for _ in $(seq 1 50); do curl -sf -m 1 "$SEZS_BROKER_URL/healthz" >/dev/null 2>&1 && break; sleep 0.2; done
+[ "$(curl -s -o /dev/null -w '%{http_code}' "$SEZS_BROKER_URL/v1/channels")" = 401 ] || fail "/v1 open without the token"
+log "ok: /v1 refuses calls without the token"
 
 if "$RB" --component sezs-docs --channel beta >/dev/null 2>&1; then fail "rollback with no promotion succeeded"; fi
 log "ok: nothing promoted -> refused"
@@ -45,7 +51,7 @@ release 0.1.0+b1
 release 0.1.0+b2
 P1="sites/permissionless.money/alpha/sezs/docs/r/0.1.0+b1"
 P2="sites/permissionless.money/alpha/sezs/docs/r/0.1.0+b2"
-now() { curl -sf "$SEZS_BROKER_URL/v1/channels" | python3 -c 'import json,sys;print(json.load(sys.stdin)["channels"]["sezs-docs/beta"]["prefix"])'; }
+now() { "${CLI[@]}" status --broker "$SEZS_BROKER_URL" | python3 -c 'import json,sys;print(json.load(sys.stdin)["channels"]["sezs-docs/beta"]["prefix"])'; }
 [ "$(now)" = "$P2" ] || fail "beta is not at b2 after promotion"
 
 "$RB" --component sezs-docs --channel beta --dry-run >/dev/null

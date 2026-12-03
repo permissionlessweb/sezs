@@ -1,0 +1,9 @@
+[Unit]
+Description=Apply static release pointers when the broker rewrites live.map
+
+[Path]
+PathChanged=/srv/releases/live.map
+Unit=release-map.service
+
+[Install]
+WantedBy=multi-user.target

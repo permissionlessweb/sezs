@@ -18,7 +18,8 @@
  * with the scanned envelope. `--sig` stays for offline ceremonies and CI.
  * `dev-sign` exists for the local exercise only.
  */
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 
@@ -57,7 +58,7 @@ async function fetchReleaseKeys(values) {
   if (values.keys) return loadKeys(readJson(values.keys))
   if (values.broker) {
     const base = String(values.broker).replace(/\/$/, '')
-    const res = await fetch(`${base}/v1/keys`, { signal: AbortSignal.timeout(5000) })
+    const res = await fetch(`${base}/v1/keys`, { headers: tokenHeader(), signal: AbortSignal.timeout(5000) })
     if (!res.ok) throw new Error(`the broker at ${base} returned ${res.status}`)
     return loadKeys(await res.json())
   }
@@ -144,10 +145,25 @@ function readSafeKeys(path) {
   }
 }
 
+/**
+ * The broker token, from (in order) --broker-token, SEZS_BROKER_TOKEN,
+ * SEZS_BROKER_TOKEN_FILE, or ~/.config/sezs-release/broker.token. It is sent
+ * as `x-broker-token` on every broker call and never printed.
+ */
+let BROKER_TOKEN = ''
+function resolveBrokerToken(values) {
+  if (values['broker-token']) return String(values['broker-token'])
+  if (process.env.SEZS_BROKER_TOKEN) return process.env.SEZS_BROKER_TOKEN
+  const file = process.env.SEZS_BROKER_TOKEN_FILE || join(homedir(), '.config/sezs-release/broker.token')
+  if (existsSync(file)) return readFileSync(file, 'utf8').trim()
+  return ''
+}
+const tokenHeader = () => (BROKER_TOKEN ? { 'x-broker-token': BROKER_TOKEN } : {})
+
 async function brokerCall(base, path, { method = 'GET', body, headers = {} } = {}) {
   const res = await fetch(`${base.replace(/\/$/, '')}${path}`, {
     method,
-    headers: { 'content-type': 'application/json', ...headers },
+    headers: { 'content-type': 'application/json', ...tokenHeader(), ...headers },
     body: body === undefined ? undefined : typeof body === 'string' ? body : JSON.stringify(body),
   })
   const text = await res.text()
@@ -472,6 +488,7 @@ async function cmdKeys(values) {
   if (sub === 'show') {
     const broker = values.broker || die('--broker required')
     const res = await fetch(`${String(broker).replace(/\/$/, '')}/v1/keys`, {
+      headers: tokenHeader(),
       signal: AbortSignal.timeout(5000),
     })
     const body = await res.json().catch(() => ({}))
@@ -562,6 +579,8 @@ const { values, positionals } = parseArgs({
 })
 
 const [command, ...rest] = positionals
+BROKER_TOKEN = resolveBrokerToken(values)
+if (BROKER_TOKEN && !values['broker-token']) values['broker-token'] = BROKER_TOKEN
 values._ = [command, ...rest]
 const fn = COMMANDS[command]
 if (!fn) {

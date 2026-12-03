@@ -70,7 +70,7 @@ function manifestFor(dir, overrides = {}) {
   })
 }
 
-async function brokerHarness({ keys, pointerOpts = {}, nowFn = now } = {}) {
+async function brokerHarness({ keys, pointerOpts = {}, nowFn = now, brokerToken = null } = {}) {
   const root = tmp('broker-')
   const store = memoryStore()
   const pointer = createPointer({ dir: join(root, 'nginx'), nginxTest: false, ...pointerOpts })
@@ -80,6 +80,7 @@ async function brokerHarness({ keys, pointerOpts = {}, nowFn = now } = {}) {
     statePath: join(root, 'state.json'),
     pointer,
     now: nowFn,
+    brokerToken,
   })
   const addr = await b.listen(0)
   brokers.push(b)
@@ -244,7 +245,7 @@ test('happy path: authorize, upload, verify from the store, promote beta', async
   })
   assert.equal(promo.status, 200, JSON.stringify(promo.body))
   assert.equal(pointer.snapshot()['sezs-app'].beta, m.target.prefix)
-  assert.match(readFileSync(pointer.path, 'utf8'), /set \$sezs_app_beta "sites\/permissionless/)
+  assert.match(readFileSync(pointer.path, 'utf8'), /^sezs-app\/beta "sezs-static\/sites\/permissionless/m)
 })
 
 test('replay: the same signature cannot open a second release', async () => {
@@ -374,11 +375,21 @@ test('an invalid include is rejected and the previous file survives', () => {
   assert.ok(calls.some((c) => c === 'nginx -t'))
 })
 
+test('broker token: /healthz open, /v1 requires the token, rollback too', async () => {
+  const { base } = await brokerHarness({ keys: [], brokerToken: 't0ken-for-tests' })
+  assert.equal((await api(base, '/healthz')).status, 200)
+  assert.equal((await api(base, '/v1/keys')).status, 401)
+  assert.equal((await api(base, '/v1/channels')).status, 401)
+  assert.equal((await api(base, '/v1/channels/sezs-docs/beta/rollback', { method: 'POST', body: {} })).status, 401)
+  assert.equal((await api(base, '/v1/keys', { headers: { 'x-broker-token': 'wrong-token-for-tests' } })).status, 401)
+  assert.equal((await api(base, '/v1/keys', { headers: { 'x-broker-token': 't0ken-for-tests' } })).status, 200)
+})
+
 test('pointer refuses a value that could escape the prefix', () => {
   const pointer = createPointer({ dir: tmp('nginx-'), nginxTest: false })
   assert.throws(() => pointer.set('sezs-app', 'beta', '../../etc'), /refusing pointer value/)
-  assert.match(confText({}), /set \$sezs_app_beta "";/)
-  assert.match(confText({}), /set \$sezs_docs_stable "";/)
+  // An empty state renders comments only: unpromoted sites fall back in nginx.
+  assert.equal(confText({}).split('\n').filter((l) => l && !l.startsWith('#')).length, 0)
 })
 
 test('CLI end to end against a live broker', async () => {
@@ -550,20 +561,12 @@ test('2-of-3: stable needs two distinct keys, and duplicates do not count', asyn
 })
 
 
-test('template rendering swaps literal prefixes and restores on a bad config', () => {
-  const dir = tmp('nginx-tpl-')
-  const tplDir = tmp('tpl-')
-  const liveTpl = join(tplDir, 'live.tpl')
-  const canaryTpl = join(tplDir, 'canary.tpl')
-  writeFileSync(liveTpl, 'proxy_pass http://minio/__SEZS_APP_PREFIX__/; # docs __SEZS_DOCS_PREFIX__')
-  writeFileSync(canaryTpl, 'canary __SEZS_APP_PREFIX__ __SEZS_DOCS_PREFIX__')
-
+test('live.map holds only map entries and restores on a bad config', () => {
+  const dir = tmp('nginx-map-')
   let reject = false
   const pointer = createPointer({
     dir,
     nginxTest: true,
-    live: { template: liveTpl, file: 'alpha-sezs.conf', channel: 'beta' },
-    canary: { template: canaryTpl, file: 'alpha-sezs-next.conf', channel: 'canary' },
     run: () => ({ status: reject ? 1 : 0, stdout: '', stderr: reject ? 'bad' : '' }),
   })
 
@@ -573,14 +576,21 @@ test('template rendering swaps literal prefixes and restores on a bad config', (
   pointer.set('sezs-docs', 'beta', docs)
   pointer.set('sezs-app', 'canary', app.replace('b1', 'c1'))
 
-  const live = readFileSync(join(dir, 'alpha-sezs.conf'), 'utf8')
-  assert.ok(live.includes(`sezs-static/${app}`), 'app prefix with bucket')
-  assert.ok(live.includes(`sezs-static/${docs}`), 'docs prefix with bucket')
-  const before = live
+  const map = readFileSync(pointer.path, 'utf8')
+  assert.ok(map.includes(`sezs-app/beta "sezs-static/${app}";`), 'app entry with bucket')
+  assert.ok(map.includes(`sezs-docs/beta "sezs-static/${docs}";`), 'docs entry with bucket')
+  assert.ok(map.includes('sezs-app/canary '), 'canary entry')
+  for (const line of map.split('\n').filter((l) => l && !l.startsWith('#'))) {
+    assert.match(line, /^[a-z0-9-]+\/(canary|beta|stable) "[A-Za-z0-9.+_\/-]+";$/, `map line only: ${line}`)
+  }
+
+  // A prefix outside the component's root is refused before anything is written.
+  assert.throws(() => pointer.set('sezs-docs', 'beta', app), /refusing pointer value/)
+  assert.throws(() => pointer.set('sezs-app', 'beta', 'sites/x/";\nserver{'), /refusing pointer value/)
 
   reject = true
   assert.throws(() => pointer.set('sezs-app', 'beta', app.replace('b1', 'b2')), /nginx -t rejected/)
-  assert.equal(readFileSync(join(dir, 'alpha-sezs.conf'), 'utf8'), before, 'failed candidate must not survive')
+  assert.equal(readFileSync(pointer.path, 'utf8'), map, 'failed candidate must not survive')
 })
 
 // ---- runtime agent --------------------------------------------------------

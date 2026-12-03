@@ -100,26 +100,15 @@ if (registryObject) {
   keysSource = path
 }
 
+// The pointer is one nginx `map` data file (live.map). In a container without
+// nginx, leave SEZS_NGINX_TEST/RELOAD off; the host tests and reloads on change.
 const pointer = env.SEZS_POINTER_DIR
   ? createPointer({
       dir: env.SEZS_POINTER_DIR,
+      file: env.SEZS_POINTER_FILE || 'live.map',
       nginxTest: bool('SEZS_NGINX_TEST'),
       reload: bool('SEZS_NGINX_RELOAD'),
       log: (m) => console.log(`[pointer] ${m}`),
-      live: env.SEZS_NGINX_LIVE_TEMPLATE
-        ? {
-            template: env.SEZS_NGINX_LIVE_TEMPLATE,
-            file: env.SEZS_NGINX_LIVE_FILE || 'alpha-sezs.conf',
-            channel: env.SEZS_NGINX_LIVE_CHANNEL || 'beta',
-          }
-        : null,
-      canary: env.SEZS_NGINX_CANARY_TEMPLATE
-        ? {
-            template: env.SEZS_NGINX_CANARY_TEMPLATE,
-            file: env.SEZS_NGINX_CANARY_FILE || 'alpha-sezs-next.conf',
-            channel: env.SEZS_NGINX_CANARY_CHANNEL || 'canary',
-          }
-        : null,
     })
   : null
 

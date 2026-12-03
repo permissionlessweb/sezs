@@ -108,7 +108,7 @@ WANT=$(node -e "const m=require('$MANIFEST');console.log(m.objects.find(o=>o.pat
 
 log "promote beta"
 node "$TOOL/src/cli.mjs" promote "$MANIFEST" --sig "$SIG" --channel beta --broker "$BROKER" >/dev/null
-grep -q "set \$sezs_app_beta \"$PREFIX\";" "$WORK/nginx/sezs-channels.conf" \
+grep -q "^sezs-app/beta \"sezs-static/$PREFIX\";" "$WORK/nginx/live.map" \
   || fail "channel include was not written"
 
 log "second release + rollback"
@@ -121,9 +121,9 @@ node "$TOOL/src/cli.mjs" build "$WORK/dist2" \
 node "$TOOL/src/cli.mjs" dev-sign "$MANIFEST2" --key "$WORK/keys/key.json" --out "$SIG2" >/dev/null
 node "$TOOL/src/cli.mjs" upload "$MANIFEST2" --dir "$WORK/dist2" --broker "$BROKER" --sig "$SIG2" >/dev/null
 node "$TOOL/src/cli.mjs" promote "$MANIFEST2" --sig "$SIG2" --channel beta --broker "$BROKER" >/dev/null
-grep -q "0.1.0+b2" "$WORK/nginx/sezs-channels.conf" || fail "beta did not move to b2"
+grep -q "0.1.0+b2" "$WORK/nginx/live.map" || fail "beta did not move to b2"
 node "$TOOL/src/cli.mjs" rollback --component sezs-app --channel beta --broker "$BROKER" >/dev/null
-grep -q "0.1.0+b1" "$WORK/nginx/sezs-channels.conf" || fail "rollback did not restore b1"
+grep -q "0.1.0+b1" "$WORK/nginx/live.map" || fail "rollback did not restore b1"
 
 log "replay is refused"
 set +e

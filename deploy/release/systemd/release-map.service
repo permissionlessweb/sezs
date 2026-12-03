@@ -1,0 +1,6 @@
+[Unit]
+Description=Test and reload nginx for /srv/releases/live.map
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/release-map-reload

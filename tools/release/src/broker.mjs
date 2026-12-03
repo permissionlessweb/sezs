@@ -407,7 +407,9 @@ export function createBroker({
           body: readFileSync(join(UI_DIR, file)),
         })
       }
-      if (!authBroker(req)) return send(json(401, { ok: false, error: 'broker token required' }))
+      // Liveness stays open for monitors; it reveals only a release count.
+      const open = req.method === 'GET' && url.pathname === '/healthz'
+      if (!open && !authBroker(req)) return send(json(401, { ok: false, error: 'broker token required' }))
       const hit = match(req.method, url.pathname)
       if (!hit) return send(json(404, { ok: false, error: 'not found' }))
       const out = await hit.handler(req, hit.params, url.searchParams)

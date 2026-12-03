@@ -1,0 +1,14 @@
+#!/bin/sh
+# Apply /srv/releases/live.map after the release broker rewrites it:
+# `nginx -t` then reload; on a rejected map, put the last good copy back.
+set -u
+MAP=/srv/releases/live.map
+GOOD=/srv/releases/.live.map.good
+if /usr/sbin/nginx -t -q; then
+  systemctl reload nginx && cp "$MAP" "$GOOD"
+  logger -t release-map "live.map applied"
+else
+  logger -t release-map "nginx -t rejected live.map; restoring the last good copy"
+  [ -f "$GOOD" ] && cp "$GOOD" "$MAP"
+  exit 1
+fi
