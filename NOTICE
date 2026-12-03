@@ -24,3 +24,7 @@ vendor:
 
 Fonts under apps/sezs/public and websites/sezs-docs/public carry their
 own NOTICE.txt files.
+
+The release signing page (tools/release/ui) vendors two browser libraries:
+qrcode-generator 1.4.4 (MIT) and jsQR 1.4.0 (Apache-2.0). The Apache-2.0
+license text for jsQR ships next to it as tools/release/ui/jsqr.LICENSE.

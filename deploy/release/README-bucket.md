@@ -19,11 +19,38 @@ lives only on the broker host.
 
 ```
 sezs-static/
+  .sezs/authorized-keys.json                                 authoritative signers
   sites/permissionless.money/alpha/sezs/r/<version>/…        app export
   sites/permissionless.money/alpha/sezs/docs/r/<version>/…   docs site
+  releases/sezs/…                                            release records
 ```
 
-Object paths are immutable; the nginx include points at a version.
+Object paths are immutable; the nginx include points at a version. The key
+registry is the one mutable object, and only an admin credential may write it.
+
+## Broker policy
+
+`sezs-release` (the broker's principal, not the public edge) is scoped by
+`deploy/release/broker-policy.json`:
+
+- read `sezs-static/.sezs/*` — the authoritative key registry;
+- read/write `sites/*` and `releases/sezs/*` — the published objects;
+- **Deny** `PutObject`/`DeleteObject` on `.sezs/*` — the broker cannot authorize
+  itself.
+
+Apply it with the admin alias when provisioning or rotating the principal:
+
+```bash
+mc admin policy create local sezs-release-broker deploy/release/broker-policy.json
+mc admin policy attach local sezs-release-broker --user sezs-release
+```
+
+Then publish the registry with `scripts/deploy/publish-release-keys.sh` using
+an admin alias, and confirm the broker reads it:
+
+```bash
+curl -s http://127.0.0.1:9444/v1/keys | jq
+```
 
 ## Verify after a release
 

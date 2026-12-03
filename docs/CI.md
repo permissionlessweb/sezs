@@ -1,8 +1,8 @@
 # CI
 
-`.github/workflows/ci.yml` is the only workflow. It is designed so that every
-push/PR job is green from a clean clone, and everything that needs a lab chain
-is opt-in.
+`.github/workflows/ci.yml` is the test workflow; `.github/workflows/deploy.yml`
+handles static and backend deploys. Every push/PR job is designed to be green
+from a clean clone, and everything that needs a lab chain is opt-in.
 
 ## Jobs
 
@@ -29,6 +29,46 @@ docs follow-up does not leave a half-hour Rust lane running on the old commit.
 
 `e2e-chain` needs `ict-ci` only for the interchain suites; the terpd session
 itself comes from `scripts/env/sezs_session_env.sh`.
+
+## Cold-signed static release (not wired into a workflow)
+
+`deploy.yml` has one static job, the legacy direct upload. It is gated by
+`vars.SEZS_ALLOW_DIRECT_UPLOAD == '1'` and needs an S3 credential in the
+runner, so it is off by default. The sanctioned path is the release broker:
+CI (or a person) builds a manifest, the cold signer authorizes that exact
+manifest, and the broker writes the objects. No runner and no device ever hold
+a bucket key.
+
+The scriptable ceremony is three commands (details in `docs/DEPLOY.md`):
+
+```bash
+scripts/deploy/release-site.sh --component sezs-docs --channel beta --prepare
+scripts/deploy/release-site.sh --component sezs-docs --channel beta \
+  --manifest .release/sezs-docs-<version>.release.json \
+  --sign-out .release/sezs-docs.sig.json --no-build
+scripts/deploy/release-site.sh --component sezs-docs --channel beta \
+  --manifest .release/sezs-docs-<version>.release.json \
+  --sig .release/sezs-docs.sig.json --no-build
+```
+
+The middle step is the only one that needs the device. The last step only needs
+the saved envelope, and refuses to upload if the signature does not verify
+against `/v1/keys`.
+
+Gaps before a workflow can run this unattended:
+
+| Gap | Current state |
+| --- | --- |
+| Signature transport | not wired; the plan is the `--sign-out` envelope as an artifact or a dispatch input |
+| Runner -> broker | undecided (hosted + SSH tunnel, self-hosted on the deploy host, or a tailnet); the broker stays loopback-only until one is chosen |
+| Key registry | `scripts/deploy/publish-release-keys.sh` and the policy exist, but the bucket object is not published and the broker still runs with the file allowlist |
+| Trigger | no workflow calls `release-site.sh`; `deploy.yml` only has the legacy direct upload |
+| Rollback | `release-site.sh` promotes but has no channel rollback wrapper; the CLI `rollback` works |
+
+`ci.yml` already exercises the full path against the fs store and a dev key on
+every push (`scripts/deploy/test-release-site.sh`), including `--prepare`,
+`--sign-out`, `--verify-only`, `--sig`, and tamper refusal, so the scripting
+stays covered without a credential or a device.
 
 ## Pre-push gate (fast)
 

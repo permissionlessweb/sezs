@@ -1,9 +1,12 @@
 # Deploy the static surfaces and the backend runtime.
 #
 # Design constraints
-# * Static deploy runs on every push to main, but only when the bucket is
-#   configured for this repository. It is safe to upload: hashed assets are
-#   immutable, documents revalidate, and --delete stays inside docs/ and app/.
+# * The direct static upload is off by default. It only runs when
+#   vars.SEZS_ALLOW_DIRECT_UPLOAD == '1', because it needs a bucket write
+#   credential in the runner. The sanctioned path is the cold-signed release
+#   broker (docs/CI.md, "Cold-signed static release"), which is not wired into
+#   this workflow yet: build + manifest -> cold signature -> broker upload.
+#   When it is wired, no runner will hold a bucket key.
 # * Backend deploy is manual and gated by the `production` environment, because
 #   it restarts a live service. It builds, smoke-tests the uploaded binary,
 #   swaps an atomic symlink, and rolls back if the health check fails.
@@ -14,6 +17,7 @@
 #   vars.SEZS_S3_BUCKET               e.g. sezs-static
 #   vars.SEZS_AWS_REGION              e.g. us-east-1
 #   vars.SEZS_CLOUDFRONT_DISTRIBUTION optional
+#   vars.SEZS_ALLOW_DIRECT_UPLOAD     "1" only for the legacy direct path
 #   vars.SEZS_DEPLOY_HOST             e.g. box.example (backend)
 #   vars.SEZS_DEPLOY_USER             e.g. sezs
 #   secrets.AWS_ROLE_ARN              role assumed over OIDC (static)

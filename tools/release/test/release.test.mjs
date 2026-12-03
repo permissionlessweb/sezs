@@ -21,6 +21,8 @@ import { generateDevKey, signEnvelope } from '../src/devsign.mjs'
 import { keyWarning, verifyRelease, verifyReleaseSignatures } from '../src/verify.mjs'
 import { signedHeaders } from '../src/s3.mjs'
 import { buildZigmPrefix, parseZigmPrefix, zigmMessage, zigmPrefixForManifest } from '../src/zigm.mjs'
+import { envelopeFromScan, parseSignatureText, startHandshake } from '../src/handshake.mjs'
+import { KEY_REGISTRY_SCHEMA, keyRegistryDocument, parseKeyRegistry, registryKeyProvider } from '../src/keyregistry.mjs'
 
 const HERE = import.meta.dirname
 const CLI = resolve(HERE, '../src/cli.mjs')
@@ -664,4 +666,209 @@ test('authorized key shape warns on a 65-hex ed25519 key', () => {
   assert.equal(keyWarning({ name: 'ok', alg: 'ed25519', pubkey: 'ab'.repeat(32) }), null)
   assert.match(keyWarning({ name: 'typo', alg: 'ed25519', pubkey: 'ab'.repeat(32) + 'c' }), /exactly 64/)
   assert.match(keyWarning({ name: 'short', alg: 'ed25519', pubkey: 'ab'.repeat(31) }), /exactly 64/)
+})
+
+// ── the camera handshake ─────────────────────────────────────────────────────
+// The page is transport only: it posts what the device shows, and the process
+// that is already running names the signer and finishes the release. These
+// tests post the exact value the zigner displays (signature hex, no pubkey).
+
+const scanPost = async (handshake, text, token = handshake.token) => {
+  const res = await fetch(`${handshake.endpoint}/api/scan`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-scan-token': token },
+    body: JSON.stringify({ text }),
+  })
+  return { status: res.status, body: await res.json() }
+}
+
+const deviceShows = (envelope) => Buffer.from(envelope.sig, 'base64').toString('hex')
+
+test('a scanned hex signature becomes an authorized envelope, and one scan finishes the release', async () => {
+  const key = generateDevKey('ed25519')
+  const keys = [{ name: 'zigner-slot-1', alg: 'ed25519', pubkey: key.public_hex }]
+  const dir = site({ 'index.html': 'scan' })
+  const m = manifestFor(dir)
+  const envelope = signEnvelope(m, key, { format: 'zigner-module-v1' })
+  const { base } = await brokerHarness({ keys })
+
+  const parsed = parseSignatureText(deviceShows(envelope))
+  assert.equal(parsed.bytes.length, 64)
+  const local = envelopeFromScan({ manifest: m, format: 'zigner-module-v1', text: deviceShows(envelope), keys })
+  assert.equal(local.key.name, 'zigner-slot-1')
+  assert.equal(local.envelope.pubkey, key.public_hex)
+
+  const handshake = await startHandshake({
+    manifest: m,
+    format: 'zigner-module-v1',
+    keys,
+    required: 1,
+    action: 'promote:beta',
+    channel: 'beta',
+  })
+  try {
+    assert.match(handshake.url, /^http:\/\/127\.0\.0\.1:\d+\/s\/[A-Za-z0-9_-]+$/)
+    // The page is served from loopback and carries the decoder with it.
+    const pagePath = new URL(handshake.url).pathname
+    for (const path of [pagePath, '/qrcode-generator.mjs', '/jsqr.js']) {
+      const page = await fetch(`${handshake.endpoint}${path}`)
+      assert.equal(page.status, 200, path)
+    }
+    // The page asks for the review payload with the token from its path; the
+    // payload never contains the token in the response.
+    const fetched = await fetch(`${handshake.endpoint}/api/payload`, {
+      headers: { 'x-scan-token': handshake.token },
+    })
+    assert.equal(fetched.status, 200)
+    const fetchedBody = await fetched.json()
+    assert.equal(fetchedBody.payload.summary.version, m.version)
+    assert.equal(fetchedBody.payload.scan_token, undefined)
+    assert.equal(fetchedBody.payload.scan_endpoint, handshake.endpoint)
+    const posted = await scanPost(handshake, deviceShows(envelope))
+    assert.equal(posted.status, 200, JSON.stringify(posted.body))
+    assert.equal(posted.body.done, true)
+    const scanned = await handshake.done
+    assert.deepEqual(scanned.signers, ['zigner-slot-1'])
+
+    // The same envelope the broker would accept from a pasted file.
+    const created = await api(base, '/v1/releases', {
+      method: 'POST',
+      body: { manifest: m, signatures: scanned.signatures },
+    })
+    assert.equal(created.status, 201, JSON.stringify(created.body))
+    assert.ok(created.body.upload_token)
+  } finally {
+    handshake.close()
+  }
+})
+
+test('the handshake refuses a wrong token, a foreign key, and a duplicate signer', async () => {
+  const a = generateDevKey('ed25519')
+  const stranger = generateDevKey('ed25519')
+  const keys = [{ name: 'zigner-slot-1', alg: 'ed25519', pubkey: a.public_hex }]
+  const dir = site({ 'index.html': 'refusals' })
+  const m = manifestFor(dir, { scope: ['upload', 'promote:beta', 'promote:stable'] })
+
+  const handshake = await startHandshake({
+    manifest: m,
+    format: 'zigner-module-v1',
+    keys,
+    required: 2,
+    action: 'promote:stable',
+    channel: 'stable',
+  })
+  try {
+    const wrongToken = await scanPost(handshake, deviceShows(signEnvelope(m, a, { format: 'zigner-module-v1' })), 'not-the-token')
+    assert.equal(wrongToken.status, 403)
+
+    const foreign = await scanPost(handshake, deviceShows(signEnvelope(m, stranger, { format: 'zigner-module-v1' })))
+    assert.equal(foreign.status, 422)
+    assert.match(foreign.body.error, /authorized release key/)
+
+    const first = await scanPost(handshake, deviceShows(signEnvelope(m, a, { format: 'zigner-module-v1' })))
+    assert.equal(first.status, 200, JSON.stringify(first.body))
+    assert.equal(first.body.done, false)
+    assert.equal(first.body.have, 1)
+
+    const again = await scanPost(handshake, deviceShows(signEnvelope(m, a, { format: 'zigner-module-v1' })))
+    assert.equal(again.status, 409)
+    assert.equal(again.body.code, 'duplicate')
+    assert.match(again.body.error, /other device/)
+  } finally {
+    handshake.close()
+  }
+})
+
+test('a signature for a different manifest is refused before any upload', async () => {
+  const key = generateDevKey('ed25519')
+  const keys = [{ name: 'zigner-slot-1', alg: 'ed25519', pubkey: key.public_hex }]
+  const one = manifestFor(site({ 'index.html': 'one' }))
+  const two = manifestFor(site({ 'index.html': 'two' }))
+  const handshake = await startHandshake({
+    manifest: one,
+    format: 'zigner-module-v1',
+    keys,
+    required: 1,
+    action: 'upload',
+  })
+  try {
+    const wrong = await scanPost(handshake, deviceShows(signEnvelope(two, key, { format: 'zigner-module-v1' })))
+    assert.equal(wrong.status, 422)
+    assert.match(wrong.body.error, /does not match an authorized release key/)
+  } finally {
+    handshake.close()
+  }
+})
+
+// ── the authoritative registry ──────────────────────────────────────────────
+// The allowlist lives in the store, not in the checkout. The broker reads it
+// for every verification and refuses everything when it cannot.
+
+test('the key registry rejects a malformed key instead of dropping it', () => {
+  const doc = keyRegistryDocument([
+    { name: 'zigner-slot-1', alg: 'ed25519', pubkey: 'ab'.repeat(32) },
+  ])
+  assert.equal(parseKeyRegistry(Buffer.from(JSON.stringify(doc))).keys.length, 1)
+  assert.equal(doc.schema, KEY_REGISTRY_SCHEMA)
+
+  const extra = { ...doc, keys: [{ ...doc.keys[0], pubkey: 'ab'.repeat(32) + 'c' }] }
+  assert.throws(() => parseKeyRegistry(Buffer.from(JSON.stringify(extra))), /64 hex/)
+  assert.throws(() => parseKeyRegistry(Buffer.from('not json')), /not JSON/)
+  assert.throws(
+    () => parseKeyRegistry(Buffer.from(JSON.stringify({ ...doc, schema: 'other/v9' }))),
+    /schema/,
+  )
+})
+
+test('the broker authorizes from the store registry, follows rotation, and fails closed', async () => {
+  const bucket = 'sezs-static'
+  const object = '.sezs/authorized-keys.json'
+  const first = generateDevKey('ed25519')
+  const second = generateDevKey('ed25519')
+  const store = memoryStore()
+  const writeRegistry = (key) =>
+    store.put(
+      bucket,
+      object,
+      Buffer.from(
+        JSON.stringify(keyRegistryDocument([{ name: 'zigner-slot-1', alg: 'ed25519', pubkey: key.public_hex }])),
+      ),
+    )
+  await writeRegistry(first)
+
+  const provider = registryKeyProvider({ store, bucket, key: object })
+  const dir = site({ 'index.html': 'registry' })
+  const m = manifestFor(dir)
+  const envelope = signEnvelope(m, first, { format: 'zigner-module-v1' })
+  const h = await brokerHarness({ keys: provider })
+
+  const served = await api(h.base, '/v1/keys')
+  assert.equal(served.status, 200)
+  assert.equal(served.body.keys[0].pubkey, first.public_hex)
+
+  const created = await api(h.base, '/v1/releases', {
+    method: 'POST',
+    body: { manifest: m, signatures: [envelope] },
+  })
+  assert.equal(created.status, 201, JSON.stringify(created.body))
+
+  // Rotate: the old signer is now a stranger, and the same request is refused.
+  await writeRegistry(second)
+  const refused = await api(h.base, '/v1/releases', {
+    method: 'POST',
+    body: { manifest: m, signatures: [envelope] },
+  })
+  assert.equal(refused.status, 403, JSON.stringify(refused.body))
+  assert.match(refused.body.error, /not authorized/)
+
+  // A store outage must not leave a write path open.
+  await store.del(bucket, object)
+  const closed = await api(h.base, '/v1/releases', {
+    method: 'POST',
+    body: { manifest: m, signatures: [envelope] },
+  })
+  assert.equal(closed.status, 503, JSON.stringify(closed.body))
+  assert.equal(closed.body.code, 'keys_unavailable')
+  const noKeys = await api(h.base, '/v1/keys')
+  assert.equal(noKeys.status, 503)
 })

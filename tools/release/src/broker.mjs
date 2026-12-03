@@ -28,6 +28,14 @@ const UI_DIR = join(dirname(fileURLToPath(import.meta.url)), '../ui')
 const UI_FILES = {
   '/ui/sign': ['sign.html', 'text/html; charset=utf-8'],
   '/ui/qrcode-generator.mjs': ['qrcode-generator.mjs', 'text/javascript; charset=utf-8'],
+  // The page's camera fallback. Served for the broker-hosted page too, so the
+  // same HTML works from either origin.
+  '/ui/jsqr.js': ['jsqr.js', 'text/javascript; charset=utf-8'],
+  // The page imports its assets by absolute path so it works both at `/s/<token>`
+  // (the handshake) and at `/ui/sign` (the broker). These aliases keep that true
+  // for the broker without a second copy of the files.
+  '/qrcode-generator.mjs': ['qrcode-generator.mjs', 'text/javascript; charset=utf-8'],
+  '/jsqr.js': ['jsqr.js', 'text/javascript; charset=utf-8'],
 }
 
 const nowSeconds = () => Math.floor(Date.now() / 1000)
@@ -56,6 +64,7 @@ const tokenHash = (t) => createHash('sha256').update(String(t)).digest('hex')
 export function createBroker({
   store,
   keys,
+  keysSource = 'file',
   statePath = null,
   pointer = null,
   now = nowSeconds,
@@ -67,6 +76,10 @@ export function createBroker({
 }) {
   const state = loadOrInitState(statePath)
   const persist = () => saveState(statePath, state)
+  // `keys` is either a fixed list (tests, local harness) or the registry
+  // provider. The registry is re-read for every verification so a rotation
+  // takes effect without a restart and a store outage fails closed.
+  const resolveKeys = async () => (typeof keys === 'function' ? keys() : keys)
   const nonceKey = (nonce, action) => `${nonce}:${action}`
   const nonceUsed = (nonce, action) => Boolean(state.nonces[nonceKey(nonce, action)])
   // 2-of-3 for stable, one key otherwise. Upload and beta promotion share one
@@ -77,6 +90,15 @@ export function createBroker({
     if (Array.isArray(body?.signatures)) return body.signatures
     if (body?.envelope) return [body.envelope]
     return []
+  }
+
+  const keysUnavailable = (e) => {
+    log(`key registry unavailable: ${e.message}`)
+    return json(503, {
+      ok: false,
+      error: 'the release key registry is unavailable; no write is authorized',
+      code: 'keys_unavailable',
+    })
   }
 
   const authBroker = (req) => {
@@ -126,16 +148,32 @@ export function createBroker({
   const routes = {
     'GET /healthz': async () => json(200, { ok: true, releases: Object.keys(state.releases).length }),
 
-    'GET /v1/keys': async () =>
-      json(200, { keys: keys.map((k) => ({ name: k.name, alg: k.alg, pubkey: k.pubkey })) }),
+    'GET /v1/keys': async () => {
+      let list
+      try {
+        list = await resolveKeys()
+      } catch (e) {
+        return keysUnavailable(e)
+      }
+      return json(200, {
+        keys: list.map((k) => ({ name: k.name, alg: k.alg, pubkey: k.pubkey })),
+        source: keysSource,
+      })
+    },
 
     'POST /v1/releases': async (req) => {
       const body = await readJson(req)
       const { manifest } = body
+      let list
+      try {
+        list = await resolveKeys()
+      } catch (e) {
+        return keysUnavailable(e)
+      }
       const check = verifyReleaseSignatures({
         manifest,
         signatures: signaturesOf(body),
-        keys,
+        keys: list,
         now: now(),
         action: 'upload',
         required: 1,
@@ -261,10 +299,16 @@ export function createBroker({
         return json(403, { ok: false, error: `scope does not allow promoting ${channel}` })
       }
       const action = `promote:${channel}`
+      let list
+      try {
+        list = await resolveKeys()
+      } catch (e) {
+        return keysUnavailable(e)
+      }
       const check = verifyReleaseSignatures({
         manifest,
         signatures: signaturesOf(body),
-        keys,
+        keys: list,
         now: now(),
         action,
         channel,

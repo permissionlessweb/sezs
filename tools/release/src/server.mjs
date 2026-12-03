@@ -7,6 +7,7 @@ import { execFileSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 
 import { createBroker } from './broker.mjs'
+import { registryKeyProvider } from './keyregistry.mjs'
 import { createPointer } from './pointer.mjs'
 import { fsStore } from './store.mjs'
 import { s3Store } from './s3.mjs'
@@ -22,12 +23,6 @@ const need = (name) => {
   return v
 }
 const bool = (name) => ['1', 'true', 'yes'].includes(String(env[name] || '').toLowerCase())
-
-const keys = loadKeys(JSON.parse(readFileSync(need('SEZS_RELEASE_KEYS'), 'utf8')))
-for (const k of keys) {
-  const warning = keyWarning(k)
-  if (warning) console.warn(`sezs-release-broker: WARNING ${warning}; this key will not verify`)
-}
 
 const credentialCmd = env.SEZS_S3_CREDENTIAL_CMD || ''
 const credentials = credentialCmd
@@ -64,6 +59,47 @@ const store =
       })
     : fsStore(need('SEZS_RELEASE_FS_ROOT'))
 
+// The authoritative allowlist lives in the store. When
+// SEZS_RELEASE_KEYS_OBJECT is set the broker trusts only that object; the file
+// is a local harness/offline convenience and is never consulted then.
+const registryObject = env.SEZS_RELEASE_KEYS_OBJECT || ''
+let keys
+let keysSource
+if (registryObject) {
+  const slash = registryObject.indexOf('/')
+  if (slash < 1) {
+    console.error(`sezs-release-broker: SEZS_RELEASE_KEYS_OBJECT must be bucket/key, got ${registryObject}`)
+    process.exit(2)
+  }
+  const bucket = registryObject.slice(0, slash)
+  const key = registryObject.slice(slash + 1)
+  const provider = registryKeyProvider({
+    store,
+    bucket,
+    key,
+    ttlMs: Number(env.SEZS_RELEASE_KEYS_TTL_MS || 0),
+    log: (m) => console.log(`[keys] ${m}`),
+  })
+  try {
+    // Fail closed: a broker that cannot read the authoritative allowlist must
+    // not start and serve with an empty one.
+    await provider({ refresh: true })
+  } catch (e) {
+    console.error(`sezs-release-broker: ${e.message}`)
+    process.exit(2)
+  }
+  keys = provider
+  keysSource = registryObject
+} else {
+  const path = need('SEZS_RELEASE_KEYS')
+  keys = loadKeys(JSON.parse(readFileSync(path, 'utf8')))
+  for (const k of keys) {
+    const warning = keyWarning(k)
+    if (warning) console.warn(`sezs-release-broker: WARNING ${warning}; this key will not verify`)
+  }
+  keysSource = path
+}
+
 const pointer = env.SEZS_POINTER_DIR
   ? createPointer({
       dir: env.SEZS_POINTER_DIR,
@@ -90,6 +126,7 @@ const pointer = env.SEZS_POINTER_DIR
 const broker = createBroker({
   store,
   keys,
+  keysSource,
   statePath: env.SEZS_BROKER_STATE || null,
   pointer,
   brokerToken: env.SEZS_BROKER_TOKEN || null,
@@ -101,7 +138,7 @@ const host = env.SEZS_BROKER_HOST || '127.0.0.1'
 const addr = await broker.listen(port, host)
 console.log(
   `sezs-release-broker listening on http://${addr.address}:${addr.port} ` +
-    `(store=${store.kind}, keys=${keys.length}, pointer=${pointer ? pointer.path : 'none'})`,
+    `(store=${store.kind}, keys=${keysSource}, pointer=${pointer ? pointer.path : 'none'})`,
 )
 
 const shutdown = async () => {

@@ -6,14 +6,17 @@
  *   sezs-release keygen --alg ed25519 --out .release
  *   sezs-release build dist --component sezs-app --version 0.1.0+b412 \
  *       --kind static --channel beta --scope upload,promote:beta
- *   sezs-release sign-request release.json
+ *   sezs-release sign-request release.json --wait
  *   sezs-release dev-sign release.json --key .release/key.json --out sig.json
+ *   sezs-release upload release.json --dir dist --broker http://127.0.0.1:9444 --wait --promote beta
  *   sezs-release upload release.json --dir dist --broker http://127.0.0.1:9444 --sig sig.json
  *   sezs-release promote release.json --sig sig.json --channel beta --broker ...
  *   sezs-release rollback --component sezs-app --channel beta --broker ...
  *
- * `dev-sign` exists for the local exercise only; on a real release the
- * envelope comes back from the zigner after it scans `sign-request`.
+ * `--wait` is the real path: it serves the signing page on loopback, the page
+ * reads the device's signature QR with its camera, and this process carries on
+ * with the scanned envelope. `--sig` stays for offline ceremonies and CI.
+ * `dev-sign` exists for the local exercise only.
  */
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -24,6 +27,8 @@ import { generateDevKey, signEnvelope } from './devsign.mjs'
 import { loadKeys, verifyReleaseSignatures } from './verify.mjs'
 import { parseZigmPrefix, zigmPrefixForManifest, zigmPrefixSha256 } from './zigm.mjs'
 import { expectedPrefix, componentPolicy } from './policy.mjs'
+import { startHandshake } from './handshake.mjs'
+import { keyRegistryDocument, parseKeyRegistry } from './keyregistry.mjs'
 
 const out = (v) => process.stdout.write(JSON.stringify(v, null, 2) + '\n')
 const die = (msg) => {
@@ -35,6 +40,86 @@ const readJson = (path) => JSON.parse(readFileSync(path, 'utf8'))
 const writeJson = (path, value) => {
   mkdirSync(dirname(resolve(path)), { recursive: true })
   writeFileSync(path, JSON.stringify(value, null, 2) + '\n')
+}
+
+/**
+ * The local fallback allowlist.
+ *
+ * The authoritative set is the bucket registry, read through the broker's
+ * `/v1/keys`. This checkout copy is used only when no broker is configured
+ * (`sign-request` review) or when `--keys` names another file, and the broker
+ * always re-verifies against the registry.
+ */
+const REPO_KEYS = resolve(import.meta.dirname, '../../../deploy/release/authorized-keys.json')
+
+/** The authoritative set for this operation: broker registry, then file override. */
+async function fetchReleaseKeys(values) {
+  if (values.keys) return loadKeys(readJson(values.keys))
+  if (values.broker) {
+    const base = String(values.broker).replace(/\/$/, '')
+    const res = await fetch(`${base}/v1/keys`, { signal: AbortSignal.timeout(5000) })
+    if (!res.ok) throw new Error(`the broker at ${base} returned ${res.status}`)
+    return loadKeys(await res.json())
+  }
+  return loadKeys(readJson(REPO_KEYS))
+}
+
+async function releaseKeys(values) {
+  try {
+    return await fetchReleaseKeys(values)
+  } catch (e) {
+    die(`cannot read the authorized release keys: ${e.message}. Pass --keys <authorized-keys.json>.`)
+  }
+}
+
+/** The allowlist for a fail-fast check, or null when it cannot be read. */
+async function tryReleaseKeys(values) {
+  try {
+    return await fetchReleaseKeys(values)
+  } catch {
+    return null
+  }
+}
+
+const readSignatures = (path) => {
+  const sig = readJson(path)
+  return Array.isArray(sig.signatures) ? sig.signatures : [sig]
+}
+
+/**
+ * Serve the page, wait for the camera to read the device's signature QR.
+ *
+ * The page URL is printed before the wait. It is a short `/s/<token>` URL: the
+ * payload is fetched from this process with the one-shot token, so the page
+ * never carries the manifest in a fragment and another tab cannot feed us a
+ * signature.
+ */
+async function scanForSignatures(values, manifest, { action, channel, required }) {
+  const format = values.format || 'zigner-module-v1'
+  const broker = values.broker || ''
+  const keys = await releaseKeys(values)
+  const handshake = await startHandshake({
+    manifest,
+    format,
+    keys,
+    required,
+    action,
+    channel,
+    broker,
+    port: Number(values['scan-port'] || 0),
+    ttlSeconds: Number(values['scan-timeout'] || 900),
+    log: (line) => process.stderr.write(`sezs-release: ${line}\n`),
+  })
+  const need = required > 1 ? ` (${required} distinct keys)` : ''
+  process.stderr.write(
+    `sezs-release: open this page and hold the device's signature QR to the camera${need}:\n\n  ${handshake.url}\n\n`,
+  )
+  try {
+    const scanned = await handshake.done
+    return { ...scanned, keys }
+  } finally {
+    handshake.close()
+  }
 }
 
 function keygen({ alg, out: dir }) {
@@ -137,6 +222,18 @@ async function cmdSignRequest(values) {
     format,
   }
 
+  if (values.wait) {
+    const scanned = await scanForSignatures(values, manifest, {
+      action: values.action || 'upload',
+      channel: values.channel,
+      required: Number(values.required || 1),
+    })
+    const envelope = scanned.signatures.length === 1 ? scanned.signatures[0] : { signatures: scanned.signatures }
+    if (values.out) writeJson(values.out, envelope)
+    out({ ok: true, signers: scanned.signers, signatures: scanned.signatures, envelope: values.out || null })
+    return
+  }
+
   if (format === 'zigner-module-v1') {
     const prefix = zigmPrefixForManifest(manifest)
     const parsed = parseZigmPrefix(prefix)
@@ -198,11 +295,14 @@ function cmdDevSign(values) {
   })
 }
 
-function cmdVerify(values) {
+async function cmdVerify(values) {
   const manifest = readJson(values.manifest || values._[1] || die('manifest path required'))
   const sig = readJson(values.sig || values._[2] || die('envelope path required'))
   const signatures = Array.isArray(sig.signatures) ? sig.signatures : [sig]
-  const keys = loadKeys(readJson(values.keys || die('--keys required')))
+  // Same source order as upload: --keys, then the broker registry, then the
+  // reviewed checkout copy. This lets an offline operator verify an envelope
+  // without a broker, while the default is still the authoritative set.
+  const keys = await releaseKeys(values)
   const res = verifyReleaseSignatures({
     manifest,
     signatures,
@@ -220,8 +320,38 @@ async function cmdUpload(values) {
   const manifest = readJson(values.manifest || values._[1] || die('manifest path required'))
   const dir = resolve(values.dir || die('--dir required'))
   const broker = values.broker || die('--broker required')
-  const sig = readJson(values.sig || die('--sig required'))
-  const signatures = Array.isArray(sig.signatures) ? sig.signatures : [sig]
+  let scanned = null
+  let signatures
+  if (values.sig) {
+    signatures = readSignatures(values.sig)
+  } else if (values.wait) {
+    scanned = await scanForSignatures(values, manifest, {
+      action: 'upload',
+      channel: values.channel,
+      required: values.promote === 'stable' ? 2 : 1,
+    })
+    signatures = scanned.signatures
+  } else {
+    die('pass --wait to scan the signature with the camera, or --sig <envelope.json> for an offline signature')
+  }
+
+  // One scan may have to carry the promotion too. Name the missing scope here
+  // instead of after the upload has already spent the nonce.
+  if (values.promote) {
+    const keys = scanned ? scanned.keys : await tryReleaseKeys(values)
+    if (keys) {
+      const pre = verifyReleaseSignatures({
+        manifest,
+        signatures,
+        keys,
+        now: Math.floor(Date.now() / 1000),
+        action: `promote:${values.promote}`,
+        channel: values.promote,
+        required: values.promote === 'stable' ? 2 : 1,
+      })
+      if (!pre.ok) die(`the scanned signature(s) cannot promote ${values.promote}: ${pre.error}`)
+    }
+  }
 
   const created = await brokerCall(broker, '/v1/releases', {
     method: 'POST',
@@ -266,24 +396,90 @@ async function cmdUpload(values) {
     },
     body: {},
   })
-  out(done.body)
-  if (done.status >= 300) process.exit(1)
+  if (done.status >= 300) {
+    out(done.body)
+    process.exit(1)
+  }
+  // `--promote` keeps the same envelope in the same process: the signature
+  // covers the manifest, and the broker keys replay per action, so one scan
+  // authorises the upload and the beta promotion together.
+  if (!values.promote) {
+    out(done.body)
+    return
+  }
+  const promoted = await promoteRelease({
+    manifest,
+    signatures,
+    channel: values.promote,
+    broker,
+    brokerToken: values['broker-token'],
+  })
+  out({ ...done.body, promoted: promoted.body })
+  if (promoted.status >= 300) process.exit(1)
+}
+
+async function promoteRelease({ manifest, signatures, channel, broker, brokerToken }) {
+  const id = `${manifest.component}-${manifest.version}`
+  return brokerCall(broker, `/v1/releases/${encodeURIComponent(id)}/promote`, {
+    method: 'POST',
+    body: { manifest, signatures, channel },
+    headers: brokerToken ? { 'x-broker-token': brokerToken } : {},
+  })
 }
 
 async function cmdPromote(values) {
   const manifest = readJson(values.manifest || values._[1] || die('manifest path required'))
-  const sig = readJson(values.sig || die('--sig required'))
-  const signatures = Array.isArray(sig.signatures) ? sig.signatures : [sig]
   const channel = values.channel || die('--channel required')
   const broker = values.broker || die('--broker required')
-  const id = `${manifest.component}-${manifest.version}`
-  const res = await brokerCall(broker, `/v1/releases/${encodeURIComponent(id)}/promote`, {
-    method: 'POST',
-    body: { manifest, signatures, channel },
-    headers: values['broker-token'] ? { 'x-broker-token': values['broker-token'] } : {},
+  const required = channel === 'stable' ? 2 : 1
+  const signatures = values.sig
+    ? readSignatures(values.sig)
+    : values.wait
+      ? (await scanForSignatures(values, manifest, { action: `promote:${channel}`, channel, required })).signatures
+      : die('pass --wait to scan the signature with the camera, or --sig <envelope.json> for an offline signature')
+  const res = await promoteRelease({
+    manifest,
+    signatures,
+    channel,
+    broker,
+    brokerToken: values['broker-token'],
   })
   out(res.body)
   if (res.status >= 300) process.exit(1)
+}
+
+async function cmdKeys(values) {
+  const sub = values._[1] || 'show'
+  const shape = (reg) => ({
+    schema: reg.schema,
+    updated_at: reg.updated_at,
+    keys: reg.keys.map((k) => ({ name: k.name, alg: k.alg, pubkey: k.pubkey })),
+  })
+  if (sub === 'check') {
+    const path = values._[2] || die('key registry path required')
+    let reg
+    try {
+      reg = parseKeyRegistry(readFileSync(path))
+    } catch (e) {
+      die(`${path}: ${e.message}`)
+    }
+    // `--out` writes the canonical registry document (schema + updated_at),
+    // which is what the bucket object should contain.
+    if (values.out) writeJson(values.out, keyRegistryDocument(reg.keys))
+    out({ ok: true, ...shape(reg), out: values.out || null })
+    return
+  }
+  if (sub === 'show') {
+    const broker = values.broker || die('--broker required')
+    const res = await fetch(`${String(broker).replace(/\/$/, '')}/v1/keys`, {
+      signal: AbortSignal.timeout(5000),
+    })
+    const body = await res.json().catch(() => ({}))
+    out(body)
+    if (!res.ok) process.exit(1)
+    return
+  }
+  die('keys <check <file> [--out <file>] | show --broker <url>>')
 }
 
 async function cmdStatus(values) {
@@ -319,6 +515,7 @@ const COMMANDS = {
   'sign-request': cmdSignRequest,
   'dev-sign': cmdDevSign,
   verify: cmdVerify,
+  keys: cmdKeys,
   upload: cmdUpload,
   promote: cmdPromote,
   status: cmdStatus,
@@ -352,6 +549,10 @@ const { values, positionals } = parseArgs({
     key: { type: 'string', multiple: true },
     sig: { type: 'string' },
     keys: { type: 'string' },
+    wait: { type: 'boolean' },
+    promote: { type: 'string' },
+    'scan-port': { type: 'string' },
+    'scan-timeout': { type: 'string' },
     broker: { type: 'string' },
     'broker-token': { type: 'string' },
     action: { type: 'string' },

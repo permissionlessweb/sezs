@@ -68,17 +68,66 @@ bucket credential.
 # The broker binds loopback on the deploy host. Reach it with a tunnel:
 ssh -N -L 9444:127.0.0.1:9444 <deploy-host>
 
-# Build docs + manifest and print a signing URL.
+# Build docs + manifest, print the scan page, upload and promote after the scan.
 just deploy-docs
-
-# Open the URL, scan with the zigner, paste the envelope, save sig.json:
-just deploy-docs --sig /tmp/sig.json
 ```
 
-The signing page is served by the broker at `/ui/sign`; its review payload is
-in the URL fragment, so no server state or account is involved. The broker
-rejects a byte changed after signing, replays, and a beta-only signature
-promoting stable.
+Open the printed URL, scan the release with the zigner, then hold the signature
+QR the device shows to the page's camera. The command finishes the release
+itself — no paste, no `sig.json`, no second invocation. For an offline ceremony,
+prepare the manifest first and pass it with the saved envelope; the three steps
+are below.
+
+The signing page is a short `/s/<token>` URL. The review payload is fetched
+from the process with that one-shot token, so it is not carried in the URL and
+no account or server state is involved. It is served by the command that
+publishes (and by the broker at `/ui/sign` for review, without a camera
+endpoint). The broker rejects a byte changed after signing, replays, and a
+beta-only signature promoting stable.
+
+### Offline ceremony (scripting)
+
+The authorization is the same whether the signer is next to the machine or
+somewhere else. Split the ceremony when the person with the device is not the
+person with the broker tunnel:
+
+```bash
+# 1. Build the docs and write a manifest. Nothing is uploaded.
+scripts/deploy/release-site.sh --component sezs-docs --channel beta --prepare
+#    -> manifest=.release/sezs-docs-0.1.0+b<...>.release.json
+
+# 2. Scan the signature into an envelope. No upload; the page prints its URL.
+scripts/deploy/release-site.sh --component sezs-docs --channel beta \
+  --manifest .release/sezs-docs-0.1.0+b<...>.release.json \
+  --sign-out .release/sezs-docs.sig.json --no-build
+#    (without a broker tunnel: add --keys deploy/release/authorized-keys.json)
+
+# 3. Verify, upload, promote. Uses only the saved envelope.
+scripts/deploy/release-site.sh --component sezs-docs --channel beta \
+  --manifest .release/sezs-docs-0.1.0+b<...>.release.json \
+  --sig .release/sezs-docs.sig.json --no-build
+```
+
+`--verify-only` stops after checking the envelope against the broker's
+`/v1/keys`, so a second person can confirm the release before the upload. The
+manifest expires within an hour (the device also refuses an expired request),
+so sign and publish in the same sitting. `--keys` selects the reviewed
+allowlist when no broker is reachable at signing time; the broker re-verifies
+against the bucket registry when the upload starts.
+
+### CI gaps
+
+`deploy.yml` currently has one static path, the legacy direct upload, and it is
+off by default. The cold-signed path is deliberately not wired into a workflow
+yet. What a job would need, and what is missing:
+
+| Piece | State |
+| --- | --- |
+| build + manifest | `--prepare` writes it; works on any runner |
+| signature transport | not wired; plan is the `--sign-out` envelope as an artifact/workflow input |
+| broker access from the runner | undecided (hosted + SSH tunnel, self-hosted, or tailnet); the broker stays loopback-only until then |
+| key registry | code and `publish-release-keys.sh` exist; `sezs-static/.sezs/authorized-keys.json` still has to be published and the broker restarted on `SEZS_RELEASE_KEYS_OBJECT` |
+| long-lived bucket credential | not used and not planned for CI; the broker owns writes after verifying the envelope |
 
 **Access choice.** Use the SSH tunnel as the default: the broker stays bound to
 loopback, there is no DNS or public certificate, no Cloudflare token to leak,
@@ -99,23 +148,38 @@ pointer write, and tamper refusal.
   `DeleteObject` on `sezs-static/*` and `releases/sezs/*`, plus `ListBucket`.
   Its key exists only in `~/.config/sezs-release/broker.env` (mode `600`) on
   the deploy host; it is not in this repo, CI, or the cold device.
+- The authoritative signer allowlist is the bucket object
+  `sezs-static/.sezs/authorized-keys.json`, read by the broker on every
+  verification once `SEZS_RELEASE_KEYS_OBJECT` is set. The broker credential may
+  read it and is denied writes to `.sezs/*`
+  (`deploy/release/broker-policy.json`), so publishing code cannot authorize
+  itself. Enrollment is `scripts/deploy/publish-release-keys.sh` with an admin
+  credential. Until that object is published, the deploy host runs with a
+  mounted copy at `~/sezs-release/deploy/release/authorized-keys.json`; keep it
+  identical to `deploy/release/authorized-keys.json` (both slots, 64 hex) so a
+  restart cannot silently drop slot 2.
 - The broker runs as the `sezs-release-broker` container on the deploy host
   (`--network host`, loopback `:9444`), with state in `~/sezs-release/state`
-  and the nginx include in `~/sezs-release/pointer`.
+  and the nginx include in `~/sezs-release/pointer`. The running container
+  still starts with the mounted file allowlist; it moves to
+  `SEZS_RELEASE_KEYS_OBJECT` when the bucket registry is published (see
+  "CI gaps").
 - Verified end to end: a dev-signed docs release was uploaded to
   `sezs-static/sites/.../docs/r/0.0.0+b999`, promoted, fetched anonymously
-  through `https://s3.terp.network`, and removed. The production docs manifest
-  (445 objects) is built and waiting for a cold-wallet signature.
+  through `https://s3.terp.network`, and removed.
+- The docs release is not live yet. The last prepared manifest expired before
+  a signature landed; re-run the three-step ceremony when a signer is
+  available.
 
 The public-edge keys (`s3terp`, `phaseg-via-s3`) are read-only by policy; a PUT
 probe returns `AccessDenied`. `just bucket-probe` reports this without printing
 the credential. Use it before blaming the broker.
 
-**Second zigner key.** `deploy/release/authorized-keys.json` currently has a
-65-hex-character `zigner-slot-2` ed25519 key; a valid key is exactly 64. The
-broker logs a warning and slot 1 still authorizes upload/beta, but stable
-promotion needs two distinct valid keys. Replace slot 2 with the canonical
-64-character key before promoting stable.
+**Two zigner keys.** `deploy/release/authorized-keys.json` lists both slots with
+valid 64-hex ed25519 keys; publish it to the bucket registry before promoting
+stable. Upload and beta still need one valid key, stable needs two distinct
+ones. The broker warns and refuses any registry that contains an unusable key
+rather than silently dropping it.
 
 ## Backend swap
 

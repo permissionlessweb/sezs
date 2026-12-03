@@ -32,19 +32,33 @@ tools/release/
 node tools/release/src/cli.mjs build apps/sezs/out \
   --component sezs-app --version 0.1.0+b412 --out release.json
 
-# 2. show the text the cold device must sign (QR or copy/paste)
-node tools/release/src/cli.mjs sign-request release.json
-#    or render the signing page served by the broker:
+# 2. the zigner signs; the page's camera reads the signature QR
+#    (one command: scan page -> upload -> promote, no sig.json)
+node tools/release/src/cli.mjs upload release.json --dir apps/sezs/out \
+  --broker http://127.0.0.1:9444 --wait --promote beta
+#    equivalent through the deploy script:
+#    scripts/deploy/release-site.sh --component sezs-app
+
+#    The page URL is printed before the wait. The signer set comes from the
+#    broker's /v1/keys, which reads the authoritative registry in the bucket
+#    (sezs-static/.sezs/authorized-keys.json). `--keys` is an explicit offline
+#    override; the broker still re-verifies against the registry.
+
+# 3. offline ceremonies still work: sign elsewhere, hand over the envelope
+#    scan the request into a file instead of uploading straight away
 node tools/release/src/cli.mjs sign-request release.json --format zigner-module-v1 \
-  --ui http://127.0.0.1:9444
-
-# 3. the zigner returns an envelope {alg, pubkey, sig, signed_sha256}
-#    local stand-in only:
-node tools/release/src/cli.mjs dev-sign release.json --key .release/key.json --out sig.json
-
-# 4. upload + server-side verification, then promote beta
+  --broker http://127.0.0.1:9444 --wait --out sig.json
 node tools/release/src/cli.mjs upload  release.json --dir apps/sezs/out --broker http://127.0.0.1:9444 --sig sig.json
 node tools/release/src/cli.mjs promote release.json --sig sig.json --channel beta --broker http://127.0.0.1:9444
+
+#    or split the deploy script into the same three steps:
+#    release-site.sh --component sezs-app --prepare
+#    release-site.sh --component sezs-app --manifest <manifest> --sign-out sig.json --no-build
+#    release-site.sh --component sezs-app --manifest <manifest> --sig sig.json --no-build
+
+# 4. inspect or validate the allowlist
+node tools/release/src/cli.mjs keys show --broker http://127.0.0.1:9444
+node tools/release/src/cli.mjs keys check deploy/release/authorized-keys.json
 
 # status / rollback
 node tools/release/src/cli.mjs status --broker http://127.0.0.1:9444
@@ -73,14 +87,27 @@ node tools/release/src/cli.mjs sign-request release.json --format zigner-module-
 # -> scan_this_base64 (one plain QR) + device_will_show {moduleHashHex, moduleVersion, description}
 ```
 
-Open the QR with any scanner (or `--qr` when a QR generator is available) and
-sign on the device. Paste the returned `index:sighex` into an envelope:
+The normal path is the camera page, which prints a `/s/<token>` URL and reads
+the signature QR the device shows:
+
+```bash
+node tools/release/src/cli.mjs sign-request release.json --format zigner-module-v1 \
+  --broker http://127.0.0.1:9444 --wait --out sig.json
+```
+
+`--wait` verifies the scan in-process and writes the envelope. For a browser
+without a camera, the page has a paste box; the envelope shape the page writes
+is:
 
 ```json
 { "schema": "sezs.release-sig/v1", "format": "zigner-module-v1",
   "alg": "ed25519", "pubkey": "<device release pubkey hex>",
   "sig": "<64-byte sig base64>", "signed_sha256": "<sha256 of the signed message>" }
 ```
+
+`--keys <authorized-keys.json>` selects the allowlist explicitly when the broker
+is not reachable at signing time. The broker still re-verifies against its own
+registry before any write.
 
 Slots follow the zigner model: **slot 0 = CI/software key, slots 1-2 = the two
 zigner devices**. Stable promotion requires **two distinct** authorized keys;
@@ -118,7 +145,9 @@ promote beta once each, and neither can be replayed.
 
 | Variable | Meaning |
 | --- | --- |
-| `SEZS_RELEASE_KEYS` | authorized keys JSON (`[{name, alg, pubkey, scopes?}]`) |
+| `SEZS_RELEASE_KEYS_OBJECT` | authoritative registry, `bucket/key` (e.g. `sezs-static/.sezs/authorized-keys.json`); read per verification |
+| `SEZS_RELEASE_KEYS` | local fallback keys JSON, used only when the object above is unset (`[{name, alg, pubkey, scopes?}]`) |
+| `SEZS_RELEASE_KEYS_TTL_MS` | optional cache TTL for the registry (default `0`, re-read every time) |
 | `SEZS_RELEASE_STORE` | `s3` or `fs` |
 | `SEZS_S3_ENDPOINT`, `SEZS_S3_ACCESS_KEY`, `SEZS_S3_SECRET_KEY`, `SEZS_S3_REGION` | store credentials (server-side only) |
 | `SEZS_RELEASE_FS_ROOT` | root for the `fs` store |
@@ -149,7 +178,15 @@ stable, and a bad upload token never reaches the store.
 
 Phase 0 of the rollout. Working today: manifest, verifier (both algs), broker,
 SigV4 store client, pointer with `nginx -t` gate, CLI, tests, exercise.
-The signing page is served by the broker (`/ui/sign`) and carries its payload in
-the URL fragment; it renders the ZIGM QR and accepts the returned envelope.
-Still not done: production key enrollment and the canary cutover on the deploy
-host.
+`--wait` serves the signing page on loopback and the page reads the device's
+signature QR with its camera, so a release needs no paste, no `sig.json`, and
+no path between commands; the same envelope authorises the upload and the
+promotion. `--sig` remains for offline ceremonies and CI, and
+`sign-request --wait --out sig.json` produces that envelope without uploading.
+`--prepare` writes the manifest, `--sign-out` writes the envelope, and
+`--verify-only` checks it; `release-site.sh` chains those three for one
+component. The broker serves the review page at `/ui/sign` from the same
+`/s/<token>` payload model, with the paste box as the fallback for a browser
+that has no camera.
+Still not done: publishing the bucket key registry and restarting the broker on
+it, and wiring the upload into a CI workflow (see docs/DEPLOY.md, "CI gaps").

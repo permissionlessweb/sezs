@@ -53,7 +53,9 @@ fallback logic is exercised in CI without network.
 
 - [ ] `sezs-tunnel up` works and `sezs-tunnel status` shows all forwards.
 - [ ] `sezs-static` bucket exists (see `deploy/release/README-bucket.md`).
-- [ ] Broker runs on the host with the store credential and
+- [ ] Broker runs on the host with the store credential and reads the key
+      registry from `sezs-static/.sezs/authorized-keys.json`
+      (`SEZS_RELEASE_KEYS_OBJECT`), published from
       `deploy/release/authorized-keys.json` (the two device keys).
 - [ ] Broker env sets the templates:
       `SEZS_POINTER_DIR=/etc/nginx/sezs`,
@@ -123,14 +125,14 @@ deployed commit, not `main`, for this first rotation.
 
 ```bash
 scripts/deploy/release-static.sh prepare --version 0.1.0+b1
-# scan both ZIGM base64 payloads on device 1, save the envelopes:
-#   .release/sezs-app.sig.json
-#   .release/sezs-docs.sig.json
-scripts/deploy/release-static.sh publish --version 0.1.0+b1 \
-  --sig-app .release/sezs-app.sig.json \
-  --sig-docs .release/sezs-docs.sig.json \
-  --channel beta
+# sign each component: the command prints a loopback page; scan with the device
+scripts/deploy/release-static.sh sign --version 0.1.0+b1
+scripts/deploy/release-static.sh publish --version 0.1.0+b1 --channel beta
 ```
+
+`sign` writes `.release/sezs-app.sig.json` and `.release/sezs-docs.sig.json`;
+`publish` refuses to upload if either envelope does not verify against the
+broker's `/v1/keys`. Reuse a saved envelope with `--sig-app` / `--sig-docs`.
 
 What just happened: the broker authorized the manifest (one device signature),
 accepted the bytes, re-hashed them **from the store**, and only then wrote the

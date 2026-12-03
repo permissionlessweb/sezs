@@ -120,8 +120,9 @@ expiry:  <unix>
 
 Envelope returned to CI: `{alg, pubkey, sig, digest}` with `alg` one of
 `ed25519` (ssh-style, matches push-daemon) or `secp256k1-adr36` (matches the
-cw-orch-kms approval page). The broker pins the allowed public key(s) in
-`/etc/sezs/broker/authorized-keys.json`, scoped per `kind` and per channel.
+cw-orch-kms approval page). The broker reads the allowed public key(s) from
+`sezs-static/.sezs/authorized-keys.json` in the bucket, scoped per `kind` and
+per channel.
 
 ### 4.3 Broker API (loopback + Tailscale only, never public)
 
@@ -173,7 +174,7 @@ for; the shared `static` bucket is untouched.
 
 | Actor | Before | After |
 | --- | --- | --- |
-| GitHub Actions | AWS role (S3 write) + SSH key (root-ish) | **none** of these; only a short-lived `upload_token` from the broker, plus OIDC to reach the broker if it is behind an IdP |
+| GitHub Actions | AWS role (S3 write) + SSH key (root-ish) | **none** of these; the planned path is a `--sign-out` envelope plus broker access over the existing SSH tunnel. Neither the runner nor the device holds a store key. **Not wired into a workflow yet** (see `docs/CI.md`, "Cold-signed static release"). |
 | Zigner | chain grants only | also signs release digests; key never leaves the device |
 | the deploy host broker | — | MinIO root or a `sezs-static/*` + `releases/sezs/*` writer key, root-owned file |
 | the deploy host agent | — | sudoers entry limited to `systemctl restart sezs-*` and `ln`/`mv` under `/srv/sezs` |
@@ -265,29 +266,30 @@ path):
 | Developer zigner (software stand-in) | done |
 | Zigner release format (`zigner-module-v1`, ZIGM prefix) | done, byte-compatible with `module_host::manifest::build_signing_prefix` |
 | 2-of-3 threshold on stable | done (duplicate signers rejected) |
-| Tests | 19 passing (adds ZIGM layout, cross-format rejection, 2-of-3) |
+| Bucket key registry (`/v1/keys` reads `.sezs/authorized-keys.json`) | code and publish script done; object not published, broker still on the mounted file |
+| Scriptable ceremony | done: `release-site.sh --prepare`, `--sign-out`, `--sig`, `--verify-only`; `release-static.sh prepare` / `sign` / `publish` |
+| CI upload | not wired; the workflow gap list is in `docs/CI.md` |
+| Tests | 30 passing (adds the handshake, registry, and scripted ceremony) |
 | End-to-end exercise | `just release-exercise` (layout, digests, promote, rollback, replay, scope, token) |
 
 Decision 1 is settled from the zigner source on disk: the existing release
 screen signs `"zigner-module-v1" || ZIGM prefix`, with slot 0 = CI/software key
 and slots 1-2 = the two devices. Our encoder emits that exact prefix and the
-verifier reconstructs the same message, so no new screen is needed. Remaining:
-enroll the device release pubkeys, and a MinIO image for the SigV4-against-real-
-server check (this registry denies pulls; the stub covers the client path and
-the deploy host will cover the server path).
+verifier reconstructs the same message, so no new screen is needed. The device
+release pubkeys are in `deploy/release/authorized-keys.json`; they still have to
+be published as `sezs-static/.sezs/authorized-keys.json` and the broker restarted
+on `SEZS_RELEASE_KEYS_OBJECT`. A MinIO image for the SigV4-against-real-server
+check is still blocked by the registry deny; the stub covers the client path and
+the deploy host covers the server path.
 
 ## 8. Open decisions (blocking)
 
-1. **Zigner signing surface.** Settled that both algorithms are supported, but
-   not *how* the device is asked to sign arbitrary text: cw-orch-kms signs an
-   ADR-036 *chain message* on a loopback approval page. Options: a small page
-   that asks for a text signature (ed25519 via ZID, or ADR-036 secp256k1), or
-   reuse the existing page with the digest in the memo. The verifier already
-   accepts either; the page is the remaining work.
-2. **Where the broker runs.** Same pod as MinIO (like push-daemon, not exposed)
-   or on the deploy host loopback? It needs to write the nginx include, which argues for
-   the deploy host; it needs store credentials, which argues for the pod. Split into
-   broker (store) + a 20-line pointer agent (nginx) is the likely answer.
+1. **Zigner signing surface.** Settled: the release screen signs
+   `"zigner-module-v1" || ZIGM prefix`; the decoder passes raw payload bytes and
+   encodes once, so the signature QR renders. No paste or digest-in-memo page.
+2. **Where the broker runs.** Settled for now: same host as the pointer, bound
+   to loopback, reached over the SSH tunnel. The store write happens in the
+   broker, the nginx include is local to the deploy host.
 3. **Bucket name**: `sezs-static` (proposed) vs `sezs` holding both web and
    binaries.
 4. **Stable auto-promotion**: is a 1 h dwell enough for app patches, or should
