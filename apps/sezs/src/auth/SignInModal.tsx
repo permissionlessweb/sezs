@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 
 import { withBasePath } from '../ui/basePath'
+import { useIsMobile } from '../ui/device'
 import { useAuth } from './AuthContext'
 import { SignInPanel } from './SignInPanel'
 import { AdapterId, WalletAdapter, listWalletAdapters } from './adapters/registry'
@@ -39,7 +40,8 @@ export const SignInShell = ({ variant = 'modal' }: { variant?: 'modal' | 'page' 
   const { session, signOut, error, closeSignIn } = useAuth()
   const done = signInComplete(session)
   const [prf, setPrf] = useState<'yes' | 'no' | 'unknown'>('unknown')
-  const adapters = listWalletAdapters({ prf })
+  const mobile = useIsMobile()
+  const adapters = listWalletAdapters({ prf, mobile })
   const [sel, setSel] = useState<AdapterId>(adapters[0]?.id || 'zafu')
   const [step, setStep] = useState<'list' | 'panel'>('list')
   const [info, setInfo] = useState(false)
@@ -52,7 +54,7 @@ export const SignInShell = ({ variant = 'modal' }: { variant?: 'modal' | 'page' 
       if (value === 'no') {
         setSel((cur) => {
           if (cur !== 'ephemeral') return cur
-          const next = listWalletAdapters({ prf: 'no' })
+          const next = listWalletAdapters({ prf: 'no', mobile })
           return next[0]?.id || 'zafu'
         })
       }
@@ -170,7 +172,7 @@ export const SignInShell = ({ variant = 'modal' }: { variant?: 'modal' | 'page' 
           </div>
         ) : (
           <div className="wallet-pane-body">
-            <SignInPanel adapterId={sel} />
+            <SignInPanel adapterId={current?.id ?? sel} />
             {error ? <p className="msg bad">{error}</p> : null}
           </div>
         )}

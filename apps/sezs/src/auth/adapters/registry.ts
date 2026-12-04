@@ -18,12 +18,18 @@ export type WalletAdapter = {
   available?: () => boolean
   /** Hide this option when WebAuthn PRF is known to be unavailable in this browser. */
   requiresPrf?: boolean
+  /** Not offered on phones and tablets (see isMobileBrowser). */
+  desktopOnly?: boolean
+  /** Title shown on phones and tablets instead of `title`. */
+  mobileTitle?: string
 }
 
 export type PrfCapability = 'yes' | 'no' | 'unknown'
 
 export type ListWalletAdaptersOpts = {
   prf?: PrfCapability
+  /** Phone or tablet: drop desktop-only options and use mobile titles. */
+  mobile?: boolean
 }
 
 const builtin = (): WalletAdapter[] => [
@@ -34,6 +40,8 @@ const builtin = (): WalletAdapter[] => [
     docs: '/guides/general/wallets/',
     official: 'https://zafu.pro',
     walletKind: 'zid',
+    // Zafu is a browser extension; mobile browsers can't run it.
+    desktopOnly: true,
     facts: [
       { label: 'What', value: 'Log in with Zafu (ZID)' },
       { label: 'Identity', value: 'site-scoped ed25519 ZID' },
@@ -48,6 +56,8 @@ const builtin = (): WalletAdapter[] => [
     docs: '/guides/general/wallets/',
     official: 'https://zafu.pro',
     walletKind: 'passkey',
+    // On a phone this is simply the passkey sign-in (Face ID, fingerprint, or a passkey manager).
+    mobileTitle: 'Passkey',
     facts: [
       { label: 'What', value: 'Passkey session sign-in' },
       { label: 'Identity', value: 'P-256 WebAuthn passkey' },
@@ -63,6 +73,8 @@ const builtin = (): WalletAdapter[] => [
     docs: '/guides/general/wallets/',
     walletKind: 'browser',
     requiresPrf: true,
+    // The browser-key passkey; phones get the plain passkey sign-in instead.
+    desktopOnly: true,
     facts: [
       { label: 'What', value: 'Page-local browser key' },
       { label: 'Identity', value: 'P-256 passkey, browser key sealed with WebAuthn PRF' },
@@ -101,8 +113,9 @@ export const listWalletAdapters = (opts?: ListWalletAdaptersOpts): WalletAdapter
     if (seen.has(a.id)) continue
     if (a.available && !a.available()) continue
     if (a.requiresPrf && opts?.prf === 'no') continue
+    if (a.desktopOnly && opts?.mobile) continue
     seen.add(a.id)
-    out.push(a)
+    out.push(opts?.mobile && a.mobileTitle ? { ...a, title: a.mobileTitle } : a)
   }
   const order: string[] = ['zafu', 'zafu-passkey', 'ephemeral', 'email']
   out.sort((a, b) => {

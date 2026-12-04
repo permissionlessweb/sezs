@@ -65,3 +65,20 @@ test('listWalletAdapters hides the This browser option when PRF is known to be a
   assert.equal(adapterById('ephemeral')?.requiresPrf, true)
 })
 
+
+test('on mobile the passkey sign-in is offered as "Passkey"; Zafu and the browser-key option are hidden', () => {
+  const mobile = listWalletAdapters({ mobile: true })
+  const ids = mobile.map((a) => a.id)
+  assert.ok(!ids.includes('zafu'))
+  assert.ok(!ids.includes('ephemeral'))
+  assert.equal(ids[0], 'zafu-passkey')
+  assert.equal(mobile[0].title, 'Passkey')
+  assert.ok(!mobile.some((a) => /zafu|browser/i.test(a.title)))
+  // Desktop is unchanged.
+  const desktop = listWalletAdapters({ mobile: false })
+  assert.deepEqual(
+    desktop.map((a) => a.id).filter((id) => ['zafu', 'zafu-passkey', 'ephemeral'].includes(id)),
+    ['zafu', 'zafu-passkey', 'ephemeral'],
+  )
+  assert.equal(desktop.find((a) => a.id === 'zafu-passkey')?.title, 'Zafu passkey')
+})

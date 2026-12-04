@@ -23,6 +23,7 @@ import { hasInboxBackend } from './session'
 import { issueZidChallenge, verifyZidSession } from './zidSession'
 import { signInComplete, SignInWallet, walletLabel } from './types'
 import { DOCS, docsHref } from '../docs/links'
+import { useIsMobile } from '../ui/device'
 import { AdapterId } from './adapters/registry'
 import { loginWithZid } from './zidLogin'
 
@@ -39,6 +40,7 @@ const STEP_TEXT: Record<Step, string> = {
  */
 export const SignInPanel = ({ adapterId }: { adapterId?: AdapterId } = {}) => {
   const { session, bindWallet } = useAuth()
+  const mobile = useIsMobile()
   const wallet = session?.wallet
   const [alias, setAlias] = useState('')
   const [suggestedName, setSuggestedName] = useState('')
@@ -279,8 +281,9 @@ export const SignInPanel = ({ adapterId }: { adapterId?: AdapterId } = {}) => {
           </p>
         ) : !deskOpen ? (
           <p className="honest">
-            Registration isn’t open yet, so this browser can’t finish signing in. Use Zafu
-            for now. Leaving this page discards the unfinished account. Nothing was paid or sent.
+            Registration isn’t open yet, so this browser can’t finish signing in.{' '}
+            {mobile ? 'Sign in with a passkey for now.' : 'Use Zafu for now.'} Leaving this page
+            discards the unfinished account. Nothing was paid or sent.
           </p>
         ) : (
           <p className="honest">
@@ -298,9 +301,11 @@ export const SignInPanel = ({ adapterId }: { adapterId?: AdapterId } = {}) => {
               {busy ? '…' : deskOpen ? 'Register account' : 'Registration not open'}
             </button>
           )}
-          <button className="btn ghost" type="button" disabled={busy} onClick={() => connectZid()}>
-            Use {walletLabel('zid')}
-          </button>
+          {mobile ? null : (
+            <button className="btn ghost" type="button" disabled={busy} onClick={() => connectZid()}>
+              Use {walletLabel('zid')}
+            </button>
+          )}
         </div>
         {step ? <p className="msg">{STEP_TEXT[step]}</p> : null}
         {msg ? <p className="msg bad">{msg}</p> : null}
