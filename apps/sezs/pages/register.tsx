@@ -1,6 +1,7 @@
 import { ChangeEvent, FormEvent, useEffect, useMemo, useRef, useState } from 'react'
 import { useRouter } from 'next/router'
 
+import { apiUrl } from '../src/api/base'
 import { Frame } from '../src/ui/Frame'
 import { Movement } from '../src/ui/primitives'
 import { addressFromQrText, getConnectedAddresses, randomizeConnectedAddresses } from '../src/frost/zafu-addresses.mjs'
@@ -88,7 +89,7 @@ const RegisterPage = () => {
     setBusy(true)
     setNote('Submitting…')
     try {
-      const res = await fetch('/sezs/payroll/register', {
+      const res = await fetch(apiUrl('/sezs/payroll/register'), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ registrationKey: keyValue, displayName, zec, um }),
