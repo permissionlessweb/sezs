@@ -1,0 +1,27 @@
+# Example only. Install as /etc/systemd/system/sezs-zec-watcher.service.
+[Unit]
+Description=SEZS ZEC payment watcher (view-only)
+After=network-online.target sezs-server.service
+Wants=network-online.target
+
+[Service]
+User=sezs-watcher
+Group=sezs-watcher
+Environment=SEZS_ZEC_NETWORK=main
+Environment=SEZS_ZEC_LIGHTWALLETD=https://CHANGE-ME:443
+Environment=SEZS_ZEC_UFVK_FILE=/etc/sezs/zec-ufvk
+Environment=SEZS_ZEC_WALLET_DIR=/var/lib/sezs-zec-watcher
+Environment=SEZS_WATCHER_TOKEN_FILE=/etc/sezs/watcher-token
+Environment=SEZS_SERVER_URL=http://127.0.0.1:3058
+ExecStart=/usr/local/bin/sezs-zec-watcher run
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/sezs-zec-watcher
+ReadOnlyPaths=/etc/sezs
+
+[Install]
+WantedBy=multi-user.target
