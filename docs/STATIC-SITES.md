@@ -53,6 +53,13 @@ A site that prefers redirects for clean URLs (the app) uses
 silo with `Authorization` stripped. External requests to `/_release/…` get the
 site's 404.
 
+Its `Cache-Control` comes from `$release_cache_control` (maps in
+`releases.conf`): an object stored with its own (signed) Cache-Control keeps
+it; otherwise pages and RSC payloads get `no-cache`, top-level `assets/*` and
+`_next/static/**` (content-hashed) get a year `immutable`, and anything else
+five minutes. Pages and payloads must not outlive their build: Waku reloads the
+whole document when the two come from different releases.
+
 The host reloads through `release-map.path` → `release-map.service` →
 `/usr/local/sbin/release-map-reload` (`nginx -t`, reload, keep a last-good copy;
 a rejected map is put back).
