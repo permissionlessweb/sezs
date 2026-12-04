@@ -3,12 +3,13 @@
 use super::leaves::{
     hex32, is_canonical_leaf, load_tree, merge_leaves, merge_payments, save_tree, Payment,
 };
+use super::payments::{zat_to_zec_str, Channel, PaymentPolicy};
 use crate::secret_fields::refuse_secret_fields;
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pub const SUITE: &str = "P128Pow5T3";
 pub const TREE_DEPTH: u32 = 10;
@@ -65,27 +66,6 @@ pub fn price_cents(rail: &str) -> i64 {
     LIST_CENTS - (LIST_CENTS * bps) / 10_000
 }
 
-fn dest_for(rail: &str) -> String {
-    match rail {
-        "zec" => std::env::var("SEZS_TICKET_ZEC_DEST").unwrap_or_else(|_| LAB_ZEC.into()),
-        "penumbra" => std::env::var("SEZS_TICKET_UM_DEST").unwrap_or_else(|_| LAB_UM.into()),
-        _ => String::new(),
-    }
-}
-
-fn dest_ok(rail: &str, dest: &str) -> bool {
-    match rail {
-        "zec" => {
-            dest.starts_with("uregtest1")
-                || dest.starts_with("utest")
-                || dest.starts_with("zs1")
-                || dest.starts_with("u1")
-        }
-        "penumbra" => dest.starts_with("penumbratest1") || dest.starts_with("penumbra1"),
-        _ => false,
-    }
-}
-
 fn sha256_hex(s: &str) -> String {
     use sha2::{Digest, Sha256};
     let mut h = Sha256::new();
@@ -97,8 +77,20 @@ fn memo_of(c: &str) -> String {
     format!("sezs1:{c}")
 }
 
-fn zip321(address: &str, memo: &str) -> String {
-    format!("zcash:{address}?memo={memo}&message=Speakez%20Sessions")
+/// ZIP-321 request. The memo stays UTF-8 text (`sezs1:<commitment>`), as
+/// the app's `buildZip321` writes it; `amount` is decimal ZEC when quoted.
+fn zip321(address: &str, memo: &str, amount_zat: Option<u64>) -> String {
+    match amount_zat {
+        Some(z) => format!(
+            "zcash:{address}?amount={}&memo={memo}&message=Speakez%20Sessions",
+            zat_to_zec_str(z)
+        ),
+        None => format!("zcash:{address}?memo={memo}&message=Speakez%20Sessions"),
+    }
+}
+
+fn default_channel() -> String {
+    "online".into()
 }
 
 /// Circuit-identical guest-tree root: Poseidon P128Pow5T3, empty leaf = 0,
@@ -150,6 +142,20 @@ pub struct Invoice {
     /// token itself is returned to the buyer and never stored here.
     #[serde(default, rename = "refundTokenHash")]
     pub refund_token_hash: String,
+    /// `online` (ZEC price) or `door` (door price).
+    #[serde(default = "default_channel")]
+    pub channel: String,
+    /// Quoted ZEC amount in zatoshis (ZEC invoices).
+    #[serde(default, rename = "amountZat")]
+    pub amount_zat: Option<u64>,
+    /// USD cents per ZEC used for the quote.
+    #[serde(default, rename = "zecUsdCents")]
+    pub zec_usd_cents: Option<i64>,
+    #[serde(default, rename = "quoteExpiresAt")]
+    pub quote_expires_at: Option<i64>,
+    /// Total zatoshis the watcher has seen for this invoice.
+    #[serde(default, rename = "receivedZat")]
+    pub received_zat: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -196,10 +202,20 @@ impl V2State {
 pub struct TicketV2 {
     inner: Mutex<V2State>,
     session_root: Option<PathBuf>,
+    policy: Arc<PaymentPolicy>,
 }
 
 impl TicketV2 {
+    /// Lab payment policy (ZEC + Penumbra, fixed $40/ZEC quote).
     pub fn new(event_id: &str, session_root: Option<PathBuf>) -> Self {
+        Self::with_policy(event_id, session_root, Arc::new(PaymentPolicy::lab()))
+    }
+
+    pub fn with_policy(
+        event_id: &str,
+        session_root: Option<PathBuf>,
+        policy: Arc<PaymentPolicy>,
+    ) -> Self {
         let mut s = V2State::new(event_id);
         if let Some(root) = session_root.as_deref() {
             hydrate_into(&mut s, root);
@@ -207,7 +223,16 @@ impl TicketV2 {
         Self {
             inner: Mutex::new(s),
             session_root,
+            policy,
         }
+    }
+
+    pub fn policy(&self) -> &PaymentPolicy {
+        &self.policy
+    }
+
+    pub fn event_id(&self) -> String {
+        self.inner.lock().expect("v2 lock").event_id.clone()
     }
 
     pub fn issue_invoice(&self, body: &serde_json::Value, now: i64) -> serde_json::Value {
@@ -229,9 +254,12 @@ impl TicketV2 {
         }
         let mut g = self.inner.lock().expect("v2 lock");
         let rail = body.get("rail").and_then(|v| v.as_str()).unwrap_or("");
-        if rail != "zec" && rail != "penumbra" {
+        if !self.policy.rail_enabled(rail) {
             return serde_json::json!({"ok": false, "error": "bad_rail"});
         }
+        let Some(channel) = Channel::parse(body.get("channel").and_then(|v| v.as_str())) else {
+            return serde_json::json!({"ok": false, "error": "bad_channel"});
+        };
         let Some(c) = body
             .get("commitment")
             .and_then(|v| v.as_str())
@@ -248,20 +276,51 @@ impl TicketV2 {
         if event_id != g.event_id {
             return serde_json::json!({"ok": false, "error": "wrong_event"});
         }
-        if let Some(existing) = g
+        if let Some(idx) = g
             .invoices
             .iter()
-            .find(|i| i.commitment == c && i.status != "void")
+            .position(|i| i.commitment == c && i.status != "void")
         {
-            return serde_json::json!({"ok": true, "invoice": public_invoice(existing), "reused": true});
+            // An expired ZEC quote with nothing received is re-quoted at
+            // today's price; a partly paid invoice keeps its quote.
+            let stale = {
+                let e = &g.invoices[idx];
+                e.rail == "zec"
+                    && e.status == "pending"
+                    && e.received_zat == 0
+                    && e.quote_expires_at.map(|t| t <= now).unwrap_or(false)
+            };
+            if stale {
+                let cents = g.invoices[idx].amount_cents;
+                let Some((zat, rate)) = self.policy.oracle.quote_zat(cents, now) else {
+                    return serde_json::json!({"ok": false, "error": "price_unavailable"});
+                };
+                let ttl = self.policy.pricing.quote_ttl_ms;
+                let e = &mut g.invoices[idx];
+                e.amount_zat = Some(zat);
+                e.zec_usd_cents = Some(rate);
+                e.quote_expires_at = Some(now + ttl);
+                e.uri = Some(zip321(&e.dest, &e.memo, Some(zat)));
+                persist(&g, self.session_root.as_deref());
+            }
+            return serde_json::json!({"ok": true, "invoice": public_invoice(&g.invoices[idx]), "reused": true});
         }
-        let dest = dest_for(rail);
-        if !dest_ok(rail, &dest) {
+        let dest = self.policy.dest_for(rail);
+        if !self.policy.dest_ok(rail, &dest) {
             return serde_json::json!({"ok": false, "error": "bad_dest"});
         }
         let memo = memo_of(&c);
+        let amount_cents = self.policy.pricing.cents_for(rail, channel);
+        let quote = if rail == "zec" {
+            match self.policy.oracle.quote_zat(amount_cents, now) {
+                Some(q) => Some(q),
+                None => return serde_json::json!({"ok": false, "error": "price_unavailable"}),
+            }
+        } else {
+            None
+        };
         let uri = if rail == "zec" {
-            Some(zip321(&dest, &memo))
+            Some(zip321(&dest, &memo, quote.map(|q| q.0)))
         } else {
             None
         };
@@ -278,7 +337,7 @@ impl TicketV2 {
             rail: rail.to_string(),
             sku,
             event_id,
-            amount_cents: price_cents(rail),
+            amount_cents,
             commitment: c,
             dest,
             memo,
@@ -289,8 +348,16 @@ impl TicketV2 {
             txid: None,
             seen_at: None,
             refund_token_hash,
+            channel: channel.as_str().into(),
+            amount_zat: quote.map(|q| q.0),
+            zec_usd_cents: quote.map(|q| q.1),
+            quote_expires_at: quote.map(|_| now + self.policy.pricing.quote_ttl_ms),
+            received_zat: 0,
         };
         g.invoices.push(inv.clone());
+        // Persist at issue: a payment that lands after a restart must still
+        // find its invoice (production never rebuilds one from a payment).
+        persist(&g, self.session_root.as_deref());
         let mut public = public_invoice(&inv);
         // Capability is returned once, at creation. A reused invoice omits it;
         // the buyer already stored it with the ticket.
@@ -329,6 +396,7 @@ impl TicketV2 {
                     rail: Some(rail.unwrap_or(&g.invoices[idx].rail).to_string()),
                     height,
                     amount_cents: Some(g.invoices[idx].amount_cents),
+                    amount_zat: None,
                     at: g.invoices[idx].paid_at,
                 };
                 g.payments = merge_payments(&g.payments, &[pay]);
@@ -356,6 +424,7 @@ impl TicketV2 {
                 rail: Some(rail.unwrap_or(&g.invoices[idx].rail).to_string()),
                 height,
                 amount_cents: Some(g.invoices[idx].amount_cents),
+                amount_zat: None,
                 at: Some(now),
             };
             g.payments = merge_payments(&g.payments, &[pay]);
@@ -367,6 +436,99 @@ impl TicketV2 {
         persist(&g, self.session_root.as_deref());
         serde_json::json!({
             "ok": true,
+            "invoice": public_invoice(&g.invoices[idx]),
+            "root": g.root,
+            "leafCount": g.leaves.len(),
+        })
+    }
+
+    /// A ZEC payment found by the watcher's full-viewing-key scan: `amount_zat`
+    /// from `txid` for the invoice of commitment `raw`. Payments add up; the
+    /// invoice settles when the total reaches the quote less the underpay
+    /// tolerance. Idempotent per txid. Never creates an invoice.
+    pub fn record_zec_payment(
+        &self,
+        raw: &str,
+        txid: &str,
+        amount_zat: u64,
+        height: Option<i64>,
+        now: i64,
+    ) -> serde_json::Value {
+        let txid = txid.trim();
+        if txid.is_empty() || txid.len() > 128 || !txid.chars().all(|c| c.is_ascii_hexdigit()) {
+            return serde_json::json!({"ok": false, "error": "bad_txid"});
+        }
+        let mut g = self.inner.lock().expect("v2 lock");
+        let Some(c) = hex32(raw).or_else(|| hex32(&raw.replace("sezs1:", ""))) else {
+            return serde_json::json!({"ok": false, "error": "bad_commitment"});
+        };
+        let Some(idx) = g
+            .invoices
+            .iter()
+            .position(|i| i.commitment == c && i.status != "void")
+        else {
+            return serde_json::json!({"ok": false, "error": "unknown_invoice"});
+        };
+        if g.invoices[idx].rail != "zec" {
+            return serde_json::json!({"ok": false, "error": "wrong_rail"});
+        }
+        if g.payments.iter().any(|p| p.commitment == c && p.txid == txid) {
+            return serde_json::json!({"ok": true, "already": true, "paid": false, "invoice": public_invoice(&g.invoices[idx])});
+        }
+        let pay = Payment {
+            commitment: c.clone(),
+            txid: txid.to_string(),
+            rail: Some("zec".into()),
+            height,
+            amount_cents: None,
+            amount_zat: Some(amount_zat),
+            at: Some(now),
+        };
+        g.payments = merge_payments(&g.payments, &[pay]);
+        g.invoices[idx].received_zat = g.invoices[idx].received_zat.saturating_add(amount_zat);
+        if g.invoices[idx].txid.is_none() {
+            g.invoices[idx].txid = Some(txid.to_string());
+        }
+        if g.invoices[idx].seen_at.is_none() {
+            g.invoices[idx].seen_at = Some(now);
+        }
+        let received = g.invoices[idx].received_zat;
+        if g.invoices[idx].status == "paid" {
+            persist(&g, self.session_root.as_deref());
+            return serde_json::json!({"ok": true, "already": true, "paid": false, "receivedZat": received, "invoice": public_invoice(&g.invoices[idx])});
+        }
+        let Some(quoted) = g.invoices[idx].amount_zat else {
+            persist(&g, self.session_root.as_deref());
+            return serde_json::json!({"ok": false, "error": "no_quote", "receivedZat": received});
+        };
+        if received < self.policy.pricing.min_accept_zat(quoted) {
+            g.invoices[idx].status = "underpaid".into();
+            persist(&g, self.session_root.as_deref());
+            return serde_json::json!({
+                "ok": true,
+                "paid": false,
+                "underpaid": true,
+                "receivedZat": received,
+                "amountZat": quoted,
+                "invoice": public_invoice(&g.invoices[idx]),
+            });
+        }
+        if g.leaves.len() >= CAPACITY && !g.leaves.contains(&c) {
+            persist(&g, self.session_root.as_deref());
+            return serde_json::json!({"ok": false, "error": "tree_full", "receivedZat": received});
+        }
+        g.invoices[idx].status = "paid".into();
+        g.invoices[idx].paid_at = Some(now);
+        if !g.leaves.contains(&c) {
+            g.leaves.push(c);
+        }
+        g.rebuild_root();
+        persist(&g, self.session_root.as_deref());
+        serde_json::json!({
+            "ok": true,
+            "paid": true,
+            "receivedZat": received,
+            "amountZat": quoted,
             "invoice": public_invoice(&g.invoices[idx]),
             "root": g.root,
             "leafCount": g.leaves.len(),
@@ -449,6 +611,7 @@ impl TicketV2 {
                 rail: rail.map(|s| s.to_string()),
                 height,
                 amount_cents: amt,
+                amount_zat: None,
                 at: Some(now),
             };
             g.payments = merge_payments(&g.payments, &[pay]);
@@ -477,6 +640,11 @@ impl TicketV2 {
                 // Rebuilt from a watcher hit: no buyer capability exists, so
                 // this invoice cannot authorize a refund. Safe default.
                 refund_token_hash: String::new(),
+                channel: default_channel(),
+                amount_zat: None,
+                zec_usd_cents: None,
+                quote_expires_at: None,
+                received_zat: 0,
             });
         }
         g.rebuild_root();
@@ -622,6 +790,8 @@ impl TicketV2 {
 fn public_invoice(i: &Invoice) -> serde_json::Value {
     let phase = if i.status == "paid" {
         "Settled"
+    } else if i.status == "underpaid" {
+        "Underpaid"
     } else if i.seen_at.is_some() {
         "Mempool"
     } else {
@@ -641,6 +811,11 @@ fn public_invoice(i: &Invoice) -> serde_json::Value {
         "paidAt": i.paid_at,
         "txid": i.txid,
         "phase": phase,
+        "channel": i.channel,
+        "amountZat": i.amount_zat,
+        "receivedZat": i.received_zat,
+        "zecUsdCents": i.zec_usd_cents,
+        "quoteExpiresAt": i.quote_expires_at,
     })
 }
 

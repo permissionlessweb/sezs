@@ -9,6 +9,7 @@ use crate::session::service::{
     parse_allowed_origins, Authority, SessionService, SessionServiceConfig,
 };
 use crate::ticketing::door::Door;
+use crate::ticketing::payments::PaymentPolicy;
 use crate::ticketing::v2::{now_ms, TicketV2, DEFAULT_EVENT};
 use crate::ticketing::watcher_auth::WatcherToken;
 use axum::extract::{Request, State};
@@ -75,9 +76,13 @@ impl SezsApp {
             },
             trust_proxy: std::env::var("SEZS_TRUST_PROXY").ok().as_deref() == Some("1"),
         })?;
-        let tickets = TicketV2::new(
+        let policy = Arc::new(PaymentPolicy::from_env()?);
+        println!("sezs-server: {}", policy.summary());
+        policy.oracle.spawn_refresh();
+        let tickets = TicketV2::with_policy(
             &std::env::var("SEZS_EVENT_ID").unwrap_or_else(|_| DEFAULT_EVENT.into()),
             Some(state_dir.clone()),
+            policy,
         );
         Ok(Self {
             session: Arc::new(session),
@@ -358,8 +363,25 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
             )
         }
         ("POST", "/sezs/v2/paid") => {
-            let r = h.tickets.ingest_paid_leaf(&body, now);
-            if r.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+            // The watcher reports zatoshis; cents-only reports are lab tooling.
+            let (r, newly_paid) = if let Some(zat) = body.get("amountZat").and_then(|v| v.as_u64()) {
+                let r = h.tickets.record_zec_payment(
+                    body.get("commitment").and_then(|v| v.as_str()).unwrap_or(""),
+                    body.get("txid").and_then(|v| v.as_str()).unwrap_or(""),
+                    zat,
+                    body.get("height").and_then(|v| v.as_i64()),
+                    now,
+                );
+                let paid = r.get("paid").and_then(|v| v.as_bool()) == Some(true);
+                (r, paid)
+            } else if h.tickets.policy().is_production() {
+                (serde_json::json!({"ok": false, "error": "amount_zat_required"}), false)
+            } else {
+                let r = h.tickets.ingest_paid_leaf(&body, now);
+                let ok = r.get("ok").and_then(|v| v.as_bool()) == Some(true);
+                (r, ok)
+            };
+            if newly_paid {
                 if let Some(c) = body.get("commitment").and_then(|v| v.as_str()) {
                     h.door.on_paid(c);
                 }
@@ -447,6 +469,8 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
                 "ok": true,
                 "service": "sezs-ticketing",
                 "suite": crate::ticketing::SUITE,
+                // Prices, rails and network; never the destination.
+                "payments": h.tickets.policy().to_json(),
             });
             for (field, var) in [
                 ("domain", "SEZS_EVENT_DOMAIN"),
@@ -479,6 +503,10 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
 }
 
 async fn pay_dispatch(req: Request) -> Response {
+    // EVM / hash-market pay rails are lab-only; production is ZEC-only.
+    if std::env::var("SEZS_ENV").ok().as_deref() == Some("production") {
+        return json_response(404, serde_json::json!({"ok": false, "error": "not_found"}), vec![]);
+    }
     let method = req.method().as_str().to_string();
     let path = req
         .uri()

@@ -45,6 +45,8 @@ fn v2_invoice_records_only_c_rail_sku_event_and_refuses_correlators() {
         keys,
         [
             "amountCents",
+            "amountZat",
+            "channel",
             "commitment",
             "dest",
             "eventId",
@@ -52,7 +54,9 @@ fn v2_invoice_records_only_c_rail_sku_event_and_refuses_correlators() {
             "memo",
             "paidAt",
             "phase",
+            "quoteExpiresAt",
             "rail",
+            "receivedZat",
             // The one-time refund capability. Not a correlator: it is random,
             // returned only to the buyer, and stored only as a hash.
             "refundToken",
@@ -60,6 +64,7 @@ fn v2_invoice_records_only_c_rail_sku_event_and_refuses_correlators() {
             "status",
             "txid",
             "uri",
+            "zecUsdCents",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -206,6 +211,7 @@ fn rebuild_from_payments_keeps_existing_order_and_appends_by_height() {
             rail: Some("zec".into()),
             height: Some(20),
             amount_cents: Some(2000),
+            amount_zat: None,
             at: None,
         },
         Payment {
@@ -214,6 +220,7 @@ fn rebuild_from_payments_keeps_existing_order_and_appends_by_height() {
             rail: Some("zec".into()),
             height: Some(10),
             amount_cents: Some(2000),
+            amount_zat: None,
             at: None,
         },
     ];

@@ -1,5 +1,6 @@
 pub mod door;
 pub mod leaves;
+pub mod payments;
 pub mod lifecycle;
 pub mod v2;
 pub mod watcher_auth;
