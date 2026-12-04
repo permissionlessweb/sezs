@@ -10,6 +10,7 @@ use crate::session::service::{
 };
 use crate::ticketing::door::Door;
 use crate::ticketing::v2::{now_ms, TicketV2, DEFAULT_EVENT};
+use crate::ticketing::watcher_auth::WatcherToken;
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -33,6 +34,7 @@ pub struct SezsApp {
     door: Arc<Door>,
     email: Option<Arc<EmailAuth>>,
     payroll: Option<Arc<PayrollService>>,
+    watcher: Option<Arc<WatcherToken>>,
 }
 
 impl SezsApp {
@@ -83,6 +85,7 @@ impl SezsApp {
             door: Arc::new(Door::new()),
             email: email_from_env(&state_dir)?,
             payroll: Some(Arc::new(payroll_from_env(&state_dir)?)),
+            watcher: WatcherToken::from_env()?.map(Arc::new),
         })
     }
 
@@ -93,7 +96,15 @@ impl SezsApp {
             door: Arc::new(Door::new()),
             email: None,
             payroll: None,
+            watcher: None,
         }
+    }
+
+    /// Open the payment watcher channel with this bearer token (tests; production
+    /// reads `SEZS_WATCHER_TOKEN_FILE`).
+    pub fn with_watcher_token(mut self, token: &str) -> Self {
+        self.watcher = Some(Arc::new(WatcherToken::new(token).expect("watcher token")));
+        self
     }
 
     /// Attach email auth for tests or an explicit enable path. Production
@@ -182,6 +193,7 @@ struct Handles {
     door: Arc<Door>,
     email: Option<Arc<EmailAuth>>,
     payroll: Option<Arc<PayrollService>>,
+    watcher: Option<Arc<WatcherToken>>,
 }
 
 impl SezsApp {
@@ -192,6 +204,7 @@ impl SezsApp {
             door: self.door.clone(),
             email: self.email.clone(),
             payroll: self.payroll.clone(),
+            watcher: self.watcher.clone(),
         }
     }
 }
@@ -277,6 +290,15 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
         format!("/sezs{path}")
     };
     let now = now_ms();
+    // Payment status is set only by the payment watcher (SEZS-0010: the
+    // browser must not assert payment). Without the watcher's token on a
+    // direct loopback call these routes do not exist.
+    if method == Method::POST && matches!(full.as_str(), "/sezs/v2/paid" | "/sezs/v2/seen") {
+        let ok = h.watcher.as_ref().map(|w| w.authorizes(&headers)).unwrap_or(false);
+        if !ok {
+            return json_response(404, serde_json::json!({"ok": false, "error": "not_found"}), vec![]);
+        }
+    }
     // Door authority is server-derived from the session cookie; a request
     // header never grants it (the removed Node desk's `canDoor`).
     let role = if matches!(

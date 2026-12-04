@@ -2,6 +2,7 @@ pub mod door;
 pub mod leaves;
 pub mod lifecycle;
 pub mod v2;
+pub mod watcher_auth;
 
 pub use door::Door;
 pub use lifecycle::Lifecycle;

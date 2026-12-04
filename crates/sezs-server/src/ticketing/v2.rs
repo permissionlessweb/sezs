@@ -421,6 +421,11 @@ impl TicketV2 {
         if marked.get("ok").and_then(|v| v.as_bool()) == Some(true) {
             return marked;
         }
+        // Rebuilding a leaf without a live invoice is a lab recovery path.
+        // In production a payment counts only against an invoice we issued.
+        if std::env::var("SEZS_ENV").ok().as_deref() == Some("production") {
+            return marked;
+        }
         let mut g = self.inner.lock().expect("v2 lock");
         let hex = c
             .trim()
