@@ -1,5 +1,5 @@
 import { RailId } from '../event/api'
-import { penumbraDestOk, zecUriLabOk } from './network'
+import { penumbraDestOk, zecNetwork, zecUriOk } from './network'
 import { apiUrl } from '../api/base.ts'
 
 export const splashOn = (): boolean =>
@@ -75,8 +75,8 @@ export const fetchLeaves = async () => {
 
 export const invoiceDestOk = (rail: RailId, inv: LabInvoice): boolean => {
   if (inv.commitment?.length !== 64) return false
-  if (rail === 'zec') return !!inv.uri && zecUriLabOk(inv.uri)
-  if (rail === 'penumbra') return penumbraDestOk(inv.dest)
+  if (rail === 'zec') return !!inv.uri && zecUriOk(inv.uri)
+  if (rail === 'penumbra') return zecNetwork() !== 'main' && penumbraDestOk(inv.dest)
   return false
 }
 

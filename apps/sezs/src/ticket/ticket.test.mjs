@@ -27,7 +27,7 @@ import {
   DEFAULT_SKU,
 } from './commitment.mjs'
 import { buildZip321, parseZip321 } from './zip321.mjs'
-import { zecUriLabOk, penumbraDestOk } from '../pay/network.ts'
+import { zecUriLabOk, zecUriMainnetOk, zecUriOk, penumbraDestOk } from '../pay/network.ts'
 
 test('sha256 matches node crypto', () => {
   for (const s of ['', 'abc', 'sezs-poseidon-pallas-t3-v1']) {
@@ -117,4 +117,20 @@ test('ticket record keeps the secret off the memo line', () => {
   assert.equal(rec.eventId, EVENT_ID)
   assert.ok(rec.qr.startsWith('sezs3') || rec.qr.startsWith('sezs1://ticket?'))
   assert.ok(!rec.memo.includes(rec.secretHex))
+})
+
+test('mainnet builds accept shielded mainnet URIs only', () => {
+  const ua = 'u1' + 'qpzry9x8gf2tvdw0s3jn54khce6mua7l'.repeat(4)
+  const zs = 'zs1' + 'qpzry9x8gf2tvdw0s3jn54khce6mua7l'.repeat(2)
+  assert.ok(zecUriMainnetOk(`zcash:${ua}?amount=0.5&memo=sezs1`))
+  assert.ok(zecUriMainnetOk(`zcash:${zs}`))
+  assert.equal(zecUriMainnetOk('zcash:uregtest1' + 'q'.repeat(80)), false)
+  assert.equal(zecUriMainnetOk('zcash:utest1' + 'q'.repeat(80)), false)
+  assert.equal(zecUriMainnetOk('zcash:t1abcdefghijkmnopqrstuvwxyz123456789'), false)
+  assert.equal(zecUriMainnetOk('zcash:u1short'), false)
+  assert.equal(zecUriMainnetOk(`zcash://${ua}`), false)
+  assert.equal(zecUriOk(`zcash:${ua}`, 'lab'), false)
+  assert.ok(zecUriOk(`zcash:${ua}`, 'main'))
+  assert.equal(zecUriOk('zcash:uregtest1abc', 'main'), false)
+  assert.ok(zecUriOk('zcash:uregtest1abc', 'lab'))
 })

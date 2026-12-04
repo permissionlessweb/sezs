@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react'
 
 import { RailId, RAIL_LABEL, TicketTier, discountPct, priceCents } from '../event/api'
+import { zecNetwork } from '../pay/network'
 import { PixelDonut } from './PixelDonut'
 
-export const CATALOG_RAILS: RailId[] = ['zec', 'penumbra']
+/** Mainnet builds are ZEC-only; lab builds also offer Penumbra. */
+export const CATALOG_RAILS: RailId[] = zecNetwork() === 'main' ? ['zec'] : ['zec', 'penumbra']
 const SHORT: Record<RailId, string> = { zec: 'ZEC', penumbra: 'Penumbra' }
 const usd = (c: number) => `$${(c / 100).toFixed(2)}`
 
