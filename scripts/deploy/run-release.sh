@@ -73,7 +73,7 @@ cd "$ROOT"
 say "$COMPONENT/$CHANNEL version $VERSION (repo $(git rev-parse --short HEAD) on $(git branch --show-current))"
 DIRARG=(); [ -n "$DIR" ] && DIRARG=(--dir "$DIR")
 SEZS_RELEASE_VERSION="$VERSION" scripts/deploy/release-site.sh --component "$COMPONENT" --channel "$CHANNEL" \
-  "${DIRARG[@]}" --prepare >>"$LOG" 2>&1 || { say "FAIL prepare (see run.log)"; exit 1; }
+  ${DIRARG[@]+"${DIRARG[@]}"} --prepare >>"$LOG" 2>&1 || { say "FAIL prepare (see run.log)"; exit 1; }
 M="$ROOT/.release/$COMPONENT-$VERSION.release.json"; cp "$M" "$RUN/manifest.json"
 PREFIX=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["target"]["prefix"])' "$M")
 say "manifest objects=$(python3 -c 'import json,sys;print(len(json.load(open(sys.argv[1]))["objects"]))' "$M") digest-input=$M expires=$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["expires_at"])' "$M")"
@@ -101,7 +101,7 @@ if [ -n "$SNAP_URLS" ]; then
     || { say "FAIL baseline snapshot"; exit 1; }
 fi
 if SEZS_RELEASE_VERSION="$VERSION" scripts/deploy/release-site.sh --component "$COMPONENT" --channel "$CHANNEL" \
-    "${DIRARG[@]}" --manifest "$M" --no-build >>"$LOG" 2>&1; then
+    ${DIRARG[@]+"${DIRARG[@]}"} --manifest "$M" --no-build >>"$LOG" 2>&1; then
   say "signed, uploaded and promoted to $CHANNEL"
 else
   say "FAIL release-site (see run.log: expired page, refused signature, or upload error); nothing promoted"; exit 1
