@@ -39,7 +39,7 @@ Headers (`src/steps.rs`), each `Kind![Fp; 4]`:
 
 | Step | Index | In | Out | Enforces in circuit |
 |---|---|---|---|---|
-| `GuestSeed` | 0 | () , () | GuestTicket | `C = P(s, sku, ev)` in `root` with **private** path bits; `N = P(s, ev)`; `ck = P(CONSENT, s, nonce, domain)` |
+| `GuestSeed` | 0 | () , () | GuestTicket | `C = P(s, sku, ev)` in `root` with **private** path bits; `N = P(s, ev)`; `ck = P(CONSENT, s, domain)` |
 | `Accept` | 1 | GuestTicket, () | Batch | `acc = P(LEAF, N)`, count 1, carries event and root |
 | `Merge` | 2 | Batch, Batch | Batch | equal event and root; `acc = P(MERGE, a, b)`; counts add |
 | `Genesis` | 3 | () , () | Epoch | `(ev, P(GENESIS, ev), 0, 0)` |
@@ -66,11 +66,31 @@ Domain tags are `0x53455a534143000N` ("SEZSAC" plus N), so no two step hashes sh
 `cargo run --release -p sezs-circuit-tachyon-pcd --bin tachyon-pcd-report` (8 guests, depth 10) writes
 `circuits/docs/bench/tachyon-pcd.json`; `just circuits-bench` includes it. Numbers are in `circuits/docs/bench-results.md`.
 
+Measured 2026-12-05 (M1 Pro, 10 threads, load about 5; see bench-results.md):
+
+| Step | Time |
+|---|---|
+| GuestSeed (per guest, on the guest's device) | 435 ms (1,777 ms single thread) vs 197 ms for the Halo2 baseline |
+| Accept / Merge / Seal fuse (usher) | 417 / 418 / 438 ms each |
+| Compress epoch | 349 ms |
+| verify_compressed (whole epoch, any guest count) | 69 ms vs 1.96 ms per guest for Halo2 |
+| Compressed epoch proof | 6,208 bytes |
+| **Uncompressed seed PCD (what the usher needs to fuse)** | **34,081,184 bytes** |
+
+**Transport finding.** Ragu fuses uncompressed PCDs. A guest's seed is about 34 MB uncompressed, so handing it to an usher over
+Bluetooth is impractical. A compressed proof is about 6 KB, but I did not find a way in Ragu's public API to fuse a compressed
+proof (**unverified**; needs a Ragu specialist). Until that is solved, the usher would verify each guest's compressed proof and
+only the usher-side batch (Accept/Merge/Seal over usher-held PCDs) is real PCD. That weakens "the guest proves once and the usher
+folds it in" and is the top open question for this track.
+
+Break-even on chain: one epoch verify (69 ms) is cheaper than per-guest Halo2 verifies (1.96 ms each) once an epoch holds more than
+about 35 guests, if a Ragu verifier existed on chain.
+
 ## 7. Stubbed or missing (marked in code)
 
 | Item | State |
 |---|---|
-| RedPallas `rk` consent | **stubbed**: replaced by `ck = P(CONSENT, s, nonce, domain)`. Matches the design doc's "signature of knowledge" direction (section 7.1) but is not reviewed. Decision: Bonsai PQ signature vs one-time key. |
+| RedPallas `rk` consent | **stubbed**: replaced by `ck = P(CONSENT, s, domain)`. Matches the design doc's "signature of knowledge" direction (section 7.1) but is not reviewed. Decision: Bonsai PQ signature vs one-time key. |
 | On-chain verifier | **missing**: no CosmWasm host function verifies Ragu proofs. Gas unknown. |
 | Multiset (tachygram) accumulator | **stubbed** by the ordered tree |
 | Rotation step (`sezs_rotate_v1` relation) | not written; one more Poseidon plus `sku` equality in `GuestSeed` |
