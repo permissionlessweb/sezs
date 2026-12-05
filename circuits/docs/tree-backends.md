@@ -35,7 +35,7 @@ batch accumulator).
 
 | | Current GuestTree | Ligerito/BLAKE3 tree (Track B) | QMDB | JMT |
 |---|---|---|---|---|
-| Node hash | Poseidon P128Pow5T3 over Pasta Fp | one BLAKE3 compression, domain by flags | BLAKE3 `keyed_hash`, key = IV with level XORed into byte 0 (hasher.rs:66-83, hash.rs:8-15) | `H("JMT::IntrnalNode" ‖ l ‖ r)`, `H` any `SimpleHasher` (lib.rs:316, proof.rs:23-24) |
+| Node hash | Poseidon P128Pow5T3 over Pasta Fp | QMDB keyed BLAKE3 (flags 27, child level in byte 0 of the IV). Adopted 2026-12-05 | BLAKE3 `keyed_hash`, key = IV with level XORed into byte 0 (hasher.rs:66-83, hash.rs:8-15) | `H("JMT::IntrnalNode" ‖ l ‖ r)`, `H` any `SimpleHasher` (lib.rs:316, proof.rs:23-24) |
 | Leaf hash | `C` itself | `C` itself | BLAKE2b-512 truncated to 32 bytes over the whole entry (entry.rs:455-458) | `H("JMT::LeafNode" ‖ key_hash ‖ value_hash)` |
 | Hash pluggable? | no (fixed to the circuit) | yes, our code | **no**: free functions, not a trait | **yes**: generic `SimpleHasher` |
 | Arity / shape | binary, fixed depth 10 | binary, fixed depth D (10/16/20 measured) | binary; twigs of 2^11 leaves plus a 3-level active-bits subtree joined at level 11, then an upper tree (def.rs:146-194, twig.rs:171) | binary sparse Merkle tree over 256-bit key hashes, with leaf shortcuts |
@@ -77,16 +77,13 @@ batch accumulator).
    plus the upper tree, against 10 for the current tree. At Flock costs that is a few extra rows (see bench-results: depth 10 to 20
    adds about 8 KB and about 15 ms).
 
-## 4. Recommendation
+## 4. Decision (Austin, 2026-12-05)
 
-- Keep the current Poseidon GuestTree for the Halo2 baseline and Track A (Ragu), which reuses its exact hash, so existing roots stay valid.
-- For Track B, an easy win: **adopt QMDB's node hash exactly** (level-keyed BLAKE3, flags 27) instead of our flag-tagged compression.
-  It costs the same one row per level and keeps the option of storing the tree in QMDB later. Leaves would stay our own `C`
-  (a 64-byte block), so a QMDB fork would only be needed if leaves had to be QMDB entries.
-- Keep nullifiers and "already present" in contract maps. Revisit tree non-membership only if the Track A aggregate must prove
-  nullifier freshness on chain (then JMT with BLAKE3, or an accumulator, beats QMDB in a circuit).
-- JMT is the better pick if a pluggable hasher plus ICS23-style proofs matter (Cosmos tooling). It costs about 2x per level in Flock
-  because of the 16-byte domain prefix.
+- Keep the current Poseidon GuestTree for the Halo2 baseline and the Poseidon Track A crate. Existing roots stay valid. The BLAKE3 Track A variant (`circuits/tachyon-pcd-blake3`) uses the Track B tree for the guest proof.
+- Track B **uses QMDB's node hash** (level-keyed BLAKE3, flags 27). `node(level, left, right)` is that compression. Equality with the copied QMDB function is `circuits/ligerito-tree/tests/qmdb_node_hash.rs`.
+- Leaves stay our own `C` (a 64-byte BLAKE3 block). **No QMDB fork.** A fork would be required only if leaves had to be QMDB `EntryBz` values, and that work is not started.
+- **Nullifiers stay in contract maps.** Tree non-membership is not built. Revisit it only if an aggregate must prove nullifier freshness inside a proof.
+- JMT stays the better pick if a pluggable hasher plus ICS23-style proofs matter later. It costs about 2x per level in Flock because of the 16-byte domain prefix. It is not the Track B hash.
 
 ## 5. Not verified
 

@@ -50,6 +50,15 @@ pub fn fp_from_le(b: &[u8; 32]) -> Fp {
     Option::<Fp>::from(Fp::from_bytes(*b)).expect("canonical field element")
 }
 
+/// 40-byte Bonsai key as two 32-byte field encodings (20 bytes each).
+pub fn pk_halves_le(pk: &[u8; 40]) -> ([u8; 32], [u8; 32]) {
+    let mut lo = [0u8; 32];
+    let mut hi = [0u8; 32];
+    lo[..20].copy_from_slice(&pk[..20]);
+    hi[..20].copy_from_slice(&pk[20..]);
+    (lo, hi)
+}
+
 pub fn fp_to_le(x: &Fp) -> [u8; 32] {
     use ragu::udon::field::Field as _;
     let r = x.to_bytes();
@@ -63,18 +72,37 @@ pub fn orchard_params() -> &'static OrchardPoseidon {
     P.get_or_init(|| {
         use halo2_poseidon::{P128Pow5T3, Spec};
         let (rc, mds, _) = <P128Pow5T3 as Spec<pasta_curves::pallas::Base, 3, 2>>::constants();
-        let row = |r: &[pasta_curves::pallas::Base; 3]| [fp_from_pallas(&r[0]), fp_from_pallas(&r[1]), fp_from_pallas(&r[2])];
-        OrchardPoseidon { rc: rc.iter().map(row).collect(), mds: mds.iter().map(row).collect() }
+        let row = |r: &[pasta_curves::pallas::Base; 3]| {
+            [
+                fp_from_pallas(&r[0]),
+                fp_from_pallas(&r[1]),
+                fp_from_pallas(&r[2]),
+            ]
+        };
+        OrchardPoseidon {
+            rc: rc.iter().map(row).collect(),
+            mds: mds.iter().map(row).collect(),
+        }
     })
 }
 
 /// In-circuit `Poseidon<P128Pow5T3, ConstantLength<L>>` of `inputs`
 /// (L = inputs.len()): capacity element `L << 64`, rate 2, zero padding,
 /// output = state[0]. Bit-for-bit the hash sezs-0001 specifies.
-pub fn hash<'dr, D: Driver<'dr, F = Fp>>(dr: &mut D, inputs: &[Element<'dr, D>]) -> Result<Element<'dr, D>> {
+pub fn hash<'dr, D: Driver<'dr, F = Fp>>(
+    dr: &mut D,
+    inputs: &[Element<'dr, D>],
+) -> Result<Element<'dr, D>> {
     let params = orchard_params();
-    let cap = Element::constant(dr, Fp::from((inputs.len() as u64) << 32) * Fp::from(1u64 << 32));
-    let state = SpongeState::from_elements(FixedVec::new(vec![Element::zero(dr), Element::zero(dr), cap])?);
+    let cap = Element::constant(
+        dr,
+        Fp::from((inputs.len() as u64) << 32) * Fp::from(1u64 << 32),
+    );
+    let state = SpongeState::from_elements(FixedVec::new(vec![
+        Element::zero(dr),
+        Element::zero(dr),
+        cap,
+    ])?);
     let mut s = Sponge::resume(state, params);
     for x in inputs {
         s.absorb(dr, x)?;
@@ -116,7 +144,31 @@ pub mod native {
     pub fn epoch_acc(prev: Base, batch: Base) -> Base {
         p3(t(super::tag::EPOCH_ACC), prev, batch)
     }
-    pub fn consent(secret: Base, domain: Base) -> Base {
-        p3(t(super::tag::CONSENT), secret, domain)
+    /// Split a 40-byte Bonsai public key into two field elements (20 bytes
+    /// each, little-endian, high bytes zero).
+    pub fn pk_halves(pk: &[u8; 40]) -> (Base, Base) {
+        let mut lo = [0u8; 32];
+        let mut hi = [0u8; 32];
+        lo[..20].copy_from_slice(&pk[..20]);
+        hi[..20].copy_from_slice(&pk[20..]);
+        (
+            sezs_ticket_v2::encode::fp_from_le(&lo).expect("pk lo"),
+            sezs_ticket_v2::encode::fp_from_le(&hi).expect("pk hi"),
+        )
+    }
+
+    /// Public consent binding. The host recomputes this from the nullifier,
+    /// the contract domain and the Bonsai public key, and compares it to the
+    /// guest header's fourth field.
+    ///
+    /// ```text
+    /// pk_com = P2(pk_lo, pk_hi)
+    /// ck     = P3(CONSENT, P2(domain, N), pk_com)
+    /// ```
+    pub fn consent(nullifier: Base, domain: Base, pk: &[u8; 40]) -> Base {
+        let (lo, hi) = pk_halves(pk);
+        let pk_com = p2(lo, hi);
+        let folded = p2(domain, nullifier);
+        p3(t(super::tag::CONSENT), folded, pk_com)
     }
 }

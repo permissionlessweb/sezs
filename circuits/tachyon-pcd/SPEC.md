@@ -3,6 +3,13 @@
 Status: **prototype, built and tested** (SZ-24). Not for production: Ragu itself says it "is under heavy development and has
 not undergone auditing. Do not use in production." (tachyon-zcash/ragu README @ `7d0ede82`).
 
+## Decisions (Austin, 2026-12-05)
+
+- Guest consent is a pure Bonsai signature (`valargroup/bonsai` @ `995e708`, crate `zpq-sha2-160`), regular key mode, stateless. The message and the ticket-scoped key live in `circuits/consent-bonsai`. This circuit binds the 40-byte public key. It does not verify the 7,812-byte signature. `sezs-bonsai-cosmwasm` owns `bonsai_verify(message, signature, public_key)`. Usher Bonsai signatures stay out of this circuit. The persistent counter in QUESTIONS A8 is for ushers; guest consent keeps no counter.
+- Do not build `Application::decompress`. An usher verifies each compressed guest proof and accepts the guest only when that check passes. The poisoned-merge rule still applies. The event runtime holds the uncompressed PCD it just built, so it can fuse after `verify_compressed`. A hop that has only the compressed proof cannot fuse, and this crate does not implement that hop.
+- Epoch aggregation (`accumulate_guests`, `check_epoch`) runs in the event runtime. The same fold can later move onto an usher device, and epoch headers can later be folded across event runtimes. That later hop is not built.
+- The BLAKE3 comparison crate is `circuits/tachyon-pcd-blake3`. This Ragu app stays on Orchard Poseidon.
+
 ## 1. Idea
 
 Tachyon-style proof-carrying data (PCD). Each guest proves membership once (a *seed*). Ushers fold accepted guests into a
@@ -39,13 +46,16 @@ Headers (`src/steps.rs`), each `Kind![Fp; 4]`:
 
 | Step | Index | In | Out | Enforces in circuit |
 |---|---|---|---|---|
-| `GuestSeed` | 0 | () , () | GuestTicket | `C = P(s, sku, ev)` in `root` with **private** path bits; `N = P(s, ev)`; `ck = P(CONSENT, s, domain)` |
+| `GuestSeed` | 0 | () , () | Opened | `C = P(s, sku, ev)` in `root` with **private** path bits; `N = P(s, ev)`; fourth field is the domain. Membership alone fills the 4096-gate wallet rank. |
+| `BindConsent` | 5 | Opened, () | GuestTicket | `ck = P(CONSENT, P(domain, N), P(pk_lo, pk_hi))`. Same binding, a second step, because those three hashes do not fit beside the depth-10 walk. |
 | `Accept` | 1 | GuestTicket, () | Batch | `acc = P(LEAF, N)`, count 1, carries event and root |
 | `Merge` | 2 | Batch, Batch | Batch | equal event and root; `acc = P(MERGE, a, b)`; counts add |
 | `Genesis` | 3 | () , () | Epoch | `(ev, P(GENESIS, ev), 0, 0)` |
 | `Seal` | 4 | Epoch, Batch | Epoch | equal event; `anchor' = P(ANCHOR, anchor, root)`; `acc' = P(EPOCH_ACC, acc, batch_acc)`; counts add |
 
 Domain tags are `0x53455a534143000N` ("SEZSAC" plus N), so no two step hashes share an input layout.
+
+`pk_lo` and `pk_hi` are the two 20-byte halves of the guest's Bonsai public key, each padded to 32 bytes and read as a field element. Domain stays a witness. The host recomputes `ck` from the contract domain, the public nullifier, and the 40-byte key on the transaction, then calls `bonsai_verify` on `b"sezs-guest-consent-v1\0" || pk || nullifier || event || domain || root`. One regular key per ticket. The circuit does not recompute the hypertree root.
 
 ## 5. Soundness: what is in the circuit and what is not
 
@@ -55,9 +65,8 @@ Domain tags are `0x53455a534143000N` ("SEZSAC" plus N), so no two step hashes sh
   merge-tree shape. The verifier recomputes `acc` from them (ordered hash tree, `FuseTree`), checks `count`, rejects duplicates,
   already-spent nullifiers, unknown roots and a wrong anchor. The proof binds the accumulator; the published list must hash to it.
 - **Ragu does not check satisfiability while fusing.** A `fuse` over two batches with different roots returns `Ok` with a
-  "poisoned" PCD. Only `compress`/`verify` catch it. Test `invalid_guest_is_caught_client_side_and_cannot_be_merged` asserts the poisoned batch and any epoch
-  sealed on it fail to verify. So ushers and relays must `verify` before they accept a peer's PCD, or garbage costs a full
-  epoch.
+  "poisoned" PCD. Only `compress`/`verify_compressed` catch it. Test `invalid_guest_is_caught_client_side_and_cannot_be_merged` asserts the poisoned batch and any epoch
+  sealed on it fail to verify. `accumulate_guests` therefore compresses each guest, requires `verify_compressed`, and only then fuses the uncompressed PCD the runtime still holds.
 - The accumulator is an **ordered** hash tree, not a multiset commitment. Tachyon's tachygram is a polynomial multiset; that is
   stubbed (see 7). Ordered is fine as long as the shape is published.
 
@@ -77,13 +86,11 @@ Measured 2026-12-05 (M1 Pro, 10 threads, load about 5; see bench-results.md):
 | Compressed epoch proof | 6,208 bytes |
 | **Uncompressed seed PCD (what the usher needs to fuse)** | **34,081,184 bytes** |
 
-**Transport finding.** Ragu fuses uncompressed PCDs, and a guest's seed is about 34 MB uncompressed: far too big for the
-Bluetooth hop to the usher. Ragu has the fix upstream: `Application::decompress` (ragu `crates/ragu_pcd/src/decompress/prover.rs:499`,
-module doc in `decompress/mod.rs`) verifies a *compressed* wallet proof inside a fresh accumulator proof that a later `fuse` can take
-as a child. So the intended flow is: the guest compresses its seed (compressed proofs are about 6 KB; the epoch proof measured
-6,208 bytes, the compressed seed was not measured separately), sends that over Bluetooth, and the usher decompresses then fuses.
-That needs an app built with Ragu's `Aggregator` profile, which upstream marks unaudited. **Not implemented here**: this crate
-fuses the uncompressed seed directly. It is the first job for a Ragu specialist.
+**Transport.** Ragu fuses uncompressed PCDs, and a guest seed is about 34 MB uncompressed. Austin closed the decompress path:
+this crate does not implement `Application::decompress`. The event runtime, which still holds the uncompressed PCD it just
+proved, calls `verify_compressed` and fuses only when that check passes. A remote usher that holds only the compressed proof
+cannot fuse, and this crate does not add that hop. Compressed epoch proofs measured 6,208 bytes. The compressed seed size was
+not measured separately.
 
 Break-even on chain: one epoch verify (69 ms) is cheaper than per-guest Halo2 verifies (1.96 ms each) once an epoch holds more than
 about 35 guests, if a Ragu verifier existed on chain.
@@ -92,11 +99,13 @@ about 35 guests, if a Ragu verifier existed on chain.
 
 | Item | State |
 |---|---|
-| RedPallas `rk` consent | **stubbed**: replaced by `ck = P(CONSENT, s, domain)`. Matches the design doc's "signature of knowledge" direction (section 7.1) but is not reviewed. Decision: Bonsai PQ signature vs one-time key. |
-| On-chain verifier | **missing**: no CosmWasm host function verifies Ragu proofs. Gas unknown. |
+| Guest consent | **bound**: `ck` commits the Bonsai public key (see Decisions). The signature is verified by the host, which is the sezs-bonsai-cosmwasm instance. Native verify is in the e2e driver. |
+| On-chain Ragu verifier | **missing**: no CosmWasm host function verifies Ragu proofs. Record `blocked`. Do not invent gas. |
 | Multiset (tachygram) accumulator | **stubbed** by the ordered tree |
-| Guest-side compress + usher `decompress` (Aggregator profile) | **not implemented**; needed for the Bluetooth hop (see 6) |
-| Rotation step (`sezs_rotate_v1` relation) | not written; one more Poseidon plus `sku` equality in `GuestSeed` |
-| Depths 16 and 20 | not run; the tree is fixed at depth 10 to match production |
+| `Application::decompress` | **not built**, by Austin's decision (see Decisions and section 6) |
+| BLAKE3 guest tree | separate crate `circuits/tachyon-pcd-blake3`, benched beside this one |
+| Epoch placement | event runtime first; edge and fractal aggregation designed, not built |
+| Rotation step (`sezs_rotate_v1` relation) | not written |
+| Depths 16 and 20 | the proof stays depth 10 (production). Native Poseidon trees at 2^16 and 2^20 are a bench extra, not a wider circuit |
 | Phone/wasm timings | not run |
-| E2E scenario (`SEZS_E2E_CIRCUIT=1`) | not written |
+| E2E scenario (`SEZS_E2E_CIRCUIT=1`) | driver proves a 3-guest epoch and verifies it natively; on-chain Ragu verify stays `blocked` |

@@ -23,13 +23,29 @@ fn measure<const D: usize>(samples: usize) -> M {
     let (prove_ms, p) = median_ms(samples, || prove(&built));
     let shape = verifier_shape::<D>();
     let root = f.tree.root();
-    let (verify_ms, ok) = median_ms(samples, || verify::<D>(&shape, &p, &root, &f.event, &f.domain, &f.nonce));
+    let (verify_ms, ok) = median_ms(samples, || {
+        verify::<D>(&shape, &p, &root, &f.event, &f.domain, &f.nonce)
+    });
     ok.expect("honest proof verifies");
-    let mut bad = sezs_circuit_ligerito_tree::TicketProof { proof: p.proof.clone(), commitment: p.commitment.clone(), public: p.public.clone() };
+    let mut bad = sezs_circuit_ligerito_tree::TicketProof {
+        proof: p.proof.clone(),
+        commitment: p.commitment.clone(),
+        public: p.public.clone(),
+    };
     let last = bad.public.len() - 1;
     bad.public[last] += flock_core::field::F128::ONE;
-    assert!(verify::<D>(&shape, &bad, &root, &f.event, &f.domain, &f.nonce).is_err(), "flipped root word must fail");
-    M { build_ms, prove_ms, verify_ms, bytes: p.to_bytes().len(), proof_only: p.proof_only_bytes(), rows: rows(&built) }
+    assert!(
+        verify::<D>(&shape, &bad, &root, &f.event, &f.domain, &f.nonce).is_err(),
+        "flipped root word must fail"
+    );
+    M {
+        build_ms,
+        prove_ms,
+        verify_ms,
+        bytes: p.to_bytes().len(),
+        proof_only: p.proof_only_bytes(),
+        rows: rows(&built),
+    }
 }
 
 fn main() {
@@ -56,9 +72,14 @@ fn main() {
     let mut r = Report::new("ligerito-tree", "prototype");
     r.system = "Ligerito PCS + GF(2) R1CS (Succinct Flock @ b684b12)".into();
     r.statement = "membership (private index) + nullifier + consent-key commitment".into();
-    r.hash = "BLAKE3 compression (one block, flags domain separation), arity 2".into();
+    r.hash = "QMDB BLAKE3 keyed node hash (flags 27, level in the IV); leaf and nullifier are flag-separated compressions".into();
     r.capacity = format!("depth {DEPTH} ({} leaves)", 1usize << DEPTH);
-    r.size = format!("{} BLAKE3 rows + {} swap rows (2^{} row slots)", d10.rows.0, d10.rows.1, sezs_circuit_ligerito_tree::NU);
+    r.size = format!(
+        "{} BLAKE3 rows + {} swap rows (2^{} row slots)",
+        d10.rows.0,
+        d10.rows.1,
+        sezs_circuit_ligerito_tree::NU
+    );
     r.setup_ms = Some(setup_ms);
     r.prove_ms = Some(d10.prove_ms);
     r.prove_1t_ms = one.map(|(_, t)| t);
@@ -72,10 +93,15 @@ fn main() {
         r.extra(&format!("depth{d}_prove_ms"), m.prove_ms);
         r.extra(&format!("depth{d}_verify_ms"), m.verify_ms);
         r.extra(&format!("depth{d}_proof_bytes"), m.bytes);
-        r.extra(&format!("depth{d}_rows"), format!("{} BLAKE3 + {} swap", m.rows.0, m.rows.1));
+        r.extra(
+            &format!("depth{d}_rows"),
+            format!("{} BLAKE3 + {} swap", m.rows.0, m.rows.1),
+        );
     }
     r.notes.push("Proof bytes = bincode(proof + PCS commitment + public words), what a verifier needs besides its own shape.".into());
-    r.notes.push("No RedPallas rk: consent binds to a BLAKE3 consent-key commitment ck = B3(secret‖nonce‖domain). The signature scheme that uses ck (Bonsai PQ or one-time hash key) is an open decision; see ligerito-tree/SPEC.md.".into());
+    r.notes.push("Guest consent is a pure Bonsai signature (regular, stateless). The circuit publishes ck = B3(N ‖ B3(pk)), and the host verifies the signature. See SPEC.md.".into());
+    r.notes.push("Tree nodes use the QMDB BLAKE3 keyed hash. Nullifiers stay in the contract map; there is no QMDB fork.".into());
+    r.notes.push("Austin accepted a 116-124KB proof on chain. Gas is unmeasured until a Ligerito verifier exists in the chain image. The BLAKE3 and swap tables are cached for the process.".into());
     r.notes.push("Leaf index is private (Flock SwapTable), unlike the headstash claim which wires the index into the circuit shape.".into());
     r.notes.push("Flock uses rayon's global pool (init_perf_thread_pool); the 1T number is RAYON_NUM_THREADS=1 if the pool honours it.".into());
     r.notes.push("Not verifiable on chain today: there is no Ligerito verifier host function in zk-cosmwasm; verification is native (usher/sidecar).".into());

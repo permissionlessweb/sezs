@@ -1,7 +1,8 @@
 //! Headers and steps.
 //!
 //! ```text
-//! GuestSeed  ()          ()     -> GuestTicket(event, root, N, ck)      guest device (or usher with the opening)
+//! GuestSeed  ()          ()     -> Opened(event, root, N, domain)       membership only (fits the 4096-gate rank)
+//! BindConsent Opened     ()     -> GuestTicket(event, root, N, ck)      ck = H(CONSENT, H(domain, N), H(pk_lo, pk_hi))
 //! Accept     GuestTicket ()     -> Batch(event, root, acc=H(LEAF,N), 1) usher
 //! Merge      Batch       Batch  -> Batch(event, root, H(MERGE,a,b), n+m) usher, roots must match
 //! Genesis    ()          ()     -> Epoch(event, H(GENESIS,event), 0, 0)
@@ -55,7 +56,14 @@ fn alloc_quad<'dr, D: Driver<'dr, F = Fp>, A: Allocator<'dr, D>>(
 }
 
 fn quad_data<'dr, D: Driver<'dr, F = Fp>>(q: &Quad<'dr, D>) -> DriverValue<D, QuadData> {
-    D::just(|| (**q.a.value().snag(), **q.b.value().snag(), **q.c.value().snag(), **q.d.value().snag()))
+    D::just(|| {
+        (
+            **q.a.value().snag(),
+            **q.b.value().snag(),
+            **q.c.value().snag(),
+            **q.d.value().snag(),
+        )
+    })
 }
 
 macro_rules! quad_header {
@@ -78,9 +86,26 @@ macro_rules! quad_header {
     };
 }
 
-quad_header!(GuestTicket, 0, "`(event, root, nullifier, consent_key)`: one valid ticket against `root`.");
-quad_header!(Batch, 1, "`(event, root, acc, count)`: `count` distinct-by-construction admissions under one root.");
-quad_header!(Epoch, 2, "`(event, anchor, acc, count)`: sealed batches; `anchor` chains every batch root.");
+quad_header!(
+    Opened,
+    3,
+    "`(event, root, nullifier, domain)`: membership opening. Consent is the next step."
+);
+quad_header!(
+    GuestTicket,
+    0,
+    "`(event, root, nullifier, consent_key)`: one valid ticket against `root`."
+);
+quad_header!(
+    Batch,
+    1,
+    "`(event, root, acc, count)`: `count` distinct-by-construction admissions under one root."
+);
+quad_header!(
+    Epoch,
+    2,
+    "`(event, anchor, acc, count)`: sealed batches; `anchor` chains every batch root."
+);
 
 fn konst<'dr, D: Driver<'dr, F = Fp>>(dr: &mut D, x: u64) -> Element<'dr, D> {
     Element::constant(dr, Fp::from(x))
@@ -96,12 +121,16 @@ pub struct TicketWitness {
     pub siblings: [Fp; DEPTH],
     /// `bits[i]` = the running node is the RIGHT child at level i (sezs-0001).
     pub bits: [bool; DEPTH],
+    /// Bonsai verifying key (40 bytes). Bound into `ck`; the signature itself
+    /// is checked by the host, not in this circuit.
+    pub bonsai_pk: [u8; 40],
 }
 
-/// Seed: a valid ticket. Computes `C = H(secret, sku, event)` (sezs-0001
-/// order), walks the depth-10 path with private direction bits, and derives
-/// `N = H(secret, event)` and the consent-key commitment `ck = H(CONSENT,
-/// secret, domain)`.
+/// Seed: membership and the nullifier. Computes `C = H(secret, sku, event)`
+/// (sezs-0001 order), walks the depth-10 path with private direction bits,
+/// and derives `N = H(secret, event)`. The header's fourth field is the
+/// domain. The consent commitment is [`BindConsent`]: one Poseidon-heavy
+/// step is already at Ragu's wallet rank (4096 gates).
 pub struct GuestSeed;
 
 impl Step<Pasta> for GuestSeed {
@@ -110,7 +139,7 @@ impl Step<Pasta> for GuestSeed {
     type Aux<'source> = ();
     type Left = ();
     type Right = ();
-    type Output = GuestTicket;
+    type Output = Opened;
 
     fn witness<'dr, 'source: 'dr, D: Driver<'dr, F = Fp>, const HS: usize>(
         &self,
@@ -120,7 +149,11 @@ impl Step<Pasta> for GuestSeed {
         _: DriverValue<D, ()>,
         _: DriverValue<D, ()>,
     ) -> Result<(
-        (Encoded<'dr, D, (), HS>, Encoded<'dr, D, (), HS>, Encoded<'dr, D, GuestTicket, HS>),
+        (
+            Encoded<'dr, D, (), HS>,
+            Encoded<'dr, D, (), HS>,
+            Encoded<'dr, D, Opened, HS>,
+        ),
         DriverValue<D, QuadData>,
         DriverValue<D, ()>,
     )>
@@ -141,12 +174,23 @@ impl Step<Pasta> for GuestSeed {
             let right = bit.conditional_select(dr, &sib, &cur)?;
             cur = hash(dr, &[left, right])?;
         }
-        let nf = hash(dr, &[secret.clone(), event.clone()])?;
-        let t = konst(dr, tag::CONSENT);
-        let ck = hash(dr, &[t, secret, domain])?;
-        let out = Quad { a: event, b: cur, c: nf, d: ck };
+        let nf = hash(dr, &[secret, event.clone()])?;
+        let out = Quad {
+            a: event,
+            b: cur,
+            c: nf,
+            d: domain,
+        };
         let data = quad_data(&out);
-        Ok(((Encoded::from_gadget(()), Encoded::from_gadget(()), Encoded::from_gadget(out)), data, D::unit()))
+        Ok((
+            (
+                Encoded::from_gadget(()),
+                Encoded::from_gadget(()),
+                Encoded::from_gadget(out),
+            ),
+            data,
+            D::unit(),
+        ))
     }
 }
 
@@ -169,7 +213,11 @@ impl Step<Pasta> for Accept {
         left: DriverValue<D, QuadData>,
         _: DriverValue<D, ()>,
     ) -> Result<(
-        (Encoded<'dr, D, GuestTicket, HS>, Encoded<'dr, D, (), HS>, Encoded<'dr, D, Batch, HS>),
+        (
+            Encoded<'dr, D, GuestTicket, HS>,
+            Encoded<'dr, D, (), HS>,
+            Encoded<'dr, D, Batch, HS>,
+        ),
         DriverValue<D, QuadData>,
         DriverValue<D, ()>,
     )>
@@ -181,9 +229,18 @@ impl Step<Pasta> for Accept {
         let g: &Quad<'dr, D> = left.as_gadget();
         let t = konst(dr, tag::LEAF);
         let acc = hash(dr, &[t, g.c.clone()])?;
-        let out = Quad { a: g.a.clone(), b: g.b.clone(), c: acc, d: Element::one() };
+        let out = Quad {
+            a: g.a.clone(),
+            b: g.b.clone(),
+            c: acc,
+            d: Element::one(),
+        };
         let data = quad_data(&out);
-        Ok(((left, Encoded::from_gadget(()), Encoded::from_gadget(out)), data, D::unit()))
+        Ok((
+            (left, Encoded::from_gadget(()), Encoded::from_gadget(out)),
+            data,
+            D::unit(),
+        ))
     }
 }
 
@@ -206,7 +263,11 @@ impl Step<Pasta> for Merge {
         left: DriverValue<D, QuadData>,
         right: DriverValue<D, QuadData>,
     ) -> Result<(
-        (Encoded<'dr, D, Batch, HS>, Encoded<'dr, D, Batch, HS>, Encoded<'dr, D, Batch, HS>),
+        (
+            Encoded<'dr, D, Batch, HS>,
+            Encoded<'dr, D, Batch, HS>,
+            Encoded<'dr, D, Batch, HS>,
+        ),
         DriverValue<D, QuadData>,
         DriverValue<D, ()>,
     )>
@@ -222,7 +283,12 @@ impl Step<Pasta> for Merge {
         let t = konst(dr, tag::MERGE);
         let acc = hash(dr, &[t, l.c.clone(), r.c.clone()])?;
         let count = l.d.add(dr, &r.d);
-        let out = Quad { a: l.a.clone(), b: l.b.clone(), c: acc, d: count };
+        let out = Quad {
+            a: l.a.clone(),
+            b: l.b.clone(),
+            c: acc,
+            d: count,
+        };
         let data = quad_data(&out);
         Ok(((left, right, Encoded::from_gadget(out)), data, D::unit()))
     }
@@ -247,7 +313,11 @@ impl Step<Pasta> for Genesis {
         _: DriverValue<D, ()>,
         _: DriverValue<D, ()>,
     ) -> Result<(
-        (Encoded<'dr, D, (), HS>, Encoded<'dr, D, (), HS>, Encoded<'dr, D, Epoch, HS>),
+        (
+            Encoded<'dr, D, (), HS>,
+            Encoded<'dr, D, (), HS>,
+            Encoded<'dr, D, Epoch, HS>,
+        ),
         DriverValue<D, QuadData>,
         DriverValue<D, ()>,
     )>
@@ -258,9 +328,22 @@ impl Step<Pasta> for Genesis {
         let event = Element::alloc(dr, al, event)?;
         let t = konst(dr, tag::GENESIS);
         let anchor = hash(dr, &[t, event.clone()])?;
-        let out = Quad { a: event, b: anchor, c: Element::zero(dr), d: Element::zero(dr) };
+        let out = Quad {
+            a: event,
+            b: anchor,
+            c: Element::zero(dr),
+            d: Element::zero(dr),
+        };
         let data = quad_data(&out);
-        Ok(((Encoded::from_gadget(()), Encoded::from_gadget(()), Encoded::from_gadget(out)), data, D::unit()))
+        Ok((
+            (
+                Encoded::from_gadget(()),
+                Encoded::from_gadget(()),
+                Encoded::from_gadget(out),
+            ),
+            data,
+            D::unit(),
+        ))
     }
 }
 
@@ -283,7 +366,11 @@ impl Step<Pasta> for Seal {
         left: DriverValue<D, QuadData>,
         right: DriverValue<D, QuadData>,
     ) -> Result<(
-        (Encoded<'dr, D, Epoch, HS>, Encoded<'dr, D, Batch, HS>, Encoded<'dr, D, Epoch, HS>),
+        (
+            Encoded<'dr, D, Epoch, HS>,
+            Encoded<'dr, D, Batch, HS>,
+            Encoded<'dr, D, Epoch, HS>,
+        ),
         DriverValue<D, QuadData>,
         DriverValue<D, ()>,
     )>
@@ -300,15 +387,82 @@ impl Step<Pasta> for Seal {
         let t = konst(dr, tag::EPOCH_ACC);
         let acc = hash(dr, &[t, e.c.clone(), b.c.clone()])?;
         let count = e.d.add(dr, &b.d);
-        let out = Quad { a: e.a.clone(), b: anchor, c: acc, d: count };
+        let out = Quad {
+            a: e.a.clone(),
+            b: anchor,
+            c: acc,
+            d: count,
+        };
         let data = quad_data(&out);
         Ok(((left, right, Encoded::from_gadget(out)), data, D::unit()))
     }
 }
 
+/// The two field halves of a Bonsai public key.
+#[derive(Clone, Copy, Debug)]
+pub struct PkHalves {
+    pub lo: Fp,
+    pub hi: Fp,
+}
+
+/// Bind the Bonsai public key. `ck = H(CONSENT, H(domain, N), H(pk_lo, pk_hi))`.
+/// Split from [`GuestSeed`] so each step stays inside the 4096-gate wallet rank.
+pub struct BindConsent;
+
+impl Step<Pasta> for BindConsent {
+    const INDEX: Index = Index::new(5);
+    type Witness<'source> = PkHalves;
+    type Aux<'source> = ();
+    type Left = Opened;
+    type Right = ();
+    type Output = GuestTicket;
+
+    fn witness<'dr, 'source: 'dr, D: Driver<'dr, F = Fp>, const HS: usize>(
+        &self,
+        dr: &mut D,
+        _: &mut Oracles<'_, 'dr, D, Pasta, Self>,
+        w: DriverValue<D, PkHalves>,
+        left: DriverValue<D, QuadData>,
+        _: DriverValue<D, ()>,
+    ) -> Result<(
+        (
+            Encoded<'dr, D, Opened, HS>,
+            Encoded<'dr, D, (), HS>,
+            Encoded<'dr, D, GuestTicket, HS>,
+        ),
+        DriverValue<D, QuadData>,
+        DriverValue<D, ()>,
+    )>
+    where
+        Self: 'dr,
+    {
+        let al = &mut Standard::new();
+        let left = Encoded::new(dr, al, left)?;
+        let g: &Quad<'dr, D> = left.as_gadget();
+        let pk_lo = Element::alloc(dr, al, w.as_ref().map(|w| w.lo))?;
+        let pk_hi = Element::alloc(dr, al, w.as_ref().map(|w| w.hi))?;
+        let pk_com = hash(dr, &[pk_lo, pk_hi])?;
+        let folded = hash(dr, &[g.d.clone(), g.c.clone()])?;
+        let t = konst(dr, tag::CONSENT);
+        let ck = hash(dr, &[t, folded, pk_com])?;
+        let out = Quad {
+            a: g.a.clone(),
+            b: g.b.clone(),
+            c: g.c.clone(),
+            d: ck,
+        };
+        let data = quad_data(&out);
+        Ok((
+            (left, Encoded::from_gadget(()), Encoded::from_gadget(out)),
+            data,
+            D::unit(),
+        ))
+    }
+}
+
 pub type App = ragu::Application<'static, Pasta, ragu::WalletRank, HEADER_SIZE>;
 
-/// Register the five steps (in index order) and finalize.
+/// Register the steps (in index order) and finalize.
 pub fn app() -> Result<App> {
     let params = ragu::pcd::pasta::baked();
     ragu::ApplicationBuilder::<Pasta, ragu::WalletRank, HEADER_SIZE>::new()
@@ -317,6 +471,7 @@ pub fn app() -> Result<App> {
         .register(Merge)?
         .register(Genesis)?
         .register(Seal)?
+        .register(BindConsent)?
         .finalize(params)
 }
 

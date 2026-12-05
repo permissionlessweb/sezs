@@ -30,14 +30,19 @@ fn main() {
     ok.expect("honest baseline proof verifies");
     let mut bad = proven.bundle.clone();
     bad.nullifier[0] ^= 1;
-    assert!(circuit::bundle::verify(&bad, fix.event_id, fix.domain).is_err(), "flipped nullifier must fail");
+    assert!(
+        circuit::bundle::verify(&bad, fix.event_id, fix.domain).is_err(),
+        "flipped nullifier must fail"
+    );
 
     let s = shape(&fix);
     let rss = run_child("prove", &[]);
     let one_thread = run_child("prove", &[("RAYON_NUM_THREADS", "1")]);
 
     let mut r = Report::new("baseline-halo2", "baseline");
-    r.system = "Halo2 IPA, Pasta (zakura-halo2-proofs 5.0.0-rc.3 @ permissionlessweb/common 5df5158)".into();
+    r.system =
+        "Halo2 IPA, Pasta (zakura-halo2-proofs 5.0.0-rc.3 @ permissionlessweb/common 5df5158)"
+            .into();
     r.statement = "membership + nullifier + RedPallas rk (sezs_consume_v2)".into();
     r.hash = "Poseidon P128Pow5T3 (Orchard), arity 2 tree, empty leaf 0".into();
     r.capacity = format!("depth {} ({} leaves)", s.depth, 1usize << s.depth);
@@ -66,5 +71,32 @@ fn main() {
     r.notes.push("Native release build with the `multicore` feature (rayon). Browser/wasm proving is single-threaded; see circuits/sezs-ticket-v2/wasm for that bench.".into());
     r.notes.push("Prove peak RSS is a child process that runs keygen then three proofs; it includes params + proving key.".into());
     r.notes.push("Verify is native `verify_proof` (SingleVerifier, Blake2b transcript), the same call the zk-wasmvm host makes.".into());
+    r.extra("native_tree_2_16_ms", native_tree_ms(1 << 16));
+    r.extra("native_tree_2_20_ms", native_tree_ms(1 << 20));
+    r.notes.push("native_tree_2_16_ms and native_tree_2_20_ms are full Poseidon trees (p2 parent, power-of-two leaves). The proof circuit stays at production depth 10; sezs-ticket-v2 is not widened.".into());
     r.write();
+}
+
+fn native_tree_ms(leaves: usize) -> f64 {
+    use ff::Field;
+    use pasta_curves::pallas;
+    let t = std::time::Instant::now();
+    let mut level: Vec<pallas::Base> = (0..leaves)
+        .map(|i| pallas::Base::from(i as u64) + pallas::Base::ONE)
+        .collect();
+    while level.len() > 1 {
+        let mut next = Vec::with_capacity(level.len() / 2);
+        let mut i = 0;
+        while i < level.len() {
+            let right = if i + 1 < level.len() {
+                level[i + 1]
+            } else {
+                pallas::Base::ZERO
+            };
+            next.push(sezs_ticket_v2::p2(level[i], right));
+            i += 2;
+        }
+        level = next;
+    }
+    ms(t.elapsed())
 }

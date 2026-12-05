@@ -45,7 +45,8 @@ fn as_one_compression(level: u8, left: &[u8; 32], right: &[u8; 32]) -> [u8; 32] 
         iv[0] ^= level;
         iv
     };
-    let cv: [u32; 8] = core::array::from_fn(|i| u32::from_le_bytes(k[4 * i..4 * i + 4].try_into().unwrap()));
+    let cv: [u32; 8] =
+        core::array::from_fn(|i| u32::from_le_bytes(k[4 * i..4 * i + 4].try_into().unwrap()));
     let mut m = [0u32; 16];
     for i in 0..8 {
         m[i] = u32::from_le_bytes(left[4 * i..4 * i + 4].try_into().unwrap());
@@ -60,10 +61,39 @@ fn as_one_compression(level: u8, left: &[u8; 32], right: &[u8; 32]) -> [u8; 32] 
 }
 
 #[test]
+fn track_b_node_uses_the_qmdb_keyed_hash() {
+    for level in [0u8, 1, 10, 63] {
+        let left: [u8; 32] = core::array::from_fn(|i| (i as u8).wrapping_mul(3) ^ level);
+        let right: [u8; 32] = core::array::from_fn(|i| {
+            (i as u8)
+                .wrapping_add(9)
+                .wrapping_mul(level.wrapping_add(1))
+        });
+        let ld = core::array::from_fn(|i| {
+            u32::from_le_bytes(left[4 * i..4 * i + 4].try_into().unwrap())
+        });
+        let rd = core::array::from_fn(|i| {
+            u32::from_le_bytes(right[4 * i..4 * i + 4].try_into().unwrap())
+        });
+        let got = sezs_circuit_ligerito_tree::digest_bytes(&sezs_circuit_ligerito_tree::node(
+            level as usize,
+            &ld,
+            &rd,
+        ));
+        assert_eq!(got, qmdb_node(level, &left, &right), "level {level}");
+    }
+}
+
+#[test]
 fn qmdb_node_hash_is_one_blake3_compression() {
     for level in [0u8, 1, 10, 11, 12, 13, 40, 63] {
         let left: [u8; 32] = core::array::from_fn(|i| (i as u8).wrapping_mul(7) ^ level);
-        let right: [u8; 32] = core::array::from_fn(|i| (i as u8).wrapping_mul(13).wrapping_add(level));
-        assert_eq!(qmdb_node(level, &left, &right), as_one_compression(level, &left, &right), "level {level}");
+        let right: [u8; 32] =
+            core::array::from_fn(|i| (i as u8).wrapping_mul(13).wrapping_add(level));
+        assert_eq!(
+            qmdb_node(level, &left, &right),
+            as_one_compression(level, &left, &right),
+            "level {level}"
+        );
     }
 }

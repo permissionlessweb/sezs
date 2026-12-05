@@ -7,9 +7,10 @@ Ratios are against `baseline-halo2` (the production `sezs_consume_v2` circuit). 
 
 | Variant | Status | System | Statement | Size | Setup ms | Prove ms | Prove 1T ms | Verify ms | Proof bytes | Prove peak RSS MiB | Prove vs base | Verify vs base | Size vs base |
 |---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| `baseline-halo2` | baseline | Halo2 IPA, Pasta (zakura-halo2-proofs 5.0.0-rc.3 @ permissionlessweb/common 5df5158) | membership + nullifier + RedPallas rk (sezs_consume_v2) | k=11 (2048 rows, 1024 used), 10 advice / 20 fixed cols, deg 9 | 421 | 197 | 410 | 1.96 | 4192 | 77.40 | 1.00× | 1.00× | 1.00× |
-| `ligerito-tree` | prototype | Ligerito PCS + GF(2) R1CS (Succinct Flock @ b684b12) | membership (private index) + nullifier + consent-key commitment | 13 BLAKE3 rows + 10 swap rows (2^8 row slots) | 1658 | 129 | 172 | 123 | 116211 | 768 | 0.66× | 62.97× | 27.72× |
-| `tachyon-pcd` | prototype | Ragu PCD (Halo-style accumulation, Pasta) @ tachyon-zcash/ragu 7d0ede8 | guest seed: membership + nullifier + consent-key commitment; usher fuses; compressed epoch verified | WalletRank (R = 14), header 5 Fp | 1444 | 435 | 1777 | 68.99 | 6208 | 290 | 2.21× | 35.24× | 1.48× |
+| `baseline-halo2` | baseline | Halo2 IPA, Pasta (zakura-halo2-proofs 5.0.0-rc.3 @ permissionlessweb/common 5df5158) | membership + nullifier + RedPallas rk (sezs_consume_v2) | k=11 (2048 rows, 1024 used), 10 advice / 20 fixed cols, deg 9 | 466 | 250 | 727 | 4.04 | 4192 | 71.00 | 1.00× | 1.00× | 1.00× |
+| `ligerito-tree` | prototype | Ligerito PCS + GF(2) R1CS (Succinct Flock @ b684b12) | membership (private index) + nullifier + consent-key commitment | 14 BLAKE3 rows + 10 swap rows (2^8 row slots) | 2050 | 18.56 | 50.52 | 6.29 | 116547 | 712 | 0.07× | 1.56× | 27.80× |
+| `tachyon-pcd` | prototype | Ragu PCD (Halo-style accumulation, Pasta) @ tachyon-zcash/ragu 7d0ede8 | guest seed: membership + nullifier + consent-key commitment; usher fuses; compressed epoch verified | WalletRank (R = 14), header 5 Fp | 2531 | 2220 | 3616 | 96.24 | 6208 | 315 | 8.87× | 23.82× | 1.48× |
+| `tachyon-pcd-blake3` | prototype | Ligerito guest proof (Flock @ b684b12) + native BLAKE3 epoch fold | BLAKE3 membership + nullifier + Bonsai consent binding; usher accepts only a verified guest; event runtime folds nullifiers | one Ligerito guest proof; epoch fold is not a second proof | n/a | 2028 | n/a | 838 | 116547 | n/a | 8.10× | 207.30× | 27.80× |
 
 ## Per-variant detail
 
@@ -19,40 +20,45 @@ Ratios are against `baseline-halo2` (the production `sezs_consume_v2` circuit). 
 - Capacity: depth 10 (1024 leaves)
 - Samples: 10 (median), threads: 10
 - Machine: Apple M1 Pro, 10 threads, Darwin arm64
-- Measured: 2026-12-05T09:33:28Z
+- Measured: 2026-12-05T12:29:04Z
 - Extra measurements:
   - `blinding_factors`: 5
   - `bundle_bytes`: 4321
   - `instance_columns`: 1
   - `min_k_mockprover`: 11
+  - `native_tree_2_16_ms`: 1480.088
+  - `native_tree_2_20_ms`: 17492.448
   - `public_inputs`: 6
   - `selectors`: 24
 - Notes:
   - Native release build with the `multicore` feature (rayon). Browser/wasm proving is single-threaded; see circuits/sezs-ticket-v2/wasm for that bench.
   - Prove peak RSS is a child process that runs keygen then three proofs; it includes params + proving key.
   - Verify is native `verify_proof` (SingleVerifier, Blake2b transcript), the same call the zk-wasmvm host makes.
+  - native_tree_2_16_ms and native_tree_2_20_ms are full Poseidon trees (p2 parent, power-of-two leaves). The proof circuit stays at production depth 10; sezs-ticket-v2 is not widened.
 
 ### `ligerito-tree`
 
-- Hash: BLAKE3 compression (one block, flags domain separation), arity 2
+- Hash: QMDB BLAKE3 keyed node hash (flags 27, level in the IV); leaf and nullifier are flag-separated compressions
 - Capacity: depth 10 (1024 leaves)
 - Samples: 10 (median), threads: 10
 - Machine: Apple M1 Pro, 10 threads, Darwin arm64
-- Measured: 2026-12-05T09:33:57Z
+- Measured: 2026-12-05T12:30:22Z
 - Extra measurements:
-  - `depth10_circuit_build_ms`: 783.361
+  - `depth10_circuit_build_ms`: 942.951
   - `depth10_proof_only_bytes`: 111802
-  - `depth16_proof_bytes`: 120115
-  - `depth16_prove_ms`: 132.13
-  - `depth16_rows`: "19 BLAKE3 + 16 swap"
-  - `depth16_verify_ms`: 120.371
-  - `depth20_proof_bytes`: 124019
-  - `depth20_prove_ms`: 128.633
-  - `depth20_rows`: "23 BLAKE3 + 20 swap"
-  - `depth20_verify_ms`: 122.175
+  - `depth16_proof_bytes`: 120643
+  - `depth16_prove_ms`: 11.104
+  - `depth16_rows`: "20 BLAKE3 + 16 swap"
+  - `depth16_verify_ms`: 5.951
+  - `depth20_proof_bytes`: 124675
+  - `depth20_prove_ms`: 12.992
+  - `depth20_rows`: "24 BLAKE3 + 20 swap"
+  - `depth20_verify_ms`: 7.773
 - Notes:
   - Proof bytes = bincode(proof + PCS commitment + public words), what a verifier needs besides its own shape.
-  - No RedPallas rk: consent binds to a BLAKE3 consent-key commitment ck = B3(secret‖nonce‖domain). The signature scheme that uses ck (Bonsai PQ or one-time hash key) is an open decision; see ligerito-tree/SPEC.md.
+  - Guest consent is a pure Bonsai signature (regular, stateless). The circuit publishes ck = B3(N ‖ B3(pk)), and the host verifies the signature. See SPEC.md.
+  - Tree nodes use the QMDB BLAKE3 keyed hash. Nullifiers stay in the contract map; there is no QMDB fork.
+  - Austin accepted a 116-124KB proof on chain. Gas is unmeasured until a Ligerito verifier exists in the chain image. The BLAKE3 and swap tables are cached for the process.
   - Leaf index is private (Flock SwapTable), unlike the headstash claim which wires the index into the circuit shape.
   - Flock uses rayon's global pool (init_perf_thread_pool); the 1T number is RAYON_NUM_THREADS=1 if the pool honours it.
   - Not verifiable on chain today: there is no Ligerito verifier host function in zk-cosmwasm; verification is native (usher/sidecar).
@@ -63,19 +69,40 @@ Ratios are against `baseline-halo2` (the production `sezs_consume_v2` circuit). 
 - Capacity: depth 10 (1024 leaves), same roots as baseline
 - Samples: 5 (median), threads: 10
 - Machine: Apple M1 Pro, 10 threads, Darwin arm64
-- Measured: 2026-12-05T09:34:34Z
+- Measured: 2026-12-05T12:38:18Z
 - Extra measurements:
-  - `accept_fuse_ms`: 416.863
-  - `compress_epoch_ms`: 348.882
-  - `epoch_8_guests_guest_seeds_ms`: 3822.154
-  - `epoch_8_guests_usher_accept_merge_seal_ms`: 8921.382
-  - `genesis_seed_ms`: 405.881
-  - `header_check_ms`: 0.386
-  - `merge_fuse_ms`: 417.711
-  - `seal_fuse_ms`: 437.906
+  - `accept_fuse_ms`: 643.563
+  - `compress_epoch_ms`: 715.287
+  - `epoch_8_guests_guest_seeds_ms`: 9342.927
+  - `epoch_8_guests_usher_accept_merge_seal_ms`: 10489.183
+  - `genesis_seed_ms`: 550.536
+  - `header_check_ms`: 0.388
+  - `merge_fuse_ms`: 534.8
+  - `native_tree_2_16_ms`: 972.021
+  - `native_tree_2_20_ms`: 16112.405
+  - `seal_fuse_ms`: 733.393
   - `seed_uncompressed_proof_bytes`: 34081184
 - Notes:
   - Prove = one guest GuestSeed (the per-ticket proof, like the baseline bundle). Verify = verify_compressed of the whole sealed epoch (all guests at once). Proof bytes = the compressed epoch proof, independent of guest count.
   - Ragu upstream: 'under heavy development and has not undergone auditing. Do not use in production.' Pinned to main 7d0ede8 (2026-12-02).
-  - No RedPallas rk yet: the seed publishes ck = H(CONSENT, secret, domain). Binding rk (EC ops in-step) is stubbed; see SPEC.md.
+  - Guest consent is a Bonsai signature. The seed publishes ck = H(CONSENT, H(domain, N), H(pk_lo, pk_hi)). The host verifies the signature; this circuit does not.
+  - Ragu decompress is not built (Austin). Ushers verify each compressed guest proof before the event runtime fuses. Aggregation stays in the event runtime.
   - Not verifiable on chain today: no Ragu verifier host function in zk-cosmwasm.
+  - native_tree_2_16_ms and native_tree_2_20_ms are full Poseidon trees at those leaf counts. The Ragu seed stays at production depth 10.
+
+### `tachyon-pcd-blake3`
+
+- Hash: QMDB BLAKE3 keyed node hash (flags 27); epoch fold is BLAKE3
+- Capacity: guest proof depth 10; native trees also at 2^16 and 2^20
+- Samples: 1 (median), threads: 10
+- Machine: Apple M1 Pro, 10 threads, Darwin arm64
+- Measured: 2026-12-05T12:39:03Z
+- Extra measurements:
+  - `native_tree_2_10_ms`: 0.115
+  - `native_tree_2_16_ms`: 6.535
+  - `native_tree_2_20_ms`: 110.069
+- Notes:
+  - Poseidon is not used. The guest proof is circuits/ligerito-tree. The epoch accumulator is BLAKE3 in the event runtime, not a Ragu compress.
+  - Ragu decompress is not built (Austin). Ushers verify the guest proof and refuse it on failure; they do not fuse.
+  - 2^16 and 2^20 are native QMDB-BLAKE3 tree roots, not a deeper proof. The guest circuit measured here is depth 10.
+  - On-chain Ligerito gas is not measured: the proof size is accepted, and this image has no Ligerito verifier.

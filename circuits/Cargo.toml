@@ -14,8 +14,11 @@ resolver = "2"
 members = [
     "bench-report",   # shared report format + markdown table renderer
     "baseline-halo2", # sezs_consume_v2 wrapped as the benchmark baseline
-    "tachyon-pcd",    # Track A: Ragu PCD usher accumulation
-    "ligerito-tree",  # Track B: Ligerito (Flock) over a BLAKE3 tree
+    "tachyon-pcd",    # Track A: Ragu PCD usher accumulation (Poseidon)
+    "tachyon-pcd-blake3", # Track A variant: same usher fold, BLAKE3 instead of Poseidon
+    "ligerito-tree",  # Track B: Ligerito (Flock) over a QMDB BLAKE3 tree
+    "consent-bonsai", # guest consent binding (pure Bonsai, regular, stateless)
+    "e2e-driver",     # real-env scenario: prove, on-chain consume, native A/B verify
 ]
 exclude = ["sezs-ticket-v2"]
 

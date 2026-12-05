@@ -1,0 +1,26 @@
+[package]
+name = "sezs-circuit-e2e"
+description = "Scenario driver for the spawned e2e env: real Halo2 consume on chain, Track A usher accumulation, Track B Ligerito verify."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "circuit-e2e"
+path = "src/main.rs"
+
+[dependencies]
+sezs-ticket-v2 = { path = "../sezs-ticket-v2/circuit" }
+sezs-circuit-tachyon-pcd = { path = "../tachyon-pcd" }
+sezs-circuit-ligerito-tree = { path = "../ligerito-tree" }
+sezs-circuit-consent-bonsai = { path = "../consent-bonsai" }
+ff = { version = "0.14", default-features = false, features = ["std"] }
+pasta_curves = { package = "zakura-pasta-curves", version = "5.0.0-rc.3", default-features = false, features = ["alloc", "sqrt-table"] }
+frost-ed25519 = { version = "2.1.0", default-features = false, features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+hex = "0.4"
+base64 = "0.22"
+bincode = "1.3"
+rand08 = { package = "rand", version = "0.8", features = ["std_rng"] }
