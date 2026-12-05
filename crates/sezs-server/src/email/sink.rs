@@ -1,4 +1,5 @@
-//! Provider adapter: file sink for dev, no vendor SDK in core.
+//! Provider adapters: file/memory sinks for dev and unit tests, and an SMTP
+//! adapter (lettre) that hands mail to an MTA. No vendor SDK in core.
 
 use serde::Serialize;
 use std::fs::{self, OpenOptions};
@@ -169,6 +170,58 @@ impl EmailProvider for FileSink {
     }
 }
 
+/// SMTP adapter: hands each message to an MTA (submission or relay) over SMTP.
+///
+/// `SEZS_EMAIL_SMTP_URL` takes lettre's URL form: `smtp://host:port` (plain),
+/// `smtp://host:port?tls=required` (STARTTLS) or `smtps://host:port`, with
+/// optional `user:pass@`. Plain SMTP is only allowed to a loopback MTA (the
+/// usher's local relay); anything else must use TLS.
+pub struct SmtpSink {
+    transport: lettre::SmtpTransport,
+}
+
+impl SmtpSink {
+    pub fn from_url(url: &str) -> Result<Self, String> {
+        let parsed = url::Url::parse(url.trim()).map_err(|_| "SEZS_EMAIL_SMTP_URL is not a URL".to_string())?;
+        let host = parsed.host_str().unwrap_or("").trim_matches(|c| c == '[' || c == ']').to_string();
+        let loopback = matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1");
+        let tls = parsed.scheme() == "smtps"
+            || parsed
+                .query_pairs()
+                .any(|(k, v)| k == "tls" && v == "required");
+        if !matches!(parsed.scheme(), "smtp" | "smtps") {
+            return Err("SEZS_EMAIL_SMTP_URL must be smtp:// or smtps://".into());
+        }
+        if !tls && !loopback {
+            return Err("plain SMTP is only allowed to a loopback MTA; use smtps:// or ?tls=required".into());
+        }
+        let transport = lettre::SmtpTransport::from_url(url.trim())
+            .map_err(|e| format!("SEZS_EMAIL_SMTP_URL: {e}"))?
+            .timeout(Some(std::time::Duration::from_secs(10)))
+            .build();
+        Ok(Self { transport })
+    }
+}
+
+impl EmailProvider for SmtpSink {
+    fn send_email(&self, msg: EmailMessage) -> Result<(), String> {
+        use lettre::Transport;
+        let from: lettre::message::Mailbox = msg.from.parse().map_err(|_| "bad from address".to_string())?;
+        let to: lettre::message::Mailbox = msg.to.parse().map_err(|_| "bad to address".to_string())?;
+        let mail = lettre::Message::builder()
+            .from(from)
+            .to(to)
+            .subject(msg.subject)
+            .header(lettre::message::header::ContentType::TEXT_PLAIN)
+            .body(msg.text)
+            .map_err(|e| format!("build message: {e}"))?;
+        self.transport
+            .send(&mail)
+            .map(|_| ())
+            .map_err(|e| format!("smtp: {e}"))
+    }
+}
+
 pub struct UnavailableSink;
 
 impl EmailProvider for UnavailableSink {
@@ -201,6 +254,17 @@ pub fn create_email_provider_from_env(
     let prod = env
         .iter()
         .any(|(k, v)| (*k == "NODE_ENV" || *k == "SEZS_ENV") && v == "production");
+    if mode == "smtp" {
+        let url = env
+            .iter()
+            .find(|(k, _)| *k == "SEZS_EMAIL_SMTP_URL")
+            .map(|(_, v)| v.trim().to_string())
+            .unwrap_or_default();
+        match SmtpSink::from_url(&url) {
+            Ok(sink) => return Box::new(Prefixed { inner: sink, from }),
+            Err(e) => eprintln!("sezs-server: SEZS_EMAIL_PROVIDER=smtp refused ({e}); email sign-in is unavailable"),
+        }
+    }
     if mode == "file" && !prod {
         let dir = env
             .iter()
@@ -230,5 +294,33 @@ impl<T: EmailProvider> EmailProvider for Prefixed<T> {
             msg.from = self.from.clone();
         }
         self.inner.send_email(msg)
+    }
+}
+
+#[cfg(test)]
+mod smtp_tests {
+    use super::*;
+
+    #[test]
+    fn smtp_url_policy() {
+        assert!(SmtpSink::from_url("smtp://127.0.0.1:2525").is_ok());
+        assert!(SmtpSink::from_url("smtp://localhost:25").is_ok());
+        assert!(SmtpSink::from_url("smtp://mail.example.org:25").is_err());
+        assert!(SmtpSink::from_url("smtp://mail.example.org:587?tls=required").is_ok());
+        assert!(SmtpSink::from_url("smtps://mail.example.org:465").is_ok());
+        assert!(SmtpSink::from_url("http://127.0.0.1:25").is_err());
+        assert!(SmtpSink::from_url("not a url").is_err());
+    }
+
+    #[test]
+    fn smtp_provider_is_selected_by_env() {
+        let env = vec![
+            ("SEZS_EMAIL_PROVIDER", "smtp".to_string()),
+            ("SEZS_EMAIL_SMTP_URL", "smtp://mail.example.org:25".to_string()),
+        ];
+        // Refused URL: falls back to unavailable, never to the file sink.
+        let p = create_email_provider_from_env(&env, Some(std::path::Path::new("/nonexistent/outbox")));
+        let msg = EmailMessage { to: "a@b.example".into(), from: String::new(), subject: "s".into(), text: "t".into(), token_ref: None, at: 0 };
+        assert_eq!(p.send_email(msg).unwrap_err(), "email_provider_not_configured");
     }
 }

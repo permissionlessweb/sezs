@@ -41,6 +41,8 @@ subtle = "2"
 thiserror = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "time", "signal", "io-util"] }
 url = "2"
+# SMTP adapter (SEZS_EMAIL_PROVIDER=smtp): hands sign-in mail to an MTA.
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "rustls", "ring", "webpki-roots"] }
 axum = { version = "0.7", default-features = false, features = ["http1", "json", "tokio"] }
 tower = "0.4"
 sezs-ticket-v2 = { version = "0.1.0", path = "../../circuits/sezs-ticket-v2/circuit", default-features = false }
