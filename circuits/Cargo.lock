@@ -882,7 +882,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "sezs-circuit-pcd-tachyon"
+name = "sezs-circuit-tachyon-pcd"
 version = "0.1.0"
 dependencies = [
  "criterion",
