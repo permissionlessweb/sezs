@@ -32,6 +32,7 @@ help:
     @echo "  just env-up env-down env-fund env-seed env-health"
     @echo "  just deploy-local event-roles event-curate e2e"
     @echo "  just circuits           rebuild ticket circuit artifacts"
+    @echo "  just circuits-bench     bench circuit variants -> circuits/docs/bench-results.md"
     @echo "  just deps-patch-local   requires SEZS_CRATES_ROOT; do not commit"
 
 # ---------------------------------------------------------------------------
@@ -196,6 +197,29 @@ circuits:
     fi
     test -f "$CIRCUIT_DIR/artifacts/sezs_consume_v2.params"
     test -f "$CIRCUIT_DIR/artifacts/sezs_consume_v2.vkbody"
+
+# Bench every circuit variant (baseline Halo2, Track A tachyon-pcd, Track B ligerito-tree) and write
+# circuits/docs/bench-results.md. Release builds, one at a time (heavy). CRITERION=1 also runs the criterion benches.
+# Pass variant names to run a subset, e.g. `just circuits-bench baseline-halo2`.
+circuits-bench *variants:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "{{root}}/circuits"
+    want="{{variants}}"
+    [[ -z "$want" ]] && want="baseline-halo2 ligerito-tree tachyon-pcd"
+    for v in $want; do
+      case "$v" in
+        baseline-halo2) pkg=sezs-circuit-baseline-halo2 ;;
+        ligerito-tree)  pkg=sezs-circuit-ligerito-tree ;;
+        tachyon-pcd)    pkg=sezs-circuit-tachyon-pcd ;;
+        *) echo "unknown variant: $v" >&2; exit 2 ;;
+      esac
+      echo "== $v"
+      cargo run --release -p "$pkg" --bin "$v-report"
+      if [[ "${CRITERION:-}" == "1" ]]; then cargo bench -p "$pkg"; fi
+    done
+    cargo run --release -p sezs-circuits-bench-report --bin bench-table
+    echo "wrote circuits/docs/bench-results.md"
 
 # ---------------------------------------------------------------------------
 # Schema / codegen
