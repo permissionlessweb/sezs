@@ -24,7 +24,7 @@ this crate does not touch transport, zigner or zafu.
 
 Ragu's generic Poseidon permutation, given the Orchard `P128Pow5T3` constants (from zakura `halo2_poseidon`) and the halo2
 `ConstantLength<L>` capacity tag (`Sponge::resume([0, 0, L << 64])`), reproduces the production hashes bit for bit:
-`C = P(secret, sku, event)`, `N = P(secret, event)` and the depth-10 GuestTree root. Test `root_and_nullifier_parity`
+`C = P(secret, sku, event)`, `N = P(secret, event)` and the depth-10 GuestTree root. Test `seed_header_opens_the_production_root_with_orchard_poseidon`
 checks the in-circuit root against `sezs_ticket_v2`'s GuestTree. **Existing roots and leaves need no migration.**
 
 ## 4. Steps and headers
@@ -55,7 +55,7 @@ Domain tags are `0x53455a534143000N` ("SEZSAC" plus N), so no two step hashes sh
   merge-tree shape. The verifier recomputes `acc` from them (ordered hash tree, `FuseTree`), checks `count`, rejects duplicates,
   already-spent nullifiers, unknown roots and a wrong anchor. The proof binds the accumulator; the published list must hash to it.
 - **Ragu does not check satisfiability while fusing.** A `fuse` over two batches with different roots returns `Ok` with a
-  "poisoned" PCD. Only `compress`/`verify` catch it. Test `invalid_guest_is_rejected` asserts the poisoned batch and any epoch
+  "poisoned" PCD. Only `compress`/`verify` catch it. Test `invalid_guest_is_caught_client_side_and_cannot_be_merged` asserts the poisoned batch and any epoch
   sealed on it fail to verify. So ushers and relays must `verify` before they accept a peer's PCD, or garbage costs a full
   epoch.
 - The accumulator is an **ordered** hash tree, not a multiset commitment. Tachyon's tachygram is a polynomial multiset; that is
