@@ -38,6 +38,22 @@ run scenarios env SEZS_E2E_MANIFEST="$m" node --test "$repo/e2e/env/scenarios.e2
 run rust-e2e-env env SEZS_E2E_MANIFEST="$m" \
   cargo test --release --manifest-path "$repo/crates/Cargo.toml" -p sezs-orch --test e2e_env -- --nocapture || fail=1
 
+# 4. Bonsai authenticator and usher attestation. Stock runs leave this out.
+# When SEZS_E2E_BONSAI=1 a missing binary or a skip is a failure.
+if [ "${SEZS_E2E_BONSAI:-0}" = 1 ]; then
+  bonsai_bin="$repo/e2e/bonsai/target/release/bonsai-e2e"
+  if [ ! -x "$bonsai_bin" ]; then
+    echo "bonsai-e2e is not built at $bonsai_bin" >&2
+    fail=1
+  else
+    run bonsai env SEZS_E2E_MANIFEST="$m" \
+      "$bonsai_bin" run \
+      --manifest "$m" \
+      --artifacts "${SEZS_BONSAI_ARTIFACTS:-${SEZS_CONTRACT_ARTIFACTS:-$repo/contracts/artifacts}}" \
+      --terpd "${TERPD:-${SEZS_V2_TERPD:-$HOME/abstract/terp-core/build/terpd}}" || fail=1
+  fi
+fi
+
 printf '{"manifest":"%s","ok":%s,"suites":[%s]}\n' "$m" "$([ $fail = 0 ] && echo true || echo false)" \
   "$(IFS=,; echo "${results[*]}")" >"$root/test-report.json"
 echo "[e2e-env] report: $root/test-report.json" >&2
