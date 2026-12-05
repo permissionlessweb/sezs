@@ -1,0 +1,36 @@
+[package]
+name = "sezs-circuit-tachyon-pcd"
+description = "Track A: Tachyon-style usher accumulation of ticket admissions as Ragu proof-carrying data, over the production Orchard-Poseidon guest tree."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+default = []
+# Ragu's uncompressed verifier is a test oracle upstream; only tests use it.
+test-oracle = ["ragu/test-utils"]
+
+[dependencies]
+# tachyon-zcash/ragu main as of 2026-12-02. Ragu is "under heavy development
+# and has not undergone auditing"; pinned to one SHA.
+ragu = { git = "https://github.com/tachyon-zcash/ragu", rev = "7d0ede82c54c0c0eec30a3c6408d187b0adbaa3c", default-features = false, features = ["asm", "multicore", "std", "baked"] }
+rand = { version = "0.10", default-features = false, features = ["std_rng", "thread_rng"] }
+# The production circuit crate supplies the native guest tree and the
+# Orchard P128Pow5T3 constants, so this variant opens the same roots.
+sezs-ticket-v2 = { path = "../sezs-ticket-v2/circuit" }
+halo2_poseidon = { package = "zakura-halo2-poseidon", version = "5.0.0-rc.3", default-features = false }
+pasta_curves = { package = "zakura-pasta-curves", version = "5.0.0-rc.3", default-features = false, features = ["alloc", "sqrt-table"] }
+ff = { version = "0.14", default-features = false, features = ["std"] }
+sezs-circuits-bench-report = { workspace = true }
+
+[dev-dependencies]
+criterion = { workspace = true }
+
+[[bin]]
+name = "tachyon-pcd-report"
+path = "src/bin/report.rs"
+
+[[bench]]
+name = "usher_accumulate"
+harness = false

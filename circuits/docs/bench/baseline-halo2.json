@@ -1,0 +1,32 @@
+{
+  "variant": "baseline-halo2",
+  "status": "baseline",
+  "system": "Halo2 IPA, Pasta (zakura-halo2-proofs 5.0.0-rc.3 @ permissionlessweb/common 5df5158)",
+  "statement": "membership + nullifier + RedPallas rk (sezs_consume_v2)",
+  "hash": "Poseidon P128Pow5T3 (Orchard), arity 2 tree, empty leaf 0",
+  "capacity": "depth 10 (1024 leaves)",
+  "size": "k=11 (2048 rows, 1024 used), 10 advice / 20 fixed cols, deg 9",
+  "setup_ms": 429.55,
+  "prove_ms": 204.688,
+  "prove_1t_ms": 433.495,
+  "verify_ms": 1.948,
+  "proof_bytes": 4192,
+  "prove_peak_rss_mb": 77.2,
+  "samples": 10,
+  "threads": 10,
+  "machine": "Apple M1 Pro, 10 threads, Darwin arm64",
+  "measured_at": "2026-12-05T08:38:53Z",
+  "notes": [
+    "Native release build with the `multicore` feature (rayon). Browser/wasm proving is single-threaded; see circuits/sezs-ticket-v2/wasm for that bench.",
+    "Prove peak RSS is a child process that runs keygen then three proofs; it includes params + proving key.",
+    "Verify is native `verify_proof` (SingleVerifier, Blake2b transcript), the same call the zk-wasmvm host makes."
+  ],
+  "extra": {
+    "blinding_factors": 5,
+    "bundle_bytes": 4321,
+    "instance_columns": 1,
+    "min_k_mockprover": 11,
+    "public_inputs": 6,
+    "selectors": 24
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "variant": "ligerito-tree",
+  "status": "prototype",
+  "system": "Ligerito PCS + GF(2) R1CS (Succinct Flock @ b684b12)",
+  "statement": "membership (private index) + nullifier + consent-key commitment",
+  "hash": "BLAKE3 compression (one block, flags domain separation), arity 2",
+  "capacity": "depth 10 (1024 leaves)",
+  "size": "13 BLAKE3 rows + 10 swap rows (2^8 row slots)",
+  "setup_ms": 1649.056,
+  "prove_ms": 129.529,
+  "prove_1t_ms": 196.145,
+  "verify_ms": 146.696,
+  "proof_bytes": 116211,
+  "prove_peak_rss_mb": 753.1,
+  "samples": 10,
+  "threads": 10,
+  "machine": "Apple M1 Pro, 10 threads, Darwin arm64",
+  "measured_at": "2026-12-05T08:47:53Z",
+  "notes": [
+    "Proof bytes = bincode(proof + PCS commitment + public words), what a verifier needs besides its own shape.",
+    "No RedPallas rk: consent binds to a BLAKE3 consent-key commitment ck = B3(secret‖nonce‖domain). The signature scheme that uses ck (Bonsai PQ or one-time hash key) is an open decision; see ligerito-tree/SPEC.md.",
+    "Leaf index is private (Flock SwapTable), unlike the headstash claim which wires the index into the circuit shape.",
+    "Flock uses rayon's global pool (init_perf_thread_pool); the 1T number is RAYON_NUM_THREADS=1 if the pool honours it.",
+    "Not verifiable on chain today: there is no Ligerito verifier host function in zk-cosmwasm; verification is native (usher/sidecar)."
+  ],
+  "extra": {
+    "depth10_circuit_build_ms": 797.077,
+    "depth10_proof_only_bytes": 111802,
+    "depth16_proof_bytes": 120115,
+    "depth16_prove_ms": 135.089,
+    "depth16_rows": "19 BLAKE3 + 16 swap",
+    "depth16_verify_ms": 123.438,
+    "depth20_proof_bytes": 124019,
+    "depth20_prove_ms": 146.08,
+    "depth20_rows": "23 BLAKE3 + 20 swap",
+    "depth20_verify_ms": 137.156
+  }
+}
