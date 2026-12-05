@@ -14,6 +14,7 @@ resolver = "2"
 members = [
     "bench-report",   # shared report format + markdown table renderer
     "baseline-halo2", # sezs_consume_v2 wrapped as the benchmark baseline
+    "ligerito-tree",  # Track B: Ligerito (Flock) over a BLAKE3 tree
 ]
 exclude = ["sezs-ticket-v2"]
 
