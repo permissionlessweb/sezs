@@ -9,10 +9,15 @@
 #   scripts/e2e/env.sh all       # up, test, record, down (down runs even on failure)
 #
 # Everything binds 127.0.0.1 on ephemeral ports; nothing reuses the lab map
-# (3051/3058/26657...) and nothing talks to a public chain. Payments run in mock
-# mode: the env's own watcher token reports invoices paid on the loopback
-# channel; no funds move and no viewing key is read. Key material stays in the
-# env's 0700 directory and is never printed.
+# (3051/3058/26657...) and nothing talks to a public chain. Nothing is mocked:
+#   payments  a Zcash regtest chain (zakurad + lightwalletd); the buyer pays from
+#             a real shielded wallet with real proofs; the real sezs-zec-watcher
+#             (regtest build, env-local UFVK) detects it and reports to the server
+#             (scripts/e2e/env-zec.sh)
+#   email     sezs-server's SMTP adapter -> usher Postfix MTA -> guest MX over
+#             SMTP; guests read codes from their own Maildir (scripts/e2e/env-mail.sh)
+# Key material (terpd test keys, regtest seeds/UFVK, the watcher token) stays in
+# the env's 0700 directory and is never printed.
 #
 # Manifest: $SEZS_E2E_HOME/current names the env root; <root>/manifest.json.
 set -euo pipefail
@@ -130,6 +135,14 @@ PY
   python3 -c 'import secrets,os,sys; fd=os.open(sys.argv[1], os.O_WRONLY|os.O_CREAT|os.O_TRUNC, 0o600); os.write(fd, secrets.token_hex(32).encode()); os.close(fd)' "$KEYS/watcher.token"
   log "role keys: $names (addresses in keys/*.addr)"
 
+  # 1b. Zcash regtest (background: funding needs coinbase maturity + a proof)
+  #     and the two Postfix MTAs.
+  bash "$repo/scripts/e2e/env-zec.sh" chain "$ROOT" >"$ROOT/logs/zec-setup.log" 2>&1 &
+  local zec_setup=$!
+  bash "$repo/scripts/e2e/env-mail.sh" up "$ROOT" "$id" >"$ROOT/logs/mail-setup.log" 2>&1 \
+    || die "mail MTAs failed (logs/mail-setup.log)"
+  log "mail: usher MTA $(jget "$ROOT/mail.json" smtpUrl) -> guest MX $(jget "$ROOT/mail.json" guestMx.hostname) (*.$(jget "$ROOT/mail.json" guestDomain))"
+
   # 2. Chain via ict-rs (Docker), funded at genesis; bridge-checked through ict-rs-cw-orch.
   local ICT_BIN="${SEZS_ICT_CHAIN_BIN:-}"
   if [ -z "$ICT_BIN" ]; then
@@ -203,7 +216,11 @@ PY
   [ -n "$CONTRACT" ] || die "deploy wrote no event contract (logs/deploy.log)"
   log "sezs-orch deployed $EVENT_ID -> $CONTRACT in $(since "$t_dep")s"
 
-  # 4. Backend (sezs-server, one bind) with email file sink + mock payment channel.
+  wait "$zec_setup" || die "zcash regtest setup failed (logs/zec-setup.log)"
+  local ZEC_DEST; ZEC_DEST=$(jget "$ROOT/zec.json" eventUa)
+  log "$(tail -1 "$ROOT/logs/zec-setup.log")"
+
+  # 4. Backend (sezs-server, one bind): SMTP email, ZEC rail to the env's event UA.
   local SRV_PORT WEB_PORT DOCS_PORT
   SRV_PORT=$(free_port); WEB_PORT=$(free_port); DOCS_PORT=$(free_port)
   local SRV="http://127.0.0.1:$SRV_PORT" WEB="http://127.0.0.1:$WEB_PORT" DOCS="http://127.0.0.1:$DOCS_PORT"
@@ -212,14 +229,24 @@ PY
   SEZS_BIND="$SRV_PORT" SEZS_SESSION_HOST=127.0.0.1 SEZS_STATE_DIR="$ROOT/state" \
   SEZS_EVENT_CONTRACT="$CONTRACT" SEZS_EVENT_ID="$EVENT_ID" SEZS_LCD="$LCD" \
   SEZS_ALLOWED_ORIGINS="$WEB,$SRV" SEZS_EMAIL_ALLOWED_ORIGINS="$WEB,$SRV" \
-  SEZS_EMAIL_ENABLE=1 SEZS_EMAIL_OUTBOX_DIR="$ROOT/mail" \
+  SEZS_EMAIL_ENABLE=1 SEZS_EMAIL_PROVIDER=smtp SEZS_EMAIL_SMTP_URL="$(jget "$ROOT/mail.json" smtpUrl)" \
+  SEZS_EMAIL_FROM="$(jget "$ROOT/mail.json" from)" \
+  SEZS_TICKET_RAILS=zec SEZS_TICKET_ZEC_DEST="$ZEC_DEST" SEZS_ZEC_PRICE_SOURCE="${SEZS_E2E_ZEC_PRICE:-fixed:40}" \
   SEZS_WATCHER_TOKEN_FILE="$KEYS/watcher.token" SEZS_SPLASH_APP="$WEB" \
   SEZS_COOKIE_SECURE=0 \
     nohup "$SERVER_BIN" >"$ROOT/logs/sezs-server.log" 2>&1 &
   record_pid sezs-server $! "$SRV_PORT"
   wait_http "$SRV/sezs/session/health" 30 sezs-server
+  bash "$repo/scripts/e2e/env-zec.sh" watcher "$ROOT" "$SRV" "$KEYS/watcher.token" 2>>"$ROOT/logs/zec-setup.log" \
+    || die "sezs-zec-watcher failed to start (logs/zec-watcher.log)"
 
-  # 5. Webapp (Next dev, same-origin /sezs proxy) and docs (static).
+  # 5. Webapp (Next dev, same-origin /sezs proxy) and docs (static). The
+  #    browser ticket library (Rust -> wasm) is built from source when missing.
+  if [ ! -f "$app/public/zk/sezs-ticket-v2/sezs_ticket_v2_wasm.js" ]; then
+    log "building the ticket wasm from circuits/sezs-ticket-v2 (first run only)"
+    SEZS_TICKET_V2_SRC="$repo/circuits/sezs-ticket-v2" bash "$app/scripts/build-ticket-v2-wasm.sh" \
+      >"$ROOT/logs/ticket-wasm.log" 2>&1 || die "ticket wasm build failed (logs/ticket-wasm.log)"
+  fi
   (
     cd "$app"
     NEXT_PUBLIC_SEZS_SPLASH=1 SEZS_BACKEND_URL="$SRV" SEZS_LCD="$LCD" \
@@ -254,8 +281,8 @@ accounts = {n: {"address": rd(f"keys/{n}.addr"), "keyName": n}
 m = {
     "schema": "sezs-e2e-env/1",
     "id": eid, "root": root, "createdAt": time.strftime("%Y-%m-%dT%H:%M:%S%z"),
-    "mode": {"payments": "mock-watcher: env-local bearer token on the loopback /sezs/v2/paid channel; no funds, no viewing key",
-             "email": "sezs-server file sink (outbox dir), no SMTP",
+    "mode": {"payments": "zcash regtest (zakurad + lightwalletd); shielded Orchard transfers with real proofs; real sezs-zec-watcher (regtest build) with an env-local UFVK",
+             "email": "sezs-server SMTP adapter -> usher Postfix MTA -> guest MX (SMTP, per-guest subdomain) -> Maildir",
              "chain": "ict-rs docker terpd, single validator",
              "contracts": "sezs-orch-deploy (cw-orch Daemon)"},
     "urls": {"backend": srv, "web": web, "docs": docs or None,
@@ -270,8 +297,8 @@ m = {
     "accounts": accounts,
     "keyring": {"backend": "test", "home": os.path.join(root, "keys"),
                 "note": "env-local throwaway keys; never printed"},
-    "secrets": {"watcherTokenFile": os.path.join(root, "keys/watcher.token")},
-    "mailOutbox": os.path.join(root, "mail"),
+    "zec": {k: v for k, v in json.load(open(os.path.join(root, "zec.json"))).items() if k != "eventUfvkFile"},
+    "mail": json.load(open(os.path.join(root, "mail.json"))),
     "viewports": {"desktop": {"width": 1440, "height": 900},
                   "mobile": {"width": 390, "height": 844, "deviceScaleFactor": 3, "isMobile": True, "hasTouch": True}},
     "scenarios": {},
@@ -322,6 +349,7 @@ do_down() {
   case "$r" in *sezs-e2e-*) ;; *) die "refusing to remove unexpected root $r" ;; esac
   local id="${r##*sezs-e2e-}"
   log "down: $r"
+  [ -f "$r/mail.json" ] && bash "$repo/scripts/e2e/env-mail.sh" logs "$r" "$id" 2>/dev/null || true
   touch "$r/run/chain.stop" 2>/dev/null || true
   if [ -f "$r/run/pids" ]; then
     local name pid port

@@ -1,19 +1,20 @@
 /**
  * Seed the walkthrough scenarios into a running e2e env (scripts/e2e/env.sh up).
  *
- * Everything goes through the real surfaces: the sezs-server HTTP API, the
- * session ADR-36 login whose role is read live from the event contract on the
- * ict-rs chain, the payroll in-process FROST ceremony, and the email file
- * sink. Payments are the one mocked rail: the env's watcher token reports an
- * invoice paid on the loopback channel, which is what the real watcher does
- * after a viewing-key scan. No funds move.
+ * Everything goes through the real surfaces, nothing is mocked: the sezs-server
+ * HTTP API; the session ADR-36 login whose role is read live from the event
+ * contract on the ict-rs chain; ZEC payments as shielded regtest transfers
+ * from the buyer wallet, detected by the real sezs-zec-watcher (real-flow
+ * helpers in ./real.mjs); sign-in mail over SMTP (usher MTA -> guest MX), read
+ * from the guest's Maildir.
  *
  * Writes manifest.scenarios.<id> = { status, walkthrough, data, gaps }.
- * Never prints key material, refund tokens, or the watcher token.
+ * Never prints key material or refund tokens.
  */
 import { randomBytes } from 'node:crypto'
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { guestAddress, newRegtestAddress, payInvoice, readSignInCode } from './real.mjs'
 
 const manifestPath = process.env.SEZS_E2E_MANIFEST
 if (!manifestPath) throw new Error('SEZS_E2E_MANIFEST is required')
@@ -21,7 +22,6 @@ const M = JSON.parse(readFileSync(manifestPath, 'utf8'))
 const API = M.urls.backend
 const ORIGIN = M.urls.web
 const EVENT = M.event.id
-const watcherToken = readFileSync(M.secrets.watcherTokenFile, 'utf8').trim()
 
 // staff-login reads the keyring from these.
 process.env.SEZS_V2_KEYRING_HOME = M.keyring.home
@@ -53,9 +53,12 @@ const must = (r, what) => {
 const leaf = () => { const b = randomBytes(32); b[31] = 0; return b.toString('hex') }
 
 const invoice = (c) => post('/sezs/v2/invoice', { rail: 'zec', commitment: c, sku: M.event.tier, eventId: EVENT })
-const watcherPaid = (c, txid) =>
-  post('/sezs/v2/paid', { commitment: c, txid, rail: 'zec', height: 1, amountCents: M.event.listCents },
-    { authorization: `Bearer ${watcherToken}` })
+const payments = []
+const pay = async (inv, label) => {
+  const r = await payInvoice(inv)
+  payments.push({ label, commitment: inv.commitment, amountZat: inv.amountZat, dest: inv.dest, memo: inv.memo, ...r })
+  return r
+}
 
 // bech32m (BIP-350) encoder for a well-formed Penumbra-style test address.
 const CHARSET = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l'
@@ -70,7 +73,6 @@ const bech32m = (hrp, bytes) => {
   return hrp + '1' + [...data, ...chk].map((d) => CHARSET[d]).join('')
 }
 const testUm = () => bech32m('penumbra', randomBytes(80))
-const testZec = () => 'uregtest1' + [...randomBytes(60)].map((b) => CHARSET[b & 31]).join('')
 
 const scenarios = {}
 const put = (id, s) => { scenarios[id] = s; log(id, s.status) }
@@ -97,49 +99,44 @@ if (!['coordinator', 'admin', 'frost_admin'].includes(coord.role)) {
 const C = { cookie: coord.header, origin: ORIGIN }
 const payroll = (p) => `${p}?contract=${M.contracts.event}`
 
-// --- artist one-time key -> registered -> payout set -> approved ----------
+// --- artist one-time key -> registered -> payout set -> batch proposed -----
+// Payout addresses are real regtest wallets created in the env. The batch is
+// left "proposed": approval is the multi-admin Zigner QR flow (SZ-17), not the
+// server's in-process signing, which the env no longer calls.
 const artists = []
-// A batch covers every registered participant, so artist one is registered,
-// priced, batched and FROST-approved (status "signed") before artist two
-// registers; batch two (both artists) is then left "proposed" = pending.
 const registerArtist = async (label) => {
   const inv = must(await post(payroll('/sezs/payroll/invites'), { role: 'artist', label }, C), 'create invite')
   const key = inv.key
-  const reg = must(await post('/sezs/payroll/register', { registrationKey: key, zec: testZec(), um: testUm(), displayName: label }), 'register artist')
-  const again = await post('/sezs/payroll/register', { registrationKey: key, zec: testZec(), um: testUm(), displayName: label })
+  const w = await newRegtestAddress(label)
+  const reg = must(await post('/sezs/payroll/register', { registrationKey: key, zec: w.ua, um: testUm(), displayName: label }), 'register artist')
+  const again = await post('/sezs/payroll/register', { registrationKey: key, zec: w.ua, um: testUm(), displayName: label })
   if (again.body?.error !== 'key_consumed') throw new Error(`one-time key reused: ${JSON.stringify(again.body)}`)
-  const a = { label, inviteId: inv.invite?.id, participantId: reg.participant?.id || reg.id, shareUrls: inv.share }
+  const a = { label, inviteId: inv.invite?.id, participantId: reg.participant?.id || reg.id, zecPayout: w.ua, shareUrls: inv.share }
   artists.push(a)
   return a
 }
 const a1 = await registerArtist('E2E Artist One')
-must(await post(payroll('/sezs/payroll/amounts'), { amounts: [{ id: a1.participantId, amount: '50' }] }, C), 'set payout amount')
-const batch1 = must(await post(payroll('/sezs/payroll/batches'), { note: 'e2e approved batch' }, C), 'propose batch')
-const b1 = batch1.batch || batch1
-const approved = must(await post(payroll('/sezs/payroll/batches/frost'), { batchId: b1.id }, C), 'frost approve batch')
 const a2 = await registerArtist('E2E Artist Two')
-must(await post(payroll('/sezs/payroll/amounts'), { amounts: [{ id: a2.participantId, amount: '75' }] }, C), 'set payout amount 2')
-const batch2 = must(await post(payroll('/sezs/payroll/batches'), { note: 'e2e pending batch' }, C), 'propose batch 2')
-const b2 = batch2.batch || batch2
+must(await post(payroll('/sezs/payroll/amounts'), { amounts: [{ id: a1.participantId, amount: '50' }, { id: a2.participantId, amount: '75' }] }, C), 'set payout amounts')
+const batch1 = must(await post(payroll('/sezs/payroll/batches'), { note: 'e2e batch awaiting admin approval' }, C), 'propose batch')
+const b1 = batch1.batch || batch1
 const state = must(await get(payroll('/sezs/payroll/state'), C), 'payroll state')
 const statusOf = (id) => state.batches.find((b) => b.id === id)?.status
-if (statusOf(b1.id) !== 'signed') throw new Error(`batch1 status ${statusOf(b1.id)}, expected signed`)
-if (statusOf(b2.id) !== 'proposed') throw new Error(`batch2 status ${statusOf(b2.id)}, expected proposed`)
+if (statusOf(b1.id) !== 'proposed') throw new Error(`batch status ${statusOf(b1.id)}, expected proposed`)
 put('artist-registration', {
   status: 'ready',
   walkthrough: ['artist-registration', 'admin-one-time-key'],
-  data: { artists: artists.map(({ label, inviteId, participantId }) => ({ label, inviteId, participantId })),
+  data: { artists: artists.map(({ label, inviteId, participantId, zecPayout }) => ({ label, inviteId, participantId, zecPayout })),
     oneTimeKeyEnforced: true, coordinator: coord.address, coordinatorRole: coord.role,
     freshInviteForRecording: 'create one in the admin UI as coord; seeded keys are already consumed' },
-  gaps: [],
+  gaps: ['The Penumbra (UM) payout address is a well-formed generated address: there is no Penumbra chain in the env.'],
 })
 put('artist-payout', {
-  status: 'ready',
+  status: 'prepared',
   walkthrough: ['artist-payout', 'admin-approve-payout'],
-  data: { approvedBatch: { id: b1.id, status: statusOf(b1.id), via: approved.via, rosterCommit: approved.rosterCommit },
-    pendingBatch: { id: b2.id, status: statusOf(b2.id) } },
-  gaps: ['Approval runs the in-process FROST ceremony (2-of-3 simulated signers in sezs-server); Zigner QR authorization by ushers is not built (kanban SZ-12).',
-    'Batch execution (an actual ZEC/UM spend) is not run: payments go-live is on hold.'],
+  data: { pendingBatch: { id: b1.id, status: statusOf(b1.id), digest: b1.digest } },
+  gaps: ['Approval must be multi-admin Zigner QR signing (SZ-17); see manifest.zigner for its status. The server-side in-process ceremony is not used.',
+    'Batch execution (an actual ZEC/UM spend) fails closed in sezs-server (chain_unavailable): payouts are not sent.'],
 })
 
 // --- multiple tickets purchased -----------------------------------------
@@ -147,23 +144,25 @@ const tickets = []
 for (let i = 0; i < 3; i++) {
   const c = leaf()
   const inv = must(await invoice(c), 'invoice')
-  must(await watcherPaid(c, `e2e-mock-tx-${i}`), 'mock watcher paid')
+  const r = await pay(inv.invoice, `ticket-${i}`)
   const st = await get(`/sezs/v2/paid?commitment=${c}`)
-  tickets.push({ commitment: c, memo: inv.invoice.memo, status: st.body?.status })
+  tickets.push({ commitment: c, memo: inv.invoice.memo, amountZat: inv.invoice.amountZat, txid: r.txid,
+    detectedMs: r.detectedMs, status: st.body?.status })
 }
 const leaves = must(await get('/sezs/v2/leaves'), 'leaves')
 put('tickets-purchased', {
   status: tickets.every((t) => t.status === 'paid') ? 'ready' : 'partial',
   walkthrough: ['registration-ticket-purchase'],
-  data: { tickets, leafCount: leaves.leafCount, root: leaves.root },
-  gaps: ['Payment is reported by the env mock watcher (bearer token on loopback), not by a real ZEC transfer + viewing-key scan.'],
+  data: { tickets, leafCount: leaves.leafCount, root: leaves.root, rail: 'zec regtest', dest: M.zec.eventUa,
+    price: 'SEZS_ZEC_PRICE_SOURCE=fixed:40 (regtest coins have no market price)' },
+  gaps: [],
 })
 
 // --- ticket transfer (prepared; the transfer itself is browser-only) -----
 {
   const c = leaf()
-  must(await invoice(c), 'invoice (transfer)')
-  must(await watcherPaid(c, 'e2e-mock-tx-transfer'), 'mock watcher paid (transfer)')
+  const inv = must(await invoice(c), 'invoice (transfer)')
+  await pay(inv.invoice, 'transfer')
   put('ticket-transfer', {
     status: 'prepared',
     walkthrough: ['ticket-transfer'],
@@ -176,7 +175,7 @@ put('tickets-purchased', {
 {
   const c = leaf()
   const inv = must(await invoice(c), 'invoice (refund)')
-  must(await watcherPaid(c, 'e2e-mock-tx-refund'), 'mock watcher paid (refund)')
+  await pay(inv.invoice, 'refund')
   const refund = must(await post('/sezs/v2/refund', { commitment: c, refundToken: inv.invoice.refundToken }), 'refund')
   const c2 = leaf()
   const inv2 = must(await invoice(c2), 'invoice (cancel)')
@@ -186,41 +185,34 @@ put('tickets-purchased', {
     walkthrough: ['cancel-refund-ticket'],
     data: { refunded: { commitment: c, refundCents: refund.refundCents, feeCents: refund.feeCents, feeBps: refund.feeBps },
       cancelled: { commitment: c2, p3: cancel.p3 } },
-    gaps: ['GAP (not faked): the app has no "ticket refund pending" message; the refund is recorded server-side only. Payout of the refund is not executed (go-live on hold).'],
+    gaps: ['GAP (not faked): the app has no "ticket refund pending" message; the refund is recorded server-side only.',
+      'sezs-server does not send refund funds yet (no refund spender in the design); no regtest refund tx exists to run.'],
   })
 }
 
-// --- email sign-in --------------------------------------------------------
+// --- email sign-in (SMTP: sezs-server -> usher MTA -> guest MX) -----------
 {
   const CSRF = { 'x-sezs-csrf': '1', origin: ORIGIN }
-  const email = `guest-${randomBytes(4).toString('hex')}@example.test`
+  const name = `guest-${randomBytes(3).toString('hex')}`
+  const email = guestAddress(name)
+  const t0 = Date.now() - 1000
   must(await post('/sezs/auth/email/request', { email }, CSRF), 'email request')
-  let code = ''
-  for (let i = 0; i < 50 && !code; i++) {
-    for (const name of readdirSync(M.mailOutbox).sort().reverse()) {
-      if (!name.endsWith('.json')) continue
-      try {
-        const msg = JSON.parse(readFileSync(join(M.mailOutbox, name), 'utf8'))
-        const m = msg.to === email && /sign-in code is (\d{6})/.exec(msg.text || '')
-        if (m) { code = m[1]; break }
-      } catch { /* partial write */ }
-    }
-    if (!code) await new Promise((r) => setTimeout(r, 100))
-  }
-  if (!code) throw new Error('no sign-in code reached the outbox')
-  const ok = must(await post('/sezs/auth/email/verify', { email, code }, CSRF), 'email verify')
+  const got = await readSignInCode(email, { after: t0 })
+  const ok = must(await post('/sezs/auth/email/verify', { email, code: got.code }, CSRF), 'email verify')
+  const rec = guestAddress(`recorder-${randomBytes(3).toString('hex')}`)
   put('email-signin', {
     status: 'ready',
     walkthrough: ['sign-in-with-email'],
-    data: { verifiedEmail: email, kind: ok.kind, outbox: M.mailOutbox,
-      recorderEmail: `recorder-${randomBytes(4).toString('hex')}@example.test` },
-    gaps: ['Mail transport is the sezs-server file sink (outbox dir); the SMTP provider path is not exercised.'],
+    data: { verifiedEmail: email, kind: ok.kind, delivery: { hops: got.hops, received: got.received },
+      mailbox: got.file.replace(M.root + '/', ''), recorderEmail: rec },
+    gaps: [],
   })
 }
 
+M.payments = payments
 M.scenarios = scenarios
 writeFileSync(manifestPath, JSON.stringify(M, null, 2))
 // A copy without paths to secrets, safe to keep with recordings.
-const pub = { ...M, keyring: undefined, secrets: undefined }
+const pub = { ...M, keyring: undefined }
 writeFileSync(join(M.root, 'manifest.public.json'), JSON.stringify(pub, null, 2))
 log('done')

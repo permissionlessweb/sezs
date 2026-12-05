@@ -10,30 +10,16 @@
  * screenshots, and steps.json with timings and pass/fail. A scenario that
  * cannot complete is reported as failed, never papered over.
  */
-import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from 'playwright-core'
+import { guestAddress, payInvoice, readSignInCode } from '../env/real.mjs'
 
 const M = JSON.parse(readFileSync(process.env.SEZS_E2E_MANIFEST, 'utf8'))
 const WEB = M.urls.web
-const wanted = process.argv.slice(2).length ? process.argv.slice(2) : ['email-signin', 'tickets-page']
+const wanted = process.argv.slice(2).length ? process.argv.slice(2) : ['zec-purchase', 'email-signin', 'tickets-page']
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
-
-const readCode = async (email) => {
-  for (let i = 0; i < 100; i++) {
-    for (const name of readdirSync(M.mailOutbox).sort().reverse()) {
-      if (!name.endsWith('.json')) continue
-      try {
-        const msg = JSON.parse(readFileSync(join(M.mailOutbox, name), 'utf8'))
-        const m = msg.to === email && /sign-in code is (\d{6})/.exec(msg.text || '')
-        if (m) return m[1]
-      } catch { /* partial write */ }
-    }
-    await sleep(100)
-  }
-  throw new Error(`no sign-in code for ${email} in the outbox`)
-}
 
 // Open the sign-in surface and select the Email method.
 const openEmailSignIn = async (page, step) => {
@@ -58,14 +44,22 @@ const openEmailSignIn = async (page, step) => {
 
 const SCENARIOS = {
   'email-signin': async (page, step, vp) => {
-    const email = `rec-${vp}-${Date.now().toString(36)}@example.test`
+    // A guest on their own mail domain; the code arrives over SMTP
+    // (sezs-server -> usher MTA -> guest MX) and is read from that Maildir.
+    const email = guestAddress(`rec-${vp}-${Date.now().toString(36)}`)
+    const t0 = Date.now() - 1000
     await openEmailSignIn(page, step)
     await step('enter-email', async () => {
       await page.locator('[data-sezs="email-signin-email"]').fill(email)
       await page.locator('[data-sezs="email-signin-submit"]').click()
       await page.locator('[data-sezs="email-signin-code"]').waitFor({ state: 'visible', timeout: 15000 })
     })
-    const code = await readCode(email)
+    let code = ''
+    await step('code-in-guest-mailbox', async () => {
+      const got = await readSignInCode(email, { after: t0 })
+      code = got.code
+      return { to: email, hops: got.hops, received: got.received }
+    })
     await step('enter-code', async () => {
       await page.locator('[data-sezs="email-signin-code"]').fill(code)
       await page.locator('[data-sezs="email-signin-submit"]').click()
@@ -78,6 +72,41 @@ const SCENARIOS = {
         return r.json()
       })
       if (!s?.ok || s.email !== email || s.kind !== 'email') throw new Error(`session not established: ${JSON.stringify(s)}`)
+    })
+  },
+  // Buy a ticket in the webapp and pay its ZIP-321 request from a real regtest
+  // wallet; the page flips to paid only after sezs-zec-watcher reports it.
+  'zec-purchase': async (page, step) => {
+    let commitment = ''
+    await step('open-tickets', async () => {
+      await page.goto(WEB + '/tickets/', { waitUntil: 'networkidle' })
+    })
+    await step('choose-zec', async () => {
+      await page.locator('[data-sezs="tickets-rail-zec"]').click({ timeout: 20000 })
+      await page.locator('[data-sezs="checkout-open"]').click({ timeout: 15000 })
+    })
+    await step('request-invoice', async () => {
+      await page.locator('[data-sezs="checkout-start"]').click({ timeout: 15000 })
+      const block = page.locator('[data-pay-commitment]').first()
+      await block.waitFor({ state: 'visible', timeout: 30000 })
+      commitment = await block.getAttribute('data-pay-commitment')
+      await page.locator('[data-sezs="pay-details-toggle"]').first().click().catch(() => {})
+      return { commitment }
+    })
+    await step('pay-from-regtest-wallet', async () => {
+      // The same invoice the page shows (re-request by commitment returns it).
+      const r = await fetch(M.urls.backend + '/sezs/v2/invoice', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ rail: 'zec', commitment, sku: M.event.tier, eventId: M.event.id }),
+      })
+      const j = await r.json()
+      if (!j.ok || !j.reused) throw new Error(`invoice lookup: ${JSON.stringify(j).slice(0, 200)}`)
+      const paid = await payInvoice(j.invoice)
+      return { txid: paid.txid, amountZat: j.invoice.amountZat, memo: j.invoice.memo, dest: j.invoice.dest, detectedMs: paid.detectedMs }
+    })
+    await step('payment-confirmed-in-app', async () => {
+      await page.getByText('Payment is on the guest list', { exact: false }).waitFor({ state: 'visible', timeout: 30000 })
+      await sleep(1500)
     })
   },
   'tickets-page': async (page, step) => {
@@ -109,7 +138,8 @@ for (const id of wanted) {
     const step = async (name, f) => {
       const s = { step: name, startMs: Date.now() - t0 }
       try {
-        await f()
+        const data = await f()
+        if (data) s.data = data
         s.ok = true
       } catch (e) {
         s.ok = false

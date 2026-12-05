@@ -26,7 +26,7 @@ echo "[e2e-env] tests against $(j urls.backend) / chain $(j chain.chainId)" >&2
 # 1. Client-contract journeys (existing suite), pointed at this env.
 run user-journeys env -C "$repo/apps/sezs" \
   SEZS_BACKEND="$(j urls.backend)" SEZS_APP="$(j urls.web)" SEZS_EVENT_ID="$(j event.id)" \
-  SEZS_E2E_EMAIL_OUTBOX="$(j mailOutbox)" SEZS_E2E_WATCHER_TOKEN_FILE="$(j secrets.watcherTokenFile)" \
+  SEZS_E2E_MANIFEST="$m" \
   SEZS_E2E_USHER=1 SEZS_EVENT_CONTRACT="$(j contracts.event)" \
   SEZS_V2_KEYRING_HOME="$(j keyring.home)" SEZS_V2_TERPD="${SEZS_V2_TERPD:-$HOME/abstract/terp-core/build/terpd}" \
   node --test e2e/user-journeys.e2e.mjs || fail=1

@@ -41,6 +41,38 @@ test('tickets-purchased: every seeded ticket is paid and in the leaf set', async
   assert.ok(leaves.body.leafCount >= 3)
 })
 
+const zrpc = async (method, params = []) => {
+  const r = await fetch(M.zec.rpc, { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ jsonrpc: '1.0', id: 1, method, params }) })
+  return (await r.json()).result
+}
+
+test('payments are real regtest transactions, confirmed, to the event address', async () => {
+  assert.ok(M.payments.length >= 5, `only ${M.payments.length} payments`)
+  const tip = await zrpc('getblockcount')
+  for (const p of M.payments) {
+    assert.match(p.txid, /^[0-9a-f]{64}$/)
+    const tx = await zrpc('getrawtransaction', [p.txid, 1])
+    assert.ok(tx, `tx ${p.txid} not on the regtest chain`)
+    const conf = tx.confirmations ?? (tx.height > 0 ? tip - tx.height + 1 : 0)
+    assert.ok(conf >= 2, `tx ${p.txid} has ${conf} confirmations`)
+    // Shielded: the payment has an Orchard bundle and no transparent outputs.
+    assert.equal((tx.vout || []).length, 0, 'payment leaked a transparent output')
+    assert.equal(p.dest, M.zec.eventUa)
+    assert.match(p.memo, /^sezs1:[0-9a-f]{64}$/)
+    const st = await getJ(`${API}/sezs/v2/paid?commitment=${p.commitment}`)
+    if (p.label !== 'refund') assert.equal(st.body.status, 'paid')
+  }
+})
+
+test('email-signin: the code travelled usher MTA -> guest MX over SMTP', () => {
+  const d = S['email-signin'].data
+  assert.match(d.verifiedEmail, /^[a-z0-9-]+@[a-z0-9-]+\.guest\.e2e\.local$/)
+  assert.ok(d.delivery.hops >= 2, `only ${d.delivery.hops} Received hops`)
+  assert.ok(d.delivery.received.some((h) => /mail\.usher\.e2e\.local/.test(h)), 'no usher MTA hop')
+  assert.ok(d.delivery.received.some((h) => /mx\.guest\.e2e\.local/.test(h)), 'no guest MX hop')
+})
+
 test('ticket-transfer: the ticket to send is paid', async () => {
   const st = await getJ(`${API}/sezs/v2/paid?commitment=${S['ticket-transfer'].data.commitment}`)
   assert.equal(st.body.status, 'paid')
@@ -54,10 +86,10 @@ test('cancel-refund: refunded at 80/20 and the refund is not "paid" any more', a
   assert.notEqual(st.body.status, 'paid')
 })
 
-test('artist-payout: one approved batch, one pending', () => {
+test('artist-payout: a proposed batch awaits admin approval', () => {
   const d = S['artist-payout'].data
-  assert.equal(d.approvedBatch.status, 'signed')
   assert.equal(d.pendingBatch.status, 'proposed')
+  for (const a of S['artist-registration'].data.artists) assert.match(a.zecPayout, /^uregtest1/)
   assert.equal(S['artist-registration'].data.oneTimeKeyEnforced, true)
 })
 
@@ -66,7 +98,7 @@ test('payroll stays closed to anonymous callers in the env', async () => {
   assert.equal(r.status, 403)
 })
 
-test('the mock payment channel is closed without the watcher token', async () => {
+test('the watcher channel is closed without the watcher token', async () => {
   const r = await fetch(`${API}/sezs/v2/paid`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },

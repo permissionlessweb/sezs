@@ -64,26 +64,29 @@ const invoice = (commitment, extra = {}) =>
     ...extra,
   })
 
-// Only the payment watcher may report a payment (bearer token, loopback).
-// The e2e env (scripts/e2e/env.sh) hands its own throwaway token to the suite.
-const watcherAuth = (() => {
-  const f = process.env.SEZS_E2E_WATCHER_TOKEN_FILE
-  if (!f) return {}
-  return { authorization: `Bearer ${readFileSync(f, 'utf8').trim()}` }
-})()
+// Inside the ephemeral e2e env (scripts/e2e/env.sh sets SEZS_E2E_MANIFEST)
+// payments and mail are real: a shielded regtest transfer detected by the
+// real sezs-zec-watcher, and sign-in codes delivered over SMTP to the guest's
+// own mailbox (e2e/env/real.mjs).
+const real = process.env.SEZS_E2E_MANIFEST ? await import('../../../e2e/env/real.mjs') : null
+const envM = real?.manifest() || null
 
-const pay = (commitment, txid) =>
-  post(
-    '/sezs/v2/paid',
-    {
-      commitment,
-      txid,
-      rail: 'zec',
-      height: 1,
-      amountCents: 2000,
-    },
-    watcherAuth,
-  )
+const pay = async (commitment, txid) => {
+  if (envM?.zec) {
+    const inv = await invoice(commitment)
+    if (!inv.body?.ok) return inv
+    const r = await real.payInvoice(inv.body.invoice)
+    const leaves = await get('/sezs/v2/leaves')
+    return { status: 200, body: { ok: true, txid: r.txid, leafCount: leaves.body.leafCount } }
+  }
+  return post('/sezs/v2/paid', {
+    commitment,
+    txid,
+    rail: 'zec',
+    height: 1,
+    amountCents: 2000,
+  })
+}
 
 test('the backend answers as one service surface', async () => {
   const health = await get('/sezs/session/health')
@@ -310,6 +313,7 @@ test('an usher session admits a paid ticket exactly once (P1)', async (t) => {
  * SEZS_E2E_EMAIL_OUTBOX at the sink directory.
  */
 const outbox = process.env.SEZS_E2E_EMAIL_OUTBOX || ''
+const smtp = !!envM?.mail
 const CSRF = { 'x-sezs-csrf': '1', origin: new URL(process.env.SEZS_APP || 'http://127.0.0.1:3051').origin }
 
 const readCode = (email) => {
@@ -329,25 +333,28 @@ const readCode = (email) => {
 }
 
 test('email sign-in: request -> code -> verify -> session -> logout', async (t) => {
-  if (!outbox) {
-    t.skip('set SEZS_E2E_EMAIL_OUTBOX (server started with SEZS_EMAIL_ENABLE=1)')
+  if (!outbox && !smtp) {
+    t.skip('set SEZS_E2E_EMAIL_OUTBOX (server started with SEZS_EMAIL_ENABLE=1) or run in the e2e env')
     return
   }
   const health = await get('/sezs/auth/email/health')
   assert.equal(health.status, 200, JSON.stringify(health.body))
   assert.equal(health.body.service, 'email-auth')
 
-  const email = `guest-${randomBytes(4).toString('hex')}@example.test`
+  const email = smtp
+    ? real.guestAddress(`guest-${randomBytes(4).toString('hex')}`)
+    : `guest-${randomBytes(4).toString('hex')}@example.test`
   const req = await post('/sezs/auth/email/request', { email }, CSRF)
   assert.equal(req.status, 200, JSON.stringify(req.body))
   assert.equal(req.body.status, 'awaiting')
 
   let code = ''
+  if (smtp) code = (await real.readSignInCode(email)).code
   for (let i = 0; i < 50 && !code; i += 1) {
     code = readCode(email)
     if (!code) await new Promise((r) => setTimeout(r, 100))
   }
-  assert.match(code, /^\d{6}$/, 'no sign-in code reached the dev outbox')
+  assert.match(code, /^\d{6}$/, 'no sign-in code reached the mailbox')
 
   const wrong = await post(
     '/sezs/auth/email/verify',
