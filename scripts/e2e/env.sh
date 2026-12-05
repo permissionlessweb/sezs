@@ -174,10 +174,14 @@ PY
 import json, sys, time
 out, eid, meta = sys.argv[1], sys.argv[2], sys.argv[3]
 start = int(time.time()) + 14 * 86400
+# Same 32-byte ASCII door key as sezs-orch door_auth_hex(). Printed consent
+# binds these bytes; an empty key makes ConsumeTicket unverifiable.
+door = ("sezs-lab-door-auth-v2".ljust(32, "x")).encode().hex()
 spec = {"events": [{
     "id": eid, "name": "SEZS e2e night", "status": "announced",
     "start": start, "end": start + 7 * 3600, "timezone": "Africa/Dakar",
     "venue_label": "Loopback Hall", "domain": "http://127.0.0.1",
+    "door_auth_pubkey": door,
     "summary": "Ephemeral e2e event.", "content": "Seeded by scripts/e2e/env.sh",
     "location": "127.0.0.1", "metadata_path": meta,
     "lineup": [{"id": "slot-01", "index": 0, "role": "artist", "handle": "E2E Artist",
@@ -386,7 +390,7 @@ do_down() {
   if [ -n "${SEZS_E2E_KEEP_ARTIFACTS:-}" ]; then
     mkdir -p "$SEZS_E2E_KEEP_ARTIFACTS"
     local d
-    for d in recordings test-report.json manifest.public.json logs; do
+    for d in recordings test-report.json circuit-report.json manifest.public.json logs; do
       [ -e "$r/$d" ] && cp -R "$r/$d" "$SEZS_E2E_KEEP_ARTIFACTS/" 2>/dev/null || true
     done
   fi

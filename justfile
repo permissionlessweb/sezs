@@ -301,6 +301,11 @@ e2e-down:
 e2e-env:
     bash "{{root}}/scripts/e2e/env.sh" all
 
+# Same env, with sezs_consume_v2 uploaded and the circuit-consume scenario
+# (real tickets, on-chain Halo2 consume, native Track A and Track B verify).
+e2e-circuit:
+    SEZS_E2E_CIRCUIT=1 bash "{{root}}/scripts/e2e/env.sh" all
+
 # ---------------------------------------------------------------------------
 # Optional narration / studio / walkthroughs (local only)
 # ---------------------------------------------------------------------------

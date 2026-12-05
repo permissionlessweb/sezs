@@ -38,6 +38,17 @@ run scenarios env SEZS_E2E_MANIFEST="$m" node --test "$repo/e2e/env/scenarios.e2
 run rust-e2e-env env SEZS_E2E_MANIFEST="$m" \
   cargo test --release --manifest-path "$repo/crates/Cargo.toml" -p sezs-orch --test e2e_env -- --nocapture || fail=1
 
+# 4. Real circuit consume. Opt-in: the default env skips circuit upload.
+#    With SEZS_E2E_CIRCUIT=1 this suite must pass; a missing prover is a failure.
+if [ "${SEZS_E2E_CIRCUIT:-0}" = 1 ]; then
+  run circuit-scenario env \
+    SEZS_E2E_MANIFEST="$m" SEZS_E2E_CIRCUIT=1 \
+    SEZS_V2_TERPD="${SEZS_V2_TERPD:-$HOME/abstract/terp-core/build/terpd}" \
+    SEZS_CIRCUITS_SRC="${SEZS_CIRCUITS_SRC:-$HOME/abstract/_worktrees/sezs-circuits}" \
+    SEZS_CIRCUIT_E2E_BIN="${SEZS_CIRCUIT_E2E_BIN:-}" \
+    node "$repo/e2e/env/circuit-scenario.mjs" || fail=1
+fi
+
 printf '{"manifest":"%s","ok":%s,"suites":[%s]}\n' "$m" "$([ $fail = 0 ] && echo true || echo false)" \
   "$(IFS=,; echo "${results[*]}")" >"$root/test-report.json"
 echo "[e2e-env] report: $root/test-report.json" >&2
