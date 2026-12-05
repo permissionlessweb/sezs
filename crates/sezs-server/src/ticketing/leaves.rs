@@ -55,6 +55,8 @@ pub struct Payment {
     pub height: Option<i64>,
     #[serde(default, rename = "amountCents")]
     pub amount_cents: Option<i64>,
+    #[serde(default, rename = "amountZat", skip_serializing_if = "Option::is_none")]
+    pub amount_zat: Option<u64>,
     #[serde(default)]
     pub at: Option<i64>,
 }
@@ -164,6 +166,7 @@ pub fn merge_payments(existing: &[Payment], incoming: &[Payment]) -> Vec<Payment
                 rail: p.rail.clone(),
                 height: p.height,
                 amount_cents: p.amount_cents,
+                amount_zat: p.amount_zat,
                 at: p.at,
             };
             let k = pay_key(&rec);

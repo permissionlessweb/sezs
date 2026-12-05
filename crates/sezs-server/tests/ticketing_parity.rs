@@ -45,6 +45,8 @@ fn v2_invoice_records_only_c_rail_sku_event_and_refuses_correlators() {
         keys,
         [
             "amountCents",
+            "amountZat",
+            "channel",
             "commitment",
             "dest",
             "eventId",
@@ -52,7 +54,9 @@ fn v2_invoice_records_only_c_rail_sku_event_and_refuses_correlators() {
             "memo",
             "paidAt",
             "phase",
+            "quoteExpiresAt",
             "rail",
+            "receivedZat",
             // The one-time refund capability. Not a correlator: it is random,
             // returned only to the buyer, and stored only as a hash.
             "refundToken",
@@ -60,6 +64,7 @@ fn v2_invoice_records_only_c_rail_sku_event_and_refuses_correlators() {
             "status",
             "txid",
             "uri",
+            "zecUsdCents",
         ]
         .iter()
         .map(|s| s.to_string())
@@ -206,6 +211,7 @@ fn rebuild_from_payments_keeps_existing_order_and_appends_by_height() {
             rail: Some("zec".into()),
             height: Some(20),
             amount_cents: Some(2000),
+            amount_zat: None,
             at: None,
         },
         Payment {
@@ -214,6 +220,7 @@ fn rebuild_from_payments_keeps_existing_order_and_appends_by_height() {
             rail: Some("zec".into()),
             height: Some(10),
             amount_cents: Some(2000),
+            amount_zat: None,
             at: None,
         },
     ];
@@ -244,8 +251,10 @@ fn test_app(dir: &TempDir) -> SezsApp {
     })
     .expect("session");
     let tickets = TicketV2::new(DEFAULT_EVENT, Some(dir.path().to_path_buf()));
-    SezsApp::new_for_tests(session, tickets)
+    SezsApp::new_for_tests(session, tickets).with_watcher_token(WATCHER_TOKEN)
 }
+
+const WATCHER_TOKEN: &str = "test-watcher-token-0123456789abcdef";
 
 #[tokio::test(flavor = "multi_thread")]
 async fn one_bind_mounts_session_and_ticketing_under_sezs() {
@@ -295,8 +304,31 @@ async fn one_bind_mounts_session_and_ticketing_under_sezs() {
     assert_eq!(iv["ok"], true);
     let cents = iv["invoice"]["amountCents"].as_i64().unwrap();
 
+    // The public cannot mark a ticket paid: no token, a wrong token, or a
+    // valid token that arrived through the proxy all look like no route.
+    let paid_body = serde_json::json!({"commitment": c, "txid": "tx-forged", "rail": "zec", "height": 1, "amountCents": cents});
+    for (auth, fwd) in [(None, None), (Some("Bearer not-the-watcher-token-not-the-watcher"), None), (Some(WATCHER_TOKEN), Some("203.0.113.9"))] {
+        let mut req = client.post(format!("{base}/sezs/v2/paid")).json(&paid_body);
+        if let Some(a) = auth {
+            let a = if a.starts_with("Bearer ") { a.to_string() } else { format!("Bearer {a}") };
+            req = req.header("authorization", a);
+        }
+        if let Some(f) = fwd {
+            req = req.header("x-forwarded-for", f);
+        }
+        let r = req.send().await.unwrap();
+        assert_eq!(r.status(), 404, "forged paid must be refused");
+    }
+    let seen = client.post(format!("{base}/sezs/v2/seen")).json(&paid_body).send().await.unwrap();
+    assert_eq!(seen.status(), 404);
+    let st: serde_json::Value = client
+        .get(format!("{base}/sezs/v2/paid?commitment={c}"))
+        .send().await.unwrap().json().await.unwrap();
+    assert_eq!(st["status"], "pending", "{st}");
+
     let pay = client
         .post(format!("{base}/sezs/v2/paid"))
+        .header("authorization", format!("Bearer {WATCHER_TOKEN}"))
         .json(&serde_json::json!({
             "commitment": c,
             "txid": "tx-http",

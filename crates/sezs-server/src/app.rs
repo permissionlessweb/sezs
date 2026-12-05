@@ -9,7 +9,10 @@ use crate::session::service::{
     parse_allowed_origins, Authority, SessionService, SessionServiceConfig,
 };
 use crate::ticketing::door::Door;
-use crate::ticketing::v2::{now_ms, TicketV2, DEFAULT_EVENT};
+use crate::ticketing::events::TicketSet;
+use crate::ticketing::payments::PaymentPolicy;
+use crate::ticketing::v2::{now_ms, TicketV2};
+use crate::ticketing::watcher_auth::WatcherToken;
 use axum::extract::{Request, State};
 use axum::http::{header, HeaderMap, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -29,10 +32,11 @@ const MAX_BODY: usize = 256 * 1024;
 
 pub struct SezsApp {
     session: Arc<SessionService>,
-    tickets: Arc<TicketV2>,
+    tickets: Arc<TicketSet>,
     door: Arc<Door>,
     email: Option<Arc<EmailAuth>>,
     payroll: Option<Arc<PayrollService>>,
+    watcher: Option<Arc<WatcherToken>>,
 }
 
 impl SezsApp {
@@ -73,27 +77,42 @@ impl SezsApp {
             },
             trust_proxy: std::env::var("SEZS_TRUST_PROXY").ok().as_deref() == Some("1"),
         })?;
-        let tickets = TicketV2::new(
-            &std::env::var("SEZS_EVENT_ID").unwrap_or_else(|_| DEFAULT_EVENT.into()),
-            Some(state_dir.clone()),
-        );
+        let policy = Arc::new(PaymentPolicy::from_env()?);
+        println!("sezs-server: {}", policy.summary());
+        policy.oracle.spawn_refresh();
+        let tickets = TicketSet::from_env(&state_dir, policy)?;
+        println!("sezs-server: events {}", tickets.ids().join(","));
         Ok(Self {
             session: Arc::new(session),
             tickets: Arc::new(tickets),
             door: Arc::new(Door::new()),
             email: email_from_env(&state_dir)?,
             payroll: Some(Arc::new(payroll_from_env(&state_dir)?)),
+            watcher: WatcherToken::from_env()?.map(Arc::new),
         })
     }
 
     pub fn new_for_tests(session: SessionService, tickets: TicketV2) -> Self {
+        Self::new_for_tests_events(session, TicketSet::single(tickets))
+    }
+
+    /// Several events behind one API (multi-event tests).
+    pub fn new_for_tests_events(session: SessionService, tickets: TicketSet) -> Self {
         Self {
             session: Arc::new(session),
             tickets: Arc::new(tickets),
             door: Arc::new(Door::new()),
             email: None,
             payroll: None,
+            watcher: None,
         }
+    }
+
+    /// Open the payment watcher channel with this bearer token (tests; production
+    /// reads `SEZS_WATCHER_TOKEN_FILE`).
+    pub fn with_watcher_token(mut self, token: &str) -> Self {
+        self.watcher = Some(Arc::new(WatcherToken::new(token).expect("watcher token")));
+        self
     }
 
     /// Attach email auth for tests or an explicit enable path. Production
@@ -112,7 +131,12 @@ impl SezsApp {
         self.door.clone()
     }
 
+    /// The first (or only) event.
     pub fn tickets(&self) -> Arc<TicketV2> {
+        self.tickets.default_event()
+    }
+
+    pub fn ticket_set(&self) -> Arc<TicketSet> {
         self.tickets.clone()
     }
 }
@@ -178,10 +202,11 @@ impl SezsService for SezsApp {
 
 struct Handles {
     session: Arc<SessionService>,
-    tickets: Arc<TicketV2>,
+    tickets: Arc<TicketSet>,
     door: Arc<Door>,
     email: Option<Arc<EmailAuth>>,
     payroll: Option<Arc<PayrollService>>,
+    watcher: Option<Arc<WatcherToken>>,
 }
 
 impl SezsApp {
@@ -192,6 +217,7 @@ impl SezsApp {
             door: self.door.clone(),
             email: self.email.clone(),
             payroll: self.payroll.clone(),
+            watcher: self.watcher.clone(),
         }
     }
 }
@@ -277,6 +303,15 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
         format!("/sezs{path}")
     };
     let now = now_ms();
+    // Payment status is set only by the payment watcher (SEZS-0010: the
+    // browser must not assert payment). Without the watcher's token on a
+    // direct loopback call these routes do not exist.
+    if method == Method::POST && matches!(full.as_str(), "/sezs/v2/paid" | "/sezs/v2/seen") {
+        let ok = h.watcher.as_ref().map(|w| w.authorizes(&headers)).unwrap_or(false);
+        if !ok {
+            return json_response(404, serde_json::json!({"ok": false, "error": "not_found"}), vec![]);
+        }
+    }
     // Door authority is server-derived from the session cookie; a request
     // header never grants it (the removed Node desk's `canDoor`).
     let role = if matches!(
@@ -288,9 +323,54 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
     } else {
         "guest"
     };
+    // Pick the event this request is about (one tree per event, B5).
+    let qparam = |k: &str| -> Option<String> {
+        query
+            .split('&')
+            .find_map(|p| p.strip_prefix(k).and_then(|r| r.strip_prefix('=')).map(|s| s.to_string()))
+    };
+    let set = &h.tickets;
+    let by_c = |c: &str| set.by_commitment(c).unwrap_or_else(|| set.default_event());
+    let t: Arc<TicketV2> = match (method.as_str(), full.as_str()) {
+        ("POST", "/sezs/v2/invoice") => match body.get("eventId").and_then(|v| v.as_str()) {
+            Some(id) => match set.by_event(id) {
+                Some(t) => t,
+                None => {
+                    return json_response(400, serde_json::json!({"ok": false, "error": "wrong_event"}), vec![])
+                }
+            },
+            None if set.is_multi() => {
+                return json_response(400, serde_json::json!({"ok": false, "error": "event_required", "events": set.ids()}), vec![])
+            }
+            None => set.default_event(),
+        },
+        ("GET", "/sezs/v2/leaves") => match qparam("eventId").or_else(|| qparam("event")) {
+            Some(id) => match set.by_event(&id) {
+                Some(t) => t,
+                None => {
+                    return json_response(400, serde_json::json!({"ok": false, "error": "wrong_event"}), vec![])
+                }
+            },
+            None => set.default_event(),
+        },
+        ("GET", "/sezs/v2/envelope") => qparam("invoice")
+            .and_then(|id| set.by_invoice(&id))
+            .unwrap_or_else(|| set.default_event()),
+        ("POST", "/sezs/v2/envelope") => body
+            .get("invoiceId")
+            .and_then(|v| v.as_str())
+            .and_then(|id| set.by_invoice(id))
+            .unwrap_or_else(|| set.default_event()),
+        ("GET", "/sezs/v2/paid") => by_c(&qparam("commitment").unwrap_or_default()),
+        _ => by_c(
+            body.get("commitment")
+                .and_then(|v| v.as_str())
+                .unwrap_or(""),
+        ),
+    };
     let out = match (method.as_str(), full.as_str()) {
         ("POST", "/sezs/v2/invoice") => {
-            let r = h.tickets.issue_invoice(&body, now);
+            let r = t.issue_invoice(&body, now);
             if r.get("ok").and_then(|v| v.as_bool()) == Some(true) {
                 if let Some(c) = r
                     .get("invoice")
@@ -302,21 +382,25 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
             }
             r
         }
-        ("GET", "/sezs/v2/leaves") => h.tickets.leaves(),
+        ("GET", "/sezs/v2/leaves") => {
+            let mut v = t.leaves();
+            v["events"] = serde_json::json!(set.ids());
+            v
+        },
         ("GET", "/sezs/v2/envelope") => {
             let id = query
                 .split('&')
                 .find_map(|p| p.strip_prefix("invoice="))
                 .unwrap_or("");
-            h.tickets.get_envelopes(id)
+            t.get_envelopes(id)
         }
-        ("POST", "/sezs/v2/envelope") => h.tickets.put_envelope(&body, now),
+        ("POST", "/sezs/v2/envelope") => t.put_envelope(&body, now),
         ("GET", "/sezs/v2/paid") => {
             let c = query
                 .split('&')
                 .find_map(|p| p.strip_prefix("commitment="))
                 .unwrap_or("");
-            match h.tickets.invoice_by_commitment(c) {
+            match t.invoice_by_commitment(c) {
                 Some(inv) => {
                     serde_json::json!({"ok": true, "status": inv.status, "commitment": inv.commitment})
                 }
@@ -328,7 +412,7 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
                 .get("commitment")
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            h.tickets.mark_seen(
+            t.mark_seen(
                 c,
                 body.get("txid").and_then(|v| v.as_str()),
                 body.get("rail").and_then(|v| v.as_str()),
@@ -336,8 +420,25 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
             )
         }
         ("POST", "/sezs/v2/paid") => {
-            let r = h.tickets.ingest_paid_leaf(&body, now);
-            if r.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+            // The watcher reports zatoshis; cents-only reports are lab tooling.
+            let (r, newly_paid) = if let Some(zat) = body.get("amountZat").and_then(|v| v.as_u64()) {
+                let r = t.record_zec_payment(
+                    body.get("commitment").and_then(|v| v.as_str()).unwrap_or(""),
+                    body.get("txid").and_then(|v| v.as_str()).unwrap_or(""),
+                    zat,
+                    body.get("height").and_then(|v| v.as_i64()),
+                    now,
+                );
+                let paid = r.get("paid").and_then(|v| v.as_bool()) == Some(true);
+                (r, paid)
+            } else if t.policy().is_production() {
+                (serde_json::json!({"ok": false, "error": "amount_zat_required"}), false)
+            } else {
+                let r = t.ingest_paid_leaf(&body, now);
+                let ok = r.get("ok").and_then(|v| v.as_bool()) == Some(true);
+                (r, ok)
+            };
+            if newly_paid {
                 if let Some(c) = body.get("commitment").and_then(|v| v.as_str()) {
                     h.door.on_paid(c);
                 }
@@ -350,7 +451,7 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
             let token = body.get("refundToken").and_then(|v| v.as_str()).unwrap_or("");
-            let Some(inv) = h.tickets.invoice_by_commitment(c) else {
+            let Some(inv) = t.invoice_by_commitment(c) else {
                 return json_response(400, serde_json::json!({"ok": false, "error": "no_payment"}), vec![]);
             };
             if inv.status == "paid" {
@@ -358,12 +459,12 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
                 // fee cannot be avoided by cancelling it.
                 return json_response(400, serde_json::json!({"ok": false, "error": "use_refund"}), vec![]);
             }
-            if !h.tickets.refund_token_ok(c, token) {
+            if !t.refund_token_ok(c, token) {
                 return json_response(400, serde_json::json!({"ok": false, "error": "not_owner"}), vec![]);
             }
             match h.door.cancel(c) {
                 Ok(()) => {
-                    let _ = h.tickets.void_invoice(&inv.id);
+                    let _ = t.void_invoice(&inv.id);
                     serde_json::json!({"ok": true, "cancelled": true, "p3": h.door.p3()})
                 }
                 Err(e) => serde_json::json!({"ok": false, "error": e}),
@@ -375,7 +476,7 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
             let token = body.get("refundToken").and_then(|v| v.as_str()).unwrap_or("");
-            let Some(inv) = h.tickets.invoice_by_commitment(c) else {
+            let Some(inv) = t.invoice_by_commitment(c) else {
                 let already = h.door.refunded(c);
                 let error = if already { "already_refunded" } else { "no_payment" };
                 return json_response(if already { 409 } else { 400 }, serde_json::json!({"ok": false, "error": error}), vec![]);
@@ -383,13 +484,13 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
             if inv.status != "paid" {
                 return json_response(400, serde_json::json!({"ok": false, "error": "not_paid"}), vec![]);
             }
-            if !h.tickets.refund_token_ok(c, token) {
+            if !t.refund_token_ok(c, token) {
                 return json_response(400, serde_json::json!({"ok": false, "error": "not_owner"}), vec![]);
             }
             match h.door.refund(c) {
                 Ok(()) => {
                     let (refund_cents, fee_cents) = crate::ticketing::v2::refund_split(inv.amount_cents);
-                    let _ = h.tickets.void_invoice(&inv.id);
+                    let _ = t.void_invoice(&inv.id);
                     serde_json::json!({
                         "ok": true,
                         "refunded": true,
@@ -425,6 +526,9 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
                 "ok": true,
                 "service": "sezs-ticketing",
                 "suite": crate::ticketing::SUITE,
+                // Prices, rails and network; never the destination.
+                "payments": t.policy().to_json(),
+                "events": set.ids(),
             });
             for (field, var) in [
                 ("domain", "SEZS_EVENT_DOMAIN"),
@@ -457,6 +561,10 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
 }
 
 async fn pay_dispatch(req: Request) -> Response {
+    // EVM / hash-market pay rails are lab-only; production is ZEC-only.
+    if std::env::var("SEZS_ENV").ok().as_deref() == Some("production") {
+        return json_response(404, serde_json::json!({"ok": false, "error": "not_found"}), vec![]);
+    }
     let method = req.method().as_str().to_string();
     let path = req
         .uri()

@@ -343,8 +343,16 @@ async fn usher_session_is_refused_payroll_but_admits_at_the_door() {
     )
     .await;
     let cents = iv["invoice"]["amountCents"].as_i64().unwrap();
-    let (_, pv) = call(&client, &base, "POST", "/sezs/v2/paid",
-        &json!({"commitment": c, "txid": "tx-door", "rail": "zec", "height": 1, "amountCents": cents}), None, None).await;
+    let pv: Value = client
+        .post(format!("{base}/sezs/v2/paid"))
+        .header("authorization", format!("Bearer {WATCHER_TOKEN}"))
+        .json(&json!({"commitment": c, "txid": "tx-door", "rail": "zec", "height": 1, "amountCents": cents}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
     assert_eq!(pv["ok"], true, "{pv}");
 
     // The header alone, or on a guest session, does not make an usher.

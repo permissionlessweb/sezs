@@ -37,6 +37,7 @@ import {
 } from '../pay/checkoutStatus'
 import type { InfoFact } from '../ui/InfoPane'
 import { startVisibleInterval } from '../query/visibility'
+import { zecNetwork } from '../pay/network'
 
 const usd = (c: number) => `$${(c / 100).toFixed(2)}`
 
@@ -46,13 +47,18 @@ export const SHIELDED_FACTS = (rail: RailId, price: string): InfoFact[] => [
   { label: 'Price', value: `${price} · 50% off list` },
   {
     label: 'Network',
-    value: 'No mainnet address is quoted from this page.',
+    value:
+      zecNetwork() === 'main'
+        ? 'Zcash mainnet. Pay the exact ZEC amount in the URI before the quote expires.'
+        : 'No mainnet address is quoted from this page.',
   },
   {
     label: 'Quote',
     value:
       rail === 'zec'
-        ? 'A URI on screen is not paid. Open it in Zafu, or scan the QR. Do not send real funds.'
+        ? zecNetwork() === 'main'
+          ? 'A URI on screen is not paid. Open it in your Zcash wallet, or scan the QR; the ticket counts once the payment is confirmed on chain.'
+          : 'A URI on screen is not paid. Open it in Zafu, or scan the QR. Do not send real funds.'
         : 'A destination on screen is not paid. Do not send real funds.',
   },
   {

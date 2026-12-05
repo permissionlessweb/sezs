@@ -105,8 +105,11 @@ pub fn live_role_app(dir: &TempDir, lcd: &str, contracts: &[&str]) -> SezsApp {
     })
     .expect("session");
     let tickets = TicketV2::new(DEFAULT_EVENT, Some(dir.path().to_path_buf()));
-    SezsApp::new_for_tests(session, tickets)
+    SezsApp::new_for_tests(session, tickets).with_watcher_token(WATCHER_TOKEN)
 }
+
+/// Bearer token the test apps accept on the payment watcher channel.
+pub const WATCHER_TOKEN: &str = "test-watcher-token-0123456789abcdef";
 
 pub async fn spawn_with_payroll(app: SezsApp, payroll: PayrollService) -> SpawnedSezs {
     spawn_sezs_http("127.0.0.1", 0, app.with_payroll(payroll))

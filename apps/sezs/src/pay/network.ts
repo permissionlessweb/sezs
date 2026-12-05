@@ -63,6 +63,27 @@ export const zecUriLabOk = (uri: string): boolean => {
   return false
 }
 
+/**
+ * ZEC network this build checks invoices against. Lab (regtest/testnet) unless the
+ * build sets NEXT_PUBLIC_SEZS_ZEC_NETWORK=main, which pairs with a sezs-server running
+ * SEZS_ENV=production (ZEC-only, mainnet, quoted amounts, watcher-confirmed).
+ */
+export const zecNetwork = (): 'main' | 'lab' =>
+  typeof process !== 'undefined' && process.env.NEXT_PUBLIC_SEZS_ZEC_NETWORK === 'main' ? 'main' : 'lab'
+
+/** Mainnet ZIP-321 URI: a shielded unified (u1) or Sapling (zs1) address, nothing lab-shaped. */
+export const zecUriMainnetOk = (uri: string): boolean => {
+  const s = uri.trim()
+  if (!s.startsWith('zcash:') || s.startsWith('zcash://')) return false
+  const addr = s.slice('zcash:'.length).split('?')[0] || ''
+  if (/labonly|regtest|test1/i.test(addr)) return false
+  return /^(u1|zs1)[02-9ac-hj-np-z]{60,}$/.test(addr)
+}
+
+/** Invoice URI check for this build's network. */
+export const zecUriOk = (uri: string, network: 'main' | 'lab' = zecNetwork()): boolean =>
+  network === 'main' ? zecUriMainnetOk(uri) : zecUriLabOk(uri)
+
 export const evmDestOk = (dest: string): boolean => {
   const s = dest.trim()
   return (
