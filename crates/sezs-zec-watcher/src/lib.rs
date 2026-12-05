@@ -10,5 +10,6 @@
 
 pub mod config;
 pub mod memo;
+pub mod params;
 pub mod report;
 pub mod scan;

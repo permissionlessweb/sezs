@@ -25,15 +25,18 @@ use zcash_client_backend::proto::service::{
 use zcash_client_sqlite::{util::SystemClock, wallet::init::init_wallet_db, WalletDb};
 use zcash_keys::keys::UnifiedFullViewingKey;
 use zcash_primitives::transaction::{Transaction, TxId};
+use crate::params::WatchParams;
 use zcash_protocol::consensus::{BlockHeight, BranchId, Network};
 
-pub type Db = WalletDb<rusqlite::Connection, Network, SystemClock, UnwrapErr<SysRng>>;
+pub type Db = WalletDb<rusqlite::Connection, WatchParams, SystemClock, UnwrapErr<SysRng>>;
 pub type Client = CompactTxStreamerClient<Channel>;
 
-pub fn params(net: Net) -> Network {
+pub fn params(net: Net) -> WatchParams {
     match net {
-        Net::Main => Network::MainNetwork,
-        Net::Test => Network::TestNetwork,
+        Net::Main => WatchParams::Std(Network::MainNetwork),
+        Net::Test => WatchParams::Std(Network::TestNetwork),
+        #[cfg(feature = "regtest")]
+        Net::Regtest => WatchParams::Regtest(crate::params::regtest()),
     }
 }
 
@@ -57,12 +60,21 @@ pub async fn connect(url: &str) -> Result<Client> {
 /// The server must serve the chain we expect (lightwalletd says "main"/"test").
 pub async fn check_chain(client: &mut Client, net: Net) -> Result<u32> {
     let info = client.get_lightd_info(service::Empty {}).await?.into_inner();
+    let ok = match net {
+        Net::Main => info.chain_name == "main",
+        Net::Test => info.chain_name == "test",
+        // zakurad reports its regtest chain as "test"; the URL is loopback-only (config).
+        #[cfg(feature = "regtest")]
+        Net::Regtest => info.chain_name == "regtest" || info.chain_name == "test",
+    };
     let want = match net {
         Net::Main => "main",
         Net::Test => "test",
+        #[cfg(feature = "regtest")]
+        Net::Regtest => "regtest",
     };
     ensure!(
-        info.chain_name == want,
+        ok,
         "lightwalletd serves chain {:?}, expected {want}",
         info.chain_name
     );
@@ -92,6 +104,8 @@ pub fn parse_ufvk(s: &str, net: Net) -> Result<UnifiedFullViewingKey> {
             match net {
                 Net::Main => "mainnet",
                 Net::Test => "testnet",
+                #[cfg(feature = "regtest")]
+                Net::Regtest => "regtest",
             }
         )
     })
@@ -210,7 +224,7 @@ impl BlockCache for MemCache {
 
 async fn fetch_tx(
     client: &mut Client,
-    net: Network,
+    net: WatchParams,
     tip: BlockHeight,
     txid: TxId,
 ) -> Result<Option<(Transaction, Option<BlockHeight>)>> {
@@ -230,7 +244,7 @@ async fn fetch_tx(
 }
 
 /// Fetch full transactions the scan flagged, so their memos are stored.
-pub async fn enhance(client: &mut Client, db: &mut Db, net: Network) -> Result<()> {
+pub async fn enhance(client: &mut Client, db: &mut Db, net: WatchParams) -> Result<()> {
     let Some(tip) = db.chain_height().map_err(|e| anyhow!("{e}"))? else {
         return Ok(());
     };
@@ -393,7 +407,7 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("wallet.sqlite");
         let _ = std::fs::remove_file(&path);
-        let mut db = WalletDb::for_path(&path, Network::MainNetwork, SystemClock, UnwrapErr(SysRng)).unwrap();
+        let mut db = WalletDb::for_path(&path, params(Net::Main), SystemClock, UnwrapErr(SysRng)).unwrap();
         init_wallet_db(&mut db, None).unwrap();
         let conn = rusqlite::Connection::open(&path).unwrap();
         assert!(hits_from(&conn, 3_000_000, 3).unwrap().is_empty());

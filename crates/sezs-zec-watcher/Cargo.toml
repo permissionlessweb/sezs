@@ -6,6 +6,26 @@ publish = false
 license = "BSD-3-Clause"
 description = "SEZS ticket payment watcher: scans Zcash mainnet with a full viewing key (view-only) and reports memo-matched payments to sezs-server on loopback."
 
+# `regtest` is for the ephemeral e2e env only (scripts/e2e/env.sh). Production
+# builds leave it off, so they cannot scan anything but mainnet/testnet. It
+# also builds `sezs-zec-regtest-wallet`, the env's buyer wallet (spending keys,
+# real Orchard proofs, broadcast over lightwalletd).
+[features]
+regtest = [
+    "dep:zcash_proofs",
+    "dep:secrecy",
+    "dep:zip32",
+    "zcash_client_backend/transparent-inputs",
+    "zcash_client_sqlite/transparent-inputs",
+    "zcash_keys/transparent-inputs",
+    "zcash_protocol/local-consensus",
+]
+
+[[bin]]
+name = "sezs-zec-regtest-wallet"
+path = "src/bin/regtest_wallet.rs"
+required-features = ["regtest"]
+
 # Own workspace: the Zcash wallet stack stays out of the server's lockfile.
 [workspace]
 
@@ -27,6 +47,9 @@ zcash_keys = { version = "0.17", features = ["orchard", "sapling"] }
 zcash_primitives = "0.31"
 zcash_protocol = "0.11"
 zeroize = "1"
+zcash_proofs = { version = "0.31", optional = true, default-features = false, features = ["bundled-prover", "multicore"] }
+secrecy = { version = "0.8", optional = true }
+zip32 = { version = "0.3", optional = true }
 
 [dev-dependencies]
 tempfile = "3"

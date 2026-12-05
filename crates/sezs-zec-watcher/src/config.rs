@@ -13,6 +13,9 @@ pub const DEFAULT_SERVER: &str = "http://127.0.0.1:3058";
 pub enum Net {
     Main,
     Test,
+    /// Local regtest chain (e2e env only; needs the `regtest` build feature).
+    #[cfg(feature = "regtest")]
+    Regtest,
 }
 
 #[derive(Debug, Clone)]
@@ -96,6 +99,10 @@ impl Config {
         let network = match env_or("SEZS_ZEC_NETWORK", "main").as_str() {
             "main" | "mainnet" => Net::Main,
             "test" | "testnet" => Net::Test,
+            #[cfg(feature = "regtest")]
+            "regtest" => Net::Regtest,
+            #[cfg(not(feature = "regtest"))]
+            "regtest" => bail!("this sezs-zec-watcher build has no regtest support (build with --features regtest for the e2e env)"),
             other => bail!("SEZS_ZEC_NETWORK must be main or test, not {other}"),
         };
         let lightwalletd = env_or("SEZS_ZEC_LIGHTWALLETD", "");
@@ -103,6 +110,12 @@ impl Config {
             !lightwalletd.is_empty(),
             "SEZS_ZEC_LIGHTWALLETD is required (e.g. https://<host>:443 or http://127.0.0.1:9067)"
         );
+        #[cfg(feature = "regtest")]
+        if network == Net::Regtest {
+            // A regtest chain only ever runs on this machine.
+            check_loopback(&lightwalletd)
+                .map_err(|_| anyhow::anyhow!("regtest lightwalletd must be http://127.0.0.1:<port>"))?;
+        }
         let server = env_or("SEZS_SERVER_URL", DEFAULT_SERVER);
         check_loopback(&server)?;
         let min_conf: u32 = env_or("SEZS_ZEC_MIN_CONF", "3")
