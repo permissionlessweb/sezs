@@ -64,14 +64,26 @@ const invoice = (commitment, extra = {}) =>
     ...extra,
   })
 
+// Only the payment watcher may report a payment (bearer token, loopback).
+// The e2e env (scripts/e2e/env.sh) hands its own throwaway token to the suite.
+const watcherAuth = (() => {
+  const f = process.env.SEZS_E2E_WATCHER_TOKEN_FILE
+  if (!f) return {}
+  return { authorization: `Bearer ${readFileSync(f, 'utf8').trim()}` }
+})()
+
 const pay = (commitment, txid) =>
-  post('/sezs/v2/paid', {
-    commitment,
-    txid,
-    rail: 'zec',
-    height: 1,
-    amountCents: 2000,
-  })
+  post(
+    '/sezs/v2/paid',
+    {
+      commitment,
+      txid,
+      rail: 'zec',
+      height: 1,
+      amountCents: 2000,
+    },
+    watcherAuth,
+  )
 
 test('the backend answers as one service surface', async () => {
   const health = await get('/sezs/session/health')
@@ -298,7 +310,7 @@ test('an usher session admits a paid ticket exactly once (P1)', async (t) => {
  * SEZS_E2E_EMAIL_OUTBOX at the sink directory.
  */
 const outbox = process.env.SEZS_E2E_EMAIL_OUTBOX || ''
-const CSRF = { 'x-sezs-csrf': '1', origin: 'http://127.0.0.1:3051' }
+const CSRF = { 'x-sezs-csrf': '1', origin: new URL(process.env.SEZS_APP || 'http://127.0.0.1:3051').origin }
 
 const readCode = (email) => {
   for (const name of readdirSync(outbox).sort().reverse()) {

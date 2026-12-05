@@ -1,0 +1,10 @@
+{
+  "name": "@sezs/e2e-recorder",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Playwright recorder for SEZS walkthrough scenarios against the ephemeral e2e env (scripts/e2e/env.sh). Not part of the root pnpm workspace.",
+  "type": "module",
+  "dependencies": {
+    "playwright-core": "1.62.1"
+  }
+}
