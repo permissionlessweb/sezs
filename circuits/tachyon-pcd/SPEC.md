@@ -77,11 +77,13 @@ Measured 2026-12-05 (M1 Pro, 10 threads, load about 5; see bench-results.md):
 | Compressed epoch proof | 6,208 bytes |
 | **Uncompressed seed PCD (what the usher needs to fuse)** | **34,081,184 bytes** |
 
-**Transport finding.** Ragu fuses uncompressed PCDs. A guest's seed is about 34 MB uncompressed, so handing it to an usher over
-Bluetooth is impractical. A compressed proof is about 6 KB, but I did not find a way in Ragu's public API to fuse a compressed
-proof (**unverified**; needs a Ragu specialist). Until that is solved, the usher would verify each guest's compressed proof and
-only the usher-side batch (Accept/Merge/Seal over usher-held PCDs) is real PCD. That weakens "the guest proves once and the usher
-folds it in" and is the top open question for this track.
+**Transport finding.** Ragu fuses uncompressed PCDs, and a guest's seed is about 34 MB uncompressed: far too big for the
+Bluetooth hop to the usher. Ragu has the fix upstream: `Application::decompress` (ragu `crates/ragu_pcd/src/decompress/prover.rs:499`,
+module doc in `decompress/mod.rs`) verifies a *compressed* wallet proof inside a fresh accumulator proof that a later `fuse` can take
+as a child. So the intended flow is: the guest compresses its seed (compressed proofs are about 6 KB; the epoch proof measured
+6,208 bytes, the compressed seed was not measured separately), sends that over Bluetooth, and the usher decompresses then fuses.
+That needs an app built with Ragu's `Aggregator` profile, which upstream marks unaudited. **Not implemented here**: this crate
+fuses the uncompressed seed directly. It is the first job for a Ragu specialist.
 
 Break-even on chain: one epoch verify (69 ms) is cheaper than per-guest Halo2 verifies (1.96 ms each) once an epoch holds more than
 about 35 guests, if a Ragu verifier existed on chain.
@@ -93,6 +95,7 @@ about 35 guests, if a Ragu verifier existed on chain.
 | RedPallas `rk` consent | **stubbed**: replaced by `ck = P(CONSENT, s, domain)`. Matches the design doc's "signature of knowledge" direction (section 7.1) but is not reviewed. Decision: Bonsai PQ signature vs one-time key. |
 | On-chain verifier | **missing**: no CosmWasm host function verifies Ragu proofs. Gas unknown. |
 | Multiset (tachygram) accumulator | **stubbed** by the ordered tree |
+| Guest-side compress + usher `decompress` (Aggregator profile) | **not implemented**; needed for the Bluetooth hop (see 6) |
 | Rotation step (`sezs_rotate_v1` relation) | not written; one more Poseidon plus `sku` equality in `GuestSeed` |
 | Depths 16 and 20 | not run; the tree is fixed at depth 10 to match production |
 | Phone/wasm timings | not run |
