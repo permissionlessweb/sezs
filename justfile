@@ -285,6 +285,22 @@ e2e-full:
 e2e-strict profile="mock":
     SEZS_E2E_STRICT=1 bash "{{root}}/scripts/e2e/run.sh" "{{profile}}"
 
+# Ephemeral full env (docs/E2E-ENV.md): one stack for tests and recordings.
+e2e-up:
+    bash "{{root}}/scripts/e2e/env.sh" up
+
+e2e-test:
+    bash "{{root}}/scripts/e2e/env.sh" test
+
+e2e-record *scenarios:
+    bash "{{root}}/scripts/e2e/env.sh" record {{scenarios}}
+
+e2e-down:
+    bash "{{root}}/scripts/e2e/env.sh" down
+
+e2e-env:
+    bash "{{root}}/scripts/e2e/env.sh" all
+
 # ---------------------------------------------------------------------------
 # Optional narration / studio / walkthroughs (local only)
 # ---------------------------------------------------------------------------
