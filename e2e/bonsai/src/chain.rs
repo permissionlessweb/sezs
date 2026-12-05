@@ -323,10 +323,16 @@ pub fn export_secp(terpd: &str, home: &str, name: &str) -> Result<(String, Signi
 }
 
 pub fn add_authenticator(sender: &str, contract: &str, public_key: &[u8; PUBLIC_KEY_LEN]) -> Any {
-    // Raw 40-byte key, the same encoding terp-ed25519 uses for authenticator_params.
+    // CosmwasmAuthenticator requires params to be a JSON object. The 40-byte
+    // key is the `pubkey` field. The outer field is `[]byte`, so that object
+    // is base64.
+    let inner = serde_json::to_vec(&serde_json::json!({
+        "pubkey": base64::engine::general_purpose::STANDARD.encode(public_key),
+    }))
+    .expect("params json");
     let init = serde_json::json!({
         "contract": contract,
-        "params": base64::engine::general_purpose::STANDARD.encode(public_key),
+        "params": base64::engine::general_purpose::STANDARD.encode(inner),
     });
     let init_bytes = serde_json::to_vec(&init).expect("init json");
     let mut value = Vec::new();
