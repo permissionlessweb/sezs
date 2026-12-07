@@ -19,6 +19,10 @@ sezs-circuits-bench-report = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
+# Local host branch. The cryptographic accept calls this package; it is not a
+# crates.io dependency. Layout: sibling worktree of this circuits checkout.
+zk-cosmwasm-hosts = { path = "../../../terp-core-ligerito-host/crates/cosmwasm/packages/zk-hosts" }
+zk-cosmwasm = { path = "../../../terp-core-ligerito-host/crates/cosmwasm/packages/zk" }
 
 [[bin]]
 name = "ligerito-tree-report"

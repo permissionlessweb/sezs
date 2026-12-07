@@ -26,6 +26,8 @@ sezs-circuits-bench-report = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
+# Local host branch. Compressed verify only. Layout: sibling worktree.
+cosmwasm-crypto = { path = "../../../terp-core-ragu-host/crates/cosmwasm/packages/crypto", features = ["ragu"] }
 
 [[bin]]
 name = "tachyon-pcd-report"
