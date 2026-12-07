@@ -102,5 +102,5 @@
     "F3 prepay: ZEC watcher is not called; prepay stays blocked",
     "F4 MeshCore: design note only"
   ],
-  "notes": "Deliverables 2 and 3 are on feat/relay-sim@6fe85ba. Deliverable 1 simulation numbers are unchanged. Local loopback check-in passed. Bluetooth scan/connect is blocked because the controller is Off, even though the probe lists a CoreBluetooth adapter. Chain submission is blocked. Review is requested once, after this result file, covering both stages. Nothing was pushed. head is the implementation commit. This result file is committed after it."
+  "notes": "Deliverables 2 and 3 are on feat/relay-sim@6fe85ba. Deliverable 1 simulation numbers are unchanged. Local loopback check-in passed. Bluetooth scan/connect is blocked because the controller is Off, even though the probe lists a CoreBluetooth adapter. Chain submission is blocked. Two impl comments are on t_6d30a75f. request-review was refused because the card is still triage, not running/ready. The card was not promoted, not forced, and not assigned. Nothing was pushed. head is the implementation commit. This result file is committed after it."
 }
