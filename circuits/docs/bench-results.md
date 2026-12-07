@@ -8,6 +8,7 @@ Ratios are against `baseline-halo2` (the production `sezs_consume_v2` circuit). 
 | Variant | Status | System | Statement | Size | Setup ms | Prove ms | Prove 1T ms | Verify ms | Proof bytes | Prove peak RSS MiB | Prove vs base | Verify vs base | Size vs base |
 |---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `baseline-halo2` | baseline | Halo2 IPA, Pasta (zakura-halo2-proofs 5.0.0-rc.3 @ permissionlessweb/common 5df5158) | membership + nullifier + RedPallas rk (sezs_consume_v2) | k=11 (2048 rows, 1024 used), 10 advice / 20 fixed cols, deg 9 | 466 | 250 | 727 | 4.04 | 4192 | 71.00 | 1.00× | 1.00× | 1.00× |
+| `ligerito-rotko` | prototype | rotkonetworks/ligerito @ 88edd7bb9526 (GF(2^32) coefficients, GF(2^128) sumcheck, BLAKE3 transcript) | PCS opening of the public ticket words only; the BLAKE3 membership relation is not constrained | config 12, 36 public words, 4 eval rounds, 148 queries | 1.14 | 13.25 | 16.42 | 1.49 | 35754 | 4.20 | 0.05× | 0.37× | 8.53× |
 | `ligerito-tree` | prototype | Ligerito PCS + GF(2) R1CS (Succinct Flock @ b684b12) | membership (private index) + nullifier + consent-key commitment | 14 BLAKE3 rows + 10 swap rows (2^8 row slots) | 2050 | 18.56 | 50.52 | 6.29 | 116547 | 712 | 0.07× | 1.56× | 27.80× |
 | `tachyon-pcd` | prototype | Ragu PCD (Halo-style accumulation, Pasta) @ tachyon-zcash/ragu 7d0ede8 | guest seed: membership + nullifier + consent-key commitment; usher fuses; compressed epoch verified | WalletRank (R = 14), header 5 Fp | 2531 | 2220 | 3616 | 96.24 | 6208 | 315 | 8.87× | 23.82× | 1.48× |
 | `tachyon-pcd-blake3` | prototype | Ligerito guest proof (Flock @ b684b12) + native BLAKE3 epoch fold | BLAKE3 membership + nullifier + Bonsai consent binding; usher accepts only a verified guest; event runtime folds nullifiers | one Ligerito guest proof; epoch fold is not a second proof | n/a | 2028 | n/a | 838 | 116547 | n/a | 8.10× | 207.30× | 27.80× |
@@ -35,6 +36,28 @@ Ratios are against `baseline-halo2` (the production `sezs_consume_v2` circuit). 
   - Prove peak RSS is a child process that runs keygen then three proofs; it includes params + proving key.
   - Verify is native `verify_proof` (SingleVerifier, Blake2b transcript), the same call the zk-wasmvm host makes.
   - native_tree_2_16_ms and native_tree_2_20_ms are full Poseidon trees (p2 parent, power-of-two leaves). The proof circuit stays at production depth 10; sezs-ticket-v2 is not widened.
+
+### `ligerito-rotko`
+
+- Hash: native BLAKE3 compression, QMDB flags 27 for nodes; the proof does not check these hashes
+- Capacity: depth 10 statement packed into a 2^12 coefficient polynomial
+- Samples: 5 (median), threads: 10
+- Machine: Apple M1 Pro, 10 threads, Darwin arm64
+- Measured: 2026-12-07T06:10:03Z
+- Extra measurements:
+  - `public_statement_bytes`: 144
+  - `raw20_proof_bytes`: 152106
+  - `raw20_prove_ms`: 306.917
+  - `raw20_prove_peak_rss_mb`: 31.8
+  - `raw20_verify_ms`: 6.038
+  - `structured_proof_bytes`: 33312
+- Notes:
+  - Pinned checkout: ~/abstract/_agent-tmp/circuits-refs/ligerito detached at 88edd7bb95267aaf149d74493e6f0bb921e71313. Not a fork.
+  - Headline prove/verify/size is hardcoded_config_12 (2^12). raw20_* is one 2^20 commitment with no evaluation claims, the shape upstream benches. It is not a ticket proof.
+  - The verifier supplies the 36 public words. A flipped root word fails. Nothing in the proof checks that those words are the BLAKE3 image of the private coefficients.
+  - Flock Ligerito @ b684b12 (ligerito-tree, and the BitZ F2^128 plan) is a different proof: R1CS over GF(2) with an F2^128 PCS. This crate does not produce R1csProofCircuitMerged and does not fit the footer host.
+  - RAYON_NUM_THREADS=1 is the 1T sample. The library builds its own rayon pool; the env var applies only if that pool reads it.
+  - hardware-accel is off. rustc 1.97.1 rejects #[inline(always)] on #[target_feature] in ligerito-binary-fields neon.rs at this pin, so these times are the portable field backend, not NEON.
 
 ### `ligerito-tree`
 

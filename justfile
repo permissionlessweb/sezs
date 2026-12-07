@@ -206,11 +206,12 @@ circuits-bench *variants:
     set -euo pipefail
     cd "{{root}}/circuits"
     want="{{variants}}"
-    [[ -z "$want" ]] && want="baseline-halo2 ligerito-tree tachyon-pcd tachyon-pcd-blake3"
+    [[ -z "$want" ]] && want="baseline-halo2 ligerito-tree ligerito-rotko tachyon-pcd tachyon-pcd-blake3"
     for v in $want; do
       case "$v" in
         baseline-halo2) pkg=sezs-circuit-baseline-halo2 ;;
         ligerito-tree)  pkg=sezs-circuit-ligerito-tree ;;
+        ligerito-rotko) pkg=sezs-circuit-ligerito-rotko ;;
         tachyon-pcd)    pkg=sezs-circuit-tachyon-pcd ;;
         tachyon-pcd-blake3) pkg=sezs-circuit-tachyon-pcd-blake3 ;;
         *) echo "unknown variant: $v" >&2; exit 2 ;;

@@ -1,0 +1,35 @@
+{
+  "variant": "ligerito-rotko",
+  "status": "prototype",
+  "system": "rotkonetworks/ligerito @ 88edd7bb9526 (GF(2^32) coefficients, GF(2^128) sumcheck, BLAKE3 transcript)",
+  "statement": "PCS opening of the public ticket words only; the BLAKE3 membership relation is not constrained",
+  "hash": "native BLAKE3 compression, QMDB flags 27 for nodes; the proof does not check these hashes",
+  "capacity": "depth 10 statement packed into a 2^12 coefficient polynomial",
+  "size": "config 12, 36 public words, 4 eval rounds, 148 queries",
+  "setup_ms": 1.141,
+  "prove_ms": 13.25,
+  "prove_1t_ms": 16.418,
+  "verify_ms": 1.485,
+  "proof_bytes": 35754,
+  "prove_peak_rss_mb": 4.2,
+  "samples": 5,
+  "threads": 10,
+  "machine": "Apple M1 Pro, 10 threads, Darwin arm64",
+  "measured_at": "2026-12-07T06:10:03Z",
+  "notes": [
+    "Pinned checkout: ~/abstract/_agent-tmp/circuits-refs/ligerito detached at 88edd7bb95267aaf149d74493e6f0bb921e71313. Not a fork.",
+    "Headline prove/verify/size is hardcoded_config_12 (2^12). raw20_* is one 2^20 commitment with no evaluation claims, the shape upstream benches. It is not a ticket proof.",
+    "The verifier supplies the 36 public words. A flipped root word fails. Nothing in the proof checks that those words are the BLAKE3 image of the private coefficients.",
+    "Flock Ligerito @ b684b12 (ligerito-tree, and the BitZ F2^128 plan) is a different proof: R1CS over GF(2) with an F2^128 PCS. This crate does not produce R1csProofCircuitMerged and does not fit the footer host.",
+    "RAYON_NUM_THREADS=1 is the 1T sample. The library builds its own rayon pool; the env var applies only if that pool reads it.",
+    "hardware-accel is off. rustc 1.97.1 rejects #[inline(always)] on #[target_feature] in ligerito-binary-fields neon.rs at this pin, so these times are the portable field backend, not NEON."
+  ],
+  "extra": {
+    "public_statement_bytes": 144,
+    "raw20_proof_bytes": 152106,
+    "raw20_prove_ms": 306.917,
+    "raw20_prove_peak_rss_mb": 31.8,
+    "raw20_verify_ms": 6.038,
+    "structured_proof_bytes": 33312
+  }
+}
