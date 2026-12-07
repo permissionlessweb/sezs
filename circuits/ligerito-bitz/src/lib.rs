@@ -250,9 +250,29 @@ mod tests {
     #[test]
     fn honest_proof_verifies_and_rejects_a_flipped_statement() {
         let ticket = fixture();
-        assert!(r1cs(&ticket.statement).satisfies(&witness(&ticket)));
+        let built = r1cs(&ticket.statement);
+        // `verify_ligerito` returns `NonIdentityC` for any other `c_0`.
+        // An AND of two private columns is that shape, and the release test
+        // used to report it only as `VerifyError::Proof`.
+        assert!(
+            built.c0_is_identity(),
+            "verify_ligerito rejects a non-identity C"
+        );
+        assert!(built.satisfies(&witness(&ticket)));
         let proof = prove(&ticket);
-        verify(&proof, &ticket.statement).expect("honest proof");
+        let params = pcs_params();
+        let lc = built.sparse_lincheck_circuit();
+        let mut ch = challenger(&ticket.statement);
+        verify_ligerito(
+            &built,
+            &proof.commitment,
+            &proof.proof,
+            &lc,
+            &params,
+            &mut ch,
+        )
+        .expect("honest proof");
+        assert_eq!(verify(&proof, &ticket.statement), Ok(()));
 
         let mut bad_root = ticket.statement.clone();
         bad_root.root[0] ^= 1;
