@@ -1,23 +1,26 @@
 {
   "session": "sezs-relay-sim",
   "pane": "",
-  "finished_at": "2026-12-07T06:19:13Z",
+  "finished_at": "2026-12-07T08:42:54Z",
   "worktree": "/Users/returniflost/abstract/_worktrees/sezs-relay-sim",
   "branch": "feat/relay-sim",
   "base": "748ea50",
-  "head": "b5635885e68dd3aef13d55a5f80fedff762727e7",
+  "head": "b57fcab9abc572a31f45590fe42032c8bb95a640",
   "pushed": false,
   "prs_opened": [],
   "stage": "impl",
   "status": "done",
   "cards": ["SZ-22"],
-  "commits": ["b5635885e68dd3aef13d55a5f80fedff762727e7"],
+  "commits": [
+    "b5635885e68dd3aef13d55a5f80fedff762727e7",
+    "b57fcab9abc572a31f45590fe42032c8bb95a640"
+  ],
   "tests": [
     {
       "cmd": "npm run ticket",
       "cwd": "tools/relay-sim",
       "exit": 0,
-      "note": "13 ticket tests passed. Writes docs/relay-sim-results.md. Simulation."
+      "note": "15 ticket tests passed, including the zakura frame and a refused spend context. Writes docs/relay-sim-results.md. Simulation."
     },
     {
       "cmd": "npm test",
@@ -25,7 +28,7 @@
       "exit": 1,
       "pass": 154,
       "fail": 3,
-      "note": "The 3 failures are upstream LineOfSight tests. That file matches callebtc/bitchat-simulator be4efe52. Ticket tests pass."
+      "note": "Not re-run after the frame change. The last run was 154 pass, 3 fail, all in upstream LineOfSight, file matching be4efe52. The frame change does not touch that file."
     }
   ],
   "e2e": {
@@ -37,6 +40,9 @@
     "artifact": "docs/relay-sim-results.md",
     "seed": 1337,
     "checkin_bytes": 8004,
+    "framed_signed_message_bytes": 174,
+    "checkin_context": "SEZS-USHER-CHECKIN-V1",
+    "frame": "[len u8] || context || unframed text",
     "fragments_direct": 18,
     "fragments_three_hop": 19,
     "max_fragment_encoded_bytes": 496,
@@ -56,5 +62,5 @@
   },
   "refused": [],
   "open_questions": [],
-  "notes": "Stopped after deliverable 1, as the brief requires. Local bitchat-simulator variant in tools/relay-sim. Simulation only: no bonsai_verify, no radio, no chain. Deliverable 2 (GATT central in sezs-outpost) and deliverable 3 (event runtime skeleton) are not started. Review was not requested. head is the simulator commit. This result file is committed after it."
+  "notes": "Deliverable 1 only. Follow-on: the sink frames check-ins as zigner 0ac6daa00 verify does ([len] || SEZS-USHER-CHECKIN-V1 || text) and refuses a Zcash spend context. The mesh bundle stays the unframed 8004-byte triple. No SEZS-BONSAI derived key or seed is stored here, so no key was regenerated. The 0xab key is the checkin.rs layout fixture. Simulation only: no zpq_verify, no radio, no chain. Deliverables 2 and 3 are not started. Review was not requested. head is the framing commit. This result file is committed after it."
 }
