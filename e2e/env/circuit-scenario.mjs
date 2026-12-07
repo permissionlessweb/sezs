@@ -6,12 +6,11 @@
  * (mode 0600, never printed), paid as shielded regtest transfers. circuit-e2e
  * then proves them, publishes the guest root with a real frost-ed25519
  * signature, and submits ConsumeTicket so the chain verifies sezs_consume_v2.
- * Track A and Track B are checked by their own native verifiers. On-chain
- * verification for those two is recorded as blocked when the chain has no
- * host function. A missing dependency is a failure of this script, not a skip.
+ * Track A calls ragu_verify. Track B stores the Flock footer and calls
+ * proof_instance_verify. A missing dependency is a failure, not a skip.
  */
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { homedir } from 'node:os'
 import { payInvoice } from './real.mjs'
@@ -23,6 +22,11 @@ if (process.env.SEZS_E2E_CIRCUIT !== '1') throw new Error('SEZS_E2E_CIRCUIT=1 is
 const M = JSON.parse(readFileSync(manifestPath, 'utf8'))
 const circuits = process.env.SEZS_CIRCUITS_SRC || join(homedir(), 'abstract/_worktrees/sezs-circuits')
 const bin = process.env.SEZS_CIRCUIT_E2E_BIN || join(circuits, 'circuits/target/release/circuit-e2e')
+const repo = process.env.SEZS_E2E_REPO || join(homedir(), 'abstract/_worktrees/sezs-e2e-circuits')
+process.env.SEZS_PQ_HOST_WASM = process.env.SEZS_PQ_HOST_WASM || join(repo, 'contracts/artifacts/pq_host_meter.wasm')
+if (!existsSync(process.env.SEZS_PQ_HOST_WASM)) {
+  throw new Error(`missing meter wasm at ${process.env.SEZS_PQ_HOST_WASM}`)
+}
 const log = (...a) => console.log('[circuit]', ...a)
 
 const runBin = (args) => {
@@ -85,7 +89,7 @@ const report = JSON.parse(readFileSync(join(M.root, 'circuit-report.json'), 'utf
 const gaps = []
 for (const id of ['tachyon-pcd', 'ligerito-tree']) {
   const on = report.variants?.[id]?.onChain
-  if (on?.status === 'blocked') gaps.push(`${id}: ${on.reason}`)
+  if (on?.status !== 'pass') gaps.push(`${id}: ${on?.reason || on?.status || 'no on-chain gas'}`)
 }
 M.scenarios = M.scenarios || {}
 M.scenarios['circuit-consume'] = {
@@ -98,5 +102,6 @@ M.scenarios['circuit-consume'] = {
   gaps,
 }
 writeFileSync(manifestPath, JSON.stringify(M, null, 2))
+if (gaps.length) throw new Error(`pq host gas: ${gaps.join(' | ')}`)
 if (!report.ok) throw new Error(`circuit scenario ${report.status || 'failed'}: ${report.reason || report.error || 'see circuit-report.json'}`)
 log('pass')

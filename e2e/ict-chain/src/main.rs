@@ -86,6 +86,12 @@ async fn main() -> anyhow::Result<()> {
         Some("modern") => GenesisStyle::Modern,
         _ => GenesisStyle::Legacy,
     };
+    // cw-orch signs each deploy tx with timeout height = head + 10.
+    // terp_chain_config() uses 200ms blocks, so that window is 2 seconds and
+    // storing the event wasm expires it (code 30: timeout height behind the
+    // block). configure_peers writes timeout_commit from block_time after the
+    // 200ms config override, so this value is the one the node runs.
+    cfg.block_time = "2s".into();
     let image = cfg.images.first().map(|i| format!("{}:{}", i.repository, i.version)).unwrap_or_default();
 
     let t0 = Instant::now();

@@ -4,6 +4,7 @@ resolver = "2"
 members = [
   "cw-event-manifold",
   "packages/sezs-ticket-v2-verify",
+  "pq-host-meter",
 ]
 
 [workspace.package]
