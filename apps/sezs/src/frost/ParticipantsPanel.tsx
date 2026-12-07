@@ -9,6 +9,7 @@ type Invite = {
   label: string
   status: string
   createdAt: number
+  eventId?: string
 }
 
 type Participant = {
@@ -19,6 +20,8 @@ type Participant = {
   displayName: string
   status: string
   zec: string
+  zecTransparent?: string
+  rails?: { participationDeposit: string; payout: string; auctionRefund: string }
   um: string
   amount: string
   registeredAt: number
@@ -59,7 +62,7 @@ const api = async (path: string, body?: unknown) => {
   return res.json()
 }
 
-export const ParticipantsPanel = () => {
+export const ParticipantsPanel = ({ eventId }: { eventId?: string }) => {
   const [st, setSt] = useState<State | null>(null)
   const [note, setNote] = useState('Issue a one-time key, then share it privately.')
   const [role, setRole] = useState<(typeof ROLES)[number]>('artist')
@@ -106,7 +109,7 @@ export const ParticipantsPanel = () => {
     setIssued(null)
     setHideKey(false)
     try {
-      const d = await api('/sezs/payroll/invites', { role, label })
+      const d = await api('/sezs/payroll/invites', { role, label, eventId: eventId || '' })
       if (!d?.ok) {
         setNote(d?.error || 'Could not issue a key.')
         return
@@ -258,14 +261,15 @@ export const ParticipantsPanel = () => {
         <p className="fine">{note}</p>
       </Movement>
 
-      <Movement n={2} title="Participants" lede="Addresses are truncated. Status: invited, registered, or paid." align="left">
+      <Movement n={2} title="Participants" lede="Deposits use the transparent address. Payouts and auction refunds use the shielded address. Both are truncated." align="left">
         <table className="payroll-table">
           <thead>
             <tr>
               <th>Name</th>
               <th>Role</th>
               <th>Status</th>
-              <th>ZEC</th>
+              <th>Shielded ZEC</th>
+              <th>Transparent ZEC</th>
               <th>UM</th>
               <th>Amount</th>
             </tr>
@@ -276,7 +280,8 @@ export const ParticipantsPanel = () => {
                 <td>{p.displayName || p.label || '—'}</td>
                 <td>{p.role}</td>
                 <td>{p.status}</td>
-                <td className="mono">{p.zec}</td>
+                <td className="mono" title={p.rails ? `payout ${p.rails.payout}, refund ${p.rails.auctionRefund}` : undefined}>{p.zec}</td>
+                <td className="mono" title={p.rails ? `deposit ${p.rails.participationDeposit}` : undefined}>{p.zecTransparent || '—'}</td>
                 <td className="mono">{p.um}</td>
                 <td>
                   <input
@@ -292,9 +297,10 @@ export const ParticipantsPanel = () => {
               .filter((i) => i.status === 'invited')
               .map((i) => (
                 <tr key={i.id}>
-                  <td>{i.label || '—'}</td>
+                  <td>{i.label || '—'}{i.eventId ? ` · ${i.eventId}` : ''}</td>
                   <td>{i.role}</td>
                   <td>invited</td>
+                  <td>—</td>
                   <td>—</td>
                   <td>—</td>
                   <td>—</td>

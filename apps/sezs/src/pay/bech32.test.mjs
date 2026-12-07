@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
 
-import { decodeBech32, encodeBech32, looksUmBech32, parseAddressQr } from './bech32.mjs'
+import { decodeBech32, encodeBech32, looksTransparentTaddr, looksUmBech32, parseAddressQr } from './bech32.mjs'
 
 describe('UM bech32 and address QR', () => {
   it('encodes and accepts a penumbra1 address with a valid checksum', () => {
@@ -18,6 +18,17 @@ describe('UM bech32 and address QR', () => {
     assert.equal(parseAddressQr('zcash:' + um).ok, false)
     const zec = 'uregtest1labonlydonotsendrealfunds00000000000000000000000000'
     assert.equal(parseAddressQr(`zcash:${zec}`).kind, 'zec')
+  })
+})
+
+describe('transparent ZEC', () => {
+  it('accepts t1, t3, and tm, and rejects shielded, TEX, and short strings', () => {
+    assert.equal(looksTransparentTaddr('tmtesttransparentaddr000000000001'), true)
+    assert.equal(looksTransparentTaddr('t1testtransparentaddr000000000001'), true)
+    assert.equal(looksTransparentTaddr('t3testtransparentaddr000000000001'), true)
+    assert.equal(looksTransparentTaddr('tex1testtransparentaddr000000000001'), false)
+    assert.equal(looksTransparentTaddr('u1testzecaddrxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx'), false)
+    assert.equal(looksTransparentTaddr('tmshort'), false)
   })
 })
 

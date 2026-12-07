@@ -110,9 +110,11 @@ const dests = () => {
   const zec = process.env.SEZS_TICKET_ZEC_DEST || dealer.ua || dealer.ua_uregtest || ''
   const recFile = join(ROOT, 'zec-frost/payout-recipient.json')
   let payZec = ''
+  let payTransparent = process.env.SEZS_PAYROLL_TADDR || ''
   if (existsSync(recFile)) {
     const rec = JSON.parse(readFileSync(recFile, 'utf8'))
     payZec = rec.ua || rec.ua_uregtest || rec.address || ''
+    payTransparent = rec.taddr || rec.transparent || ''
   }
   const um = process.env.SEZS_TICKET_UM_DEST || readAddr(join(ROOT, 'pcli/artist.addr')) || readAddr(join(ROOT, 'pcli/dest1.addr'))
   const payUm = process.env.SEZS_PAYROLL_UM_DEST || readAddr(join(ROOT, 'pcli/dest1.addr')) || um
@@ -120,6 +122,7 @@ const dests = () => {
     ticketZec: zec,
     ticketUm: um,
     payZec: payZec || zec,
+    payTransparent,
     payUm,
     zecPrefix: String(zec).slice(0, 12) + '…',
     umPrefix: String(um).slice(0, 12) + '…',
@@ -305,9 +308,10 @@ const main = async () => {
   if (!inv.data?.ok) die('invite: ' + (inv.data?.error || inv.status))
   const key = inv.data.key || inv.data.registrationKey || inv.data.invite?.key
   if (!key) die('invite missing key')
+  if (!d.payTransparent) die('payroll register needs a transparent t-address (payout-recipient taddr or SEZS_PAYROLL_TADDR)')
   const reg = await json('/sezs/payroll/register', {
     method: 'POST',
-    body: { registrationKey: key, displayName: 'Artist 1', zec: d.payZec, um: d.payUm },
+    body: { registrationKey: key, displayName: 'Artist 1', zec: d.payZec, zecTransparent: d.payTransparent, um: d.payUm },
   })
   if (!reg.data?.ok) die('register: ' + (reg.data?.error || reg.status))
   const participantId = reg.data.participant?.id

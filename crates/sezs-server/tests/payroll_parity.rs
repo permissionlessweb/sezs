@@ -14,10 +14,11 @@ use std::collections::HashSet;
 use tempfile::TempDir;
 
 const ZEC: &str = "u1testzecaddrxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+const TADDR: &str = "tmtesttransparentaddr000000000001";
 const UM: &str = "penumbra1qurswpc8qurswpc8qurswpc8qurswpc8qurswpc8qurswpc8qursceg62w";
 
 fn body_register(key: &str, name: &str) -> serde_json::Value {
-    json!({"registrationKey": key, "displayName": name, "zec": ZEC, "um": UM})
+    json!({"registrationKey": key, "displayName": name, "zec": ZEC, "zecTransparent": TADDR, "um": UM})
 }
 
 #[test]
@@ -25,7 +26,7 @@ fn generates_a_one_time_key_and_stores_only_a_commitment() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("payroll.json");
     let mut state = load_payroll(&path).unwrap();
-    let r = create_invite(&mut state, "artist", "Asha");
+    let r = create_invite(&mut state, "artist", "Asha", "event-1");
     assert_eq!(r["ok"], true);
     let key = r["key"].as_str().unwrap();
     assert!(regex::Regex::new(r"^sezsreg_[0-9a-f]{64}$")
@@ -49,7 +50,7 @@ fn generates_a_one_time_key_and_stores_only_a_commitment() {
 #[test]
 fn registers_with_a_valid_key_and_truncates_addresses() {
     let mut state = sezs_server::payroll::PayrollState::default();
-    let inv = create_invite(&mut state, "staff", "door");
+    let inv = create_invite(&mut state, "staff", "door", "");
     let r = register_with_key(
         &mut state,
         &body_register(inv["key"].as_str().unwrap(), "Jordan"),
@@ -68,7 +69,7 @@ fn registers_with_a_valid_key_and_truncates_addresses() {
 #[test]
 fn refuses_a_reused_key() {
     let mut state = sezs_server::payroll::PayrollState::default();
-    let inv = create_invite(&mut state, "vendor", "");
+    let inv = create_invite(&mut state, "vendor", "", "");
     let key = inv["key"].as_str().unwrap().to_string();
     assert_eq!(
         register_with_key(&mut state, &body_register(&key, "Kim"))["ok"],
@@ -82,7 +83,7 @@ fn refuses_a_reused_key() {
 #[test]
 fn refuses_a_wrong_key() {
     let mut state = sezs_server::payroll::PayrollState::default();
-    create_invite(&mut state, "usher", "");
+    create_invite(&mut state, "usher", "", "");
     let r = register_with_key(
         &mut state,
         &body_register(&generate_registration_key(), "No"),
@@ -99,9 +100,42 @@ fn refuses_a_malformed_key() {
     assert_eq!(r["error"], "bad_key");
 }
 
+#[test]
+fn requires_both_address_rails_and_binds_the_invite_to_an_event() {
+    use sezs_server::payroll::store::{payment_address, PayPurpose};
+    let mut state = sezs_server::payroll::PayrollState::default();
+    let inv = create_invite(&mut state, "artist", "Asha", "event-9");
+    assert_eq!(inv["invite"]["eventId"], "event-9");
+    let key = inv["key"].as_str().unwrap();
+    let missing = register_with_key(
+        &mut state,
+        &json!({"registrationKey": key, "displayName": "Asha", "zec": ZEC, "um": UM}),
+    );
+    assert_eq!(missing["error"], "bad_transparent");
+    let transparent_only = register_with_key(
+        &mut state,
+        &json!({"registrationKey": key, "displayName": "Asha", "zec": TADDR, "zecTransparent": TADDR, "um": UM}),
+    );
+    assert_eq!(transparent_only["error"], "bad_zec");
+    let ok = register_with_key(&mut state, &body_register(key, "Asha"));
+    assert_eq!(ok["ok"], true);
+    assert!(ok["participant"]["zecTransparent"].as_str().unwrap().contains('…'));
+    let p = &state.participants[0];
+    assert_eq!(
+        payment_address(p, PayPurpose::ParticipationDeposit).unwrap(),
+        TADDR
+    );
+    assert_eq!(payment_address(p, PayPurpose::AuctionPayout).unwrap(), ZEC);
+    assert_eq!(payment_address(p, PayPurpose::AuctionRefund).unwrap(), ZEC);
+    assert_ne!(
+        payment_address(p, PayPurpose::ParticipationDeposit).unwrap(),
+        payment_address(p, PayPurpose::Other).unwrap()
+    );
+}
+
 fn seeded() -> sezs_server::payroll::PayrollState {
     let mut state = sezs_server::payroll::PayrollState::default();
-    let inv = create_invite(&mut state, "artist", "set");
+    let inv = create_invite(&mut state, "artist", "set", "");
     register_with_key(
         &mut state,
         &body_register(inv["key"].as_str().unwrap(), "Asha"),

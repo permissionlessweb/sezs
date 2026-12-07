@@ -18,6 +18,7 @@ import { Halo, Movement } from '../src/ui/primitives'
 import { DoorCashAppQr } from '../src/event/DoorCashAppQr'
 import { UsherChat } from '../src/event/UsherChat'
 import { ParticipantsPanel } from '../src/frost/ParticipantsPanel'
+import { AuctionDesk } from '../src/auction/AuctionDesk'
 import { UsherBlePanel } from '../src/ble/UsherBlePanel'
 import { AdminGroupKey } from '../src/frost/AdminGroupKey'
 
@@ -41,14 +42,14 @@ const Admin = () => {
   const [job, setJob] = useState<InboxJob | null>(null)
   const [txid, setTxid] = useState('')
   const [busy, setBusy] = useState(false)
-  const [tab, setTab] = useState<'holders' | 'participants' | 'phones'>('holders')
+  const [tab, setTab] = useState<'holders' | 'participants' | 'phones' | 'auctions'>('holders')
   const [inboxLive, setInboxLive] = useState<boolean | null>(null)
   const [rotateContract, setRotateContract] = useState<string | null>(null)
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const t = new URLSearchParams(window.location.search).get('tab')
-      if (t === 'phones' || t === 'participants' || t === 'holders') setTab(t)
+      if (t === 'phones' || t === 'participants' || t === 'holders' || t === 'auctions') setTab(t)
     }
   }, [])
 
@@ -216,7 +217,7 @@ const Admin = () => {
   }
 
   const kicker =
-    gate !== 'ok' ? 'Admin' : tab === 'phones' ? 'Phones' : tab === 'participants' ? 'Participants' : 'Holders'
+    gate !== 'ok' ? 'Admin' : tab === 'phones' ? 'Phones' : tab === 'participants' ? 'Participants' : tab === 'auctions' ? 'Auctions' : 'Holders'
 
   return (
     <Frame title="Admin · The event" shape="tetra" core={[0.5, 0.3]}>
@@ -275,6 +276,15 @@ const Admin = () => {
             >
               Phones
             </button>
+            <button
+              className={tab === 'auctions' ? 'pix-btn' : 'pix-btn ghost'}
+              type="button"
+              role="tab"
+              aria-selected={tab === 'auctions'}
+              onClick={() => setTab('auctions')}
+            >
+              Auctions
+            </button>
           </div>
 
           {tab === 'phones' ? (
@@ -282,7 +292,9 @@ const Admin = () => {
               <UsherBlePanel />
             </div>
           ) : tab === 'participants' ? (
-            <ParticipantsPanel />
+            <ParticipantsPanel eventId={ev.data?.event.id} />
+          ) : tab === 'auctions' ? (
+            <AuctionDesk eventId={ev.data?.event.id} />
           ) : (
             <div className="admin-stack">
               <Movement n={1} title="Group key">

@@ -105,11 +105,12 @@ const payroll = (p) => `${p}?contract=${M.contracts.event}`
 // server's in-process signing, which the env no longer calls.
 const artists = []
 const registerArtist = async (label) => {
-  const inv = must(await post(payroll('/sezs/payroll/invites'), { role: 'artist', label }, C), 'create invite')
+  const inv = must(await post(payroll('/sezs/payroll/invites'), { role: 'artist', label, eventId: EVENT }, C), 'create invite')
   const key = inv.key
   const w = await newRegtestAddress(label)
-  const reg = must(await post('/sezs/payroll/register', { registrationKey: key, zec: w.ua, um: testUm(), displayName: label }), 'register artist')
-  const again = await post('/sezs/payroll/register', { registrationKey: key, zec: w.ua, um: testUm(), displayName: label })
+  if (!w.taddr) throw new Error(`regtest wallet for ${label} has no transparent address`)
+  const reg = must(await post('/sezs/payroll/register', { registrationKey: key, zec: w.ua, zecTransparent: w.taddr, um: testUm(), displayName: label }), 'register artist')
+  const again = await post('/sezs/payroll/register', { registrationKey: key, zec: w.ua, zecTransparent: w.taddr, um: testUm(), displayName: label })
   if (again.body?.error !== 'key_consumed') throw new Error(`one-time key reused: ${JSON.stringify(again.body)}`)
   const a = { label, inviteId: inv.invite?.id, participantId: reg.participant?.id || reg.id, zecPayout: w.ua, shareUrls: inv.share }
   artists.push(a)

@@ -30,6 +30,10 @@ module auction_lifecycle {
   pure val CLOSE_HEIGHT: int = 1
   pure val DUST: int = 1
   pure val SNIPE_WINDOW: int = 0
+  // General gas cost of one bid transaction, withheld from a losing refund.
+  // The winner is paid the full counted sum. The withheld gas is not added
+  // to that payout. It is not the ticket 20% fee.
+  pure val GAS: int = 1
 
   var phase: Phase
   var b1: int
@@ -68,6 +72,16 @@ module auction_lifecycle {
 
   def folded(bidder: str): int =
     counted.filter(tx => whoOf.get(tx) == bidder).fold(0, (s, tx) => s + zatOf.get(tx))
+
+  def notesOf(bidder: str): int =
+    size(counted.filter(tx => whoOf.get(tx) == bidder))
+
+  // Full counted sum, minus gas once per counted bid transaction.
+  // A sum that does not cover the gas refunds nothing. Gas stays in the treasury.
+  pure def refundDueOf(sum: int, notes: int): int =
+    if (notes <= 0) 0
+    else if (sum > GAS * notes) sum - GAS * notes
+    else 0
 
   def biddingPhase: bool = match phase {
     | Bidding => true
@@ -157,13 +171,22 @@ module auction_lifecycle {
       | Failed => false
     }
 
-  // A refund pays the full counted sum once. A second refund is disabled.
+  // A losing refund pays the counted sum minus gas, once. A second refund
+  // is disabled. The artist payout does not receive the withheld gas.
   val inv_refund_idempotent: bool =
     and {
       refundCount.get("b1") <= 1,
       refundCount.get("b2") <= 1,
-      refundCount.get("b1") == 0 or refundPaid.get("b1") == b1,
-      refundCount.get("b2") == 0 or refundPaid.get("b2") == b2,
+      refundCount.get("b1") == 0 or refundPaid.get("b1") == refundDueOf(b1, notesOf("b1")),
+      refundCount.get("b2") == 0 or refundPaid.get("b2") == refundDueOf(b2, notesOf("b2")),
+    }
+
+  val inv_gas_withheld: bool =
+    and {
+      GAS > 0,
+      refundCount.get("b1") == 0 or b1 <= GAS * notesOf("b1") or refundPaid.get("b1") < b1,
+      refundCount.get("b2") == 0 or b2 <= GAS * notesOf("b2") or refundPaid.get("b2") < b2,
+      paidAmount == 0 or paidAmount == (if (winnerOf == "b1") b1 else b2),
     }
 
   // The bid shown for a bidder is the sum of that bidder's counted notes.
@@ -373,14 +396,21 @@ module auction_lifecycle {
     paidAmount' = paidAmount,
   }
 
+  def hasBid(bidder: str): bool =
+    if (bidder == "b1") b1 > 0
+    else if (bidder == "b2") b2 > 0
+    else false
+
+  // Losers only. A tie has no winner, so both counted bidders are losers.
+  // The winner of a decided auction is not refundable.
   def canRefund(bidder: str): bool = match phase {
     | WinnerChosen(w) => bidder.in(w.refunds.pending) and bidder != w.winner
+    | Failed => hasBid(bidder) and refundCount.get(bidder) == 0
     | Creating => false
     | Open => false
     | Bidding => false
     | Closed => false
     | Settled(_) => false
-    | Failed => false
   }
 
   def phaseAfterRefund(bidder: str): Phase = match phase {
@@ -404,7 +434,7 @@ module auction_lifecycle {
     canRefund(bidder),
     phase' = phaseAfterRefund(bidder),
     refundCount' = refundCount.put(bidder, refundCount.get(bidder) + 1),
-    refundPaid' = refundPaid.put(bidder, if (bidder == "b1") b1 else b2),
+    refundPaid' = refundPaid.put(bidder, refundDueOf(if (bidder == "b1") b1 else b2, notesOf(bidder))),
     b1' = b1,
     b2' = b2,
     applied' = applied,
@@ -663,7 +693,7 @@ module auction_lifecycle {
     .then(approve)
     .then(pay)
     .then(refund("b2"))
-    .expect(refundCount.get("b2") == 1 and refundPaid.get("b2") == 2 and inv_refund_idempotent)
+    .expect(refundCount.get("b2") == 1 and refundPaid.get("b2") == 1 and inv_refund_idempotent and inv_gas_withheld)
     .then(refund("b2"))
     .fail()
 
@@ -703,6 +733,20 @@ module auction_lifecycle {
     .then(approve)
     .fail()
 
+  run tieRefundsBothMinusGasTest = init
+    .then(redeem("o1"))
+    .then(open)
+    .then(confirm("b1", "t1", 5, true))
+    .then(confirm("b2", "t2", 5, true))
+    .then(tick)
+    .then(close)
+    .then(chooseFail)
+    .then(refund("b1"))
+    .then(refund("b2"))
+    .expect(isFailed and not(payoutLive) and refundPaid.get("b1") == 4 and refundPaid.get("b2") == 4 and inv_gas_withheld)
+    .then(approve)
+    .fail()
+
   run lateMemoRejectedTest = init
     .then(redeem("o1"))
     .then(open)
@@ -723,7 +767,22 @@ module auction_lifecycle {
     .then(pay)
     .then(refund("b1"))
     .then(settle)
-    .expect(settledWinner("b2") and paidAmount == 5 and refundPaid.get("b1") == 2 and inv_one_winner)
+    .expect(settledWinner("b2") and paidAmount == 5 and refundPaid.get("b1") == 1 and inv_one_winner and inv_gas_withheld)
+
+  // Two counted notes withhold gas twice. The artist is paid 7, not 7 plus the withheld gas.
+  run gasWithheldOnTwoNotesTest = init
+    .then(redeem("o1"))
+    .then(open)
+    .then(confirm("b1", "t1", 5, true))
+    .then(confirm("b1", "t3", 2, true))
+    .then(confirm("b2", "t2", 5, true))
+    .then(tick)
+    .then(close)
+    .then(chooseWinner)
+    .then(approve)
+    .then(pay)
+    .then(refund("b2"))
+    .expect(winnerOf == "b1" and paidAmount == 7 and refundPaid.get("b2") == 4 and inv_gas_withheld)
 
   run memoAfterCloseFailsTest = init
     .then(redeem("o1"))

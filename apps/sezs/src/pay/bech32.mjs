@@ -98,6 +98,18 @@ export const looksUmBech32 = (s) => {
   return UM_HRPS.includes(d.hrp)
 }
 
+/**
+ * Transparent ZEC (`t1`, `t3`, `tm`). Not a TEX address (`tex1`).
+ * Participation deposits use this rail. Payouts stay shielded.
+ */
+export const looksTransparentTaddr = (s) => {
+  const v = String(s || '').trim()
+  if (v.length < 26 || v.length > 128) return false
+  if (!/^(tm|t1|t3)/i.test(v)) return false
+  if (/^tex1/i.test(v)) return false
+  return /^[0-9a-z]+$/i.test(v)
+}
+
 /** Shielded or unified ZEC (no transparent t-addresses). */
 export const looksShieldedZec = (s) => {
   const v = String(s || '').trim()

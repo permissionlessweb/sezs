@@ -85,16 +85,16 @@ module spend_request {
       },
     }
 
-  // A sealed refund names a loser and has been applied once, for the full sum.
+  // A sealed refund names a loser and has been applied once, for the sum minus gas.
   val inv_inbox_refund_not_winner: bool =
     if (not(refundAdvanced)) true
     else and {
       size(refundApprovals) >= THRESHOLD,
       refundTarget == "b1" or refundTarget == "b2",
       refundTarget != winnerOf,
-      winnerOf != "",
+      or { winnerOf != "", isFailed },
       refundCount.get(refundTarget) == 1,
-      refundPaid.get(refundTarget) == (if (refundTarget == "b1") b1 else b2),
+      refundPaid.get(refundTarget) == refundDueOf(if (refundTarget == "b1") b1 else b2, notesOf(refundTarget)),
     }
 
   // Vendor threshold is the same 2-of-3, and listing is required first.
