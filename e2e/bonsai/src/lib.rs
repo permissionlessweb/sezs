@@ -160,10 +160,23 @@ pub fn check_ceiling(ceiling: u64) -> Result<u64, SignError> {
     }
 }
 
+pub const CHECKIN_CONTEXT: &[u8] = b"SEZS-USHER-CHECKIN-V1";
+
 pub fn canonical_checkin(event_id: &str, usher_hex: &str, ticket_id: &str, nonce: u64) -> String {
     format!(
         "SEZS-USHER-CHECKIN-V1\nevent: {event_id}\nusher: {usher_hex}\nticket: {ticket_id}\nnonce: {nonce}"
     )
+}
+
+/// Zakura frame for a check-in: `[len] || SEZS-USHER-CHECKIN-V1 || text`.
+/// The text is the canonical body. Bonsai then signs these exact bytes.
+pub fn frame_checkin(message: &[u8]) -> Result<Vec<u8>, String> {
+    let length = u8::try_from(CHECKIN_CONTEXT.len()).map_err(|_| "bonsai context".to_string())?;
+    let mut bytes = Vec::with_capacity(1 + CHECKIN_CONTEXT.len() + message.len());
+    bytes.push(length);
+    bytes.extend_from_slice(CHECKIN_CONTEXT);
+    bytes.extend_from_slice(message);
+    Ok(bytes)
 }
 
 fn write_secret(path: &Path, bytes: &[u8]) -> Result<(), SignError> {
@@ -229,5 +242,9 @@ mod tests {
             format!("SEZS-USHER-CHECKIN-V1\nevent: evt\nusher: {hex}\nticket: tkt\nnonce: 7")
         );
         assert!(!text.ends_with('\n'));
+        let framed = frame_checkin(text.as_bytes()).unwrap();
+        assert_eq!(framed[0], CHECKIN_CONTEXT.len() as u8);
+        assert_eq!(&framed[1..1 + CHECKIN_CONTEXT.len()], CHECKIN_CONTEXT);
+        assert_eq!(&framed[1 + CHECKIN_CONTEXT.len()..], text.as_bytes());
     }
 }

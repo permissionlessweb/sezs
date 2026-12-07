@@ -5,7 +5,7 @@ use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use bonsai_e2e::{Signer, DEFAULT_HARD_STOP};
+use bonsai_e2e::{frame_checkin, Signer, DEFAULT_HARD_STOP};
 
 fn main() -> ExitCode {
     match dispatch() {
@@ -45,9 +45,10 @@ fn dispatch() -> Result<(), String> {
         "sign" => {
             let dir = PathBuf::from(need(&mut args, "--dir")?);
             let message = fs::read(need(&mut args, "--message-file")?).map_err(|e| e.to_string())?;
+            let framed = frame_checkin(&message)?;
             let out = PathBuf::from(need(&mut args, "--out")?);
             let mut signer = Signer::open(&dir).map_err(|e| e.to_string())?;
-            let signature = signer.sign(&message).map_err(|e| e.to_string())?;
+            let signature = signer.sign(&framed).map_err(|e| e.to_string())?;
             fs::write(&out, signature).map_err(|e| e.to_string())?;
             eprintln!("research scheme: do not protect anything of value with it");
             Ok(())
@@ -55,8 +56,9 @@ fn dispatch() -> Result<(), String> {
         "verify" => {
             let pk = hex::decode(need(&mut args, "--public-key")?).map_err(|e| e.to_string())?;
             let message = fs::read(need(&mut args, "--message-file")?).map_err(|e| e.to_string())?;
+            let framed = frame_checkin(&message)?;
             let signature = fs::read(need(&mut args, "--signature-file")?).map_err(|e| e.to_string())?;
-            if zpq_sha2_160::verify(&pk, &message, &signature) {
+            if zpq_sha2_160::verify(&pk, &framed, &signature) {
                 println!("ok");
                 Ok(())
             } else {

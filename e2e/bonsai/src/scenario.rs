@@ -9,7 +9,7 @@ use cosmrs::tx::Msg;
 use serde_json::{json, Value};
 
 use crate::chain::{self, Chain, SigMutate};
-use crate::{canonical_checkin, Signer, DEFAULT_HARD_STOP, SIGNATURE_LEN};
+use crate::{canonical_checkin, frame_checkin, Signer, DEFAULT_HARD_STOP, SIGNATURE_LEN};
 
 const STORE_GAS: u64 = 40_000_000;
 const EXEC_GAS: u64 = 2_000_000;
@@ -153,13 +153,17 @@ pub fn run(manifest: &Path, artifacts: &Path, terpd: &str) -> Result<(), String>
     expect_ok("secp256k1 bank send", &baseline)?;
 
     let text = canonical_checkin("e2e-bonsai", &usher_hex, "t-1", 1);
-    let signature = usher_key.sign(text.as_bytes()).map_err(|e| e.to_string())?;
-    if !zpq_sha2_160::verify(&usher_pk, text.as_bytes(), &signature) {
+    let framed = frame_checkin(text.as_bytes())?;
+    let signature = usher_key.sign(&framed).map_err(|e| e.to_string())?;
+    if !zpq_sha2_160::verify(&usher_pk, &framed, &signature) {
         return Err("relay rejected a signature it just produced".into());
+    }
+    if zpq_sha2_160::verify(&usher_pk, text.as_bytes(), &signature) {
+        return Err("relay accepted an unframed check-in".into());
     }
     let mut flipped_sig = signature;
     flipped_sig[SIGNATURE_LEN - 1] ^= 0x01;
-    if zpq_sha2_160::verify(&usher_pk, text.as_bytes(), &flipped_sig) {
+    if zpq_sha2_160::verify(&usher_pk, &framed, &flipped_sig) {
         return Err("relay accepted a flipped signature".into());
     }
     // Flip first. A later replay of the accepted text would fail before verify.
