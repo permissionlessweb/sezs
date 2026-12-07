@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 license = "BSD-3-Clause"
-description = "Loopback Bluetooth outpost for usher devices (sezs-0020 / sezs-0021). Simulated transport; no radio in the first version."
+description = "Loopback Bluetooth outpost for usher devices (sezs-0020 / sezs-0021). GATT central is the gatt feature. In-memory transport is for unit tests."
 
 [lib]
 name = "sezs_outpost"
@@ -14,16 +14,23 @@ path = "src/lib.rs"
 name = "sezs-outpost"
 path = "src/bin/sezs-outpost.rs"
 
+[features]
+default = []
+gatt = ["dep:btleplug", "dep:futures", "dep:uuid"]
+
 [dependencies]
 anyhow = "1"
 axum = { version = "0.7", default-features = false, features = ["http1", "json", "tokio"] }
+btleplug = { version = "0.11.8", optional = true }
 ed25519-dalek = "2"
+futures = { version = "0.3", optional = true }
 hex = "0.4"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "time"] }
 tower = "0.4"
+uuid = { version = "1", optional = true }
 
 [dev-dependencies]
 ed25519-dalek = { version = "2", features = ["rand_core"] }

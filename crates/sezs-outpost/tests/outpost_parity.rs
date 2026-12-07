@@ -6,8 +6,9 @@ use sezs_outpost::messages::is_terp_addr;
 use sezs_outpost::verify::{verify_device_chain, OpenRoles};
 use sezs_outpost::{
     decode_frame, decode_grant, decode_usher_reg, encode_consume_device, encode_frame,
-    encode_grant, encode_usher_reg, event_tag_hex, spawn_outpost_http, GrantStore, OutpostConfig,
-    SimulatedTransport, Transport, FRAME_DOMAIN, GRANT_DOMAIN, USHER_REG_DOMAIN,
+    encode_grant, encode_usher_reg, event_tag_hex, spawn_outpost_http, DoorTransport, GattCentral,
+    GrantStore, InMemoryTestTransport, OutpostConfig, Transport, FRAME_DOMAIN, GRANT_DOMAIN,
+    USHER_REG_DOMAIN,
 };
 use tempfile::TempDir;
 
@@ -70,8 +71,8 @@ fn terp_addr_and_message_round_trips() {
 }
 
 #[test]
-fn simulated_transport_connect_ingest_and_next() {
-    let mut t = SimulatedTransport::new();
+fn in_memory_test_transport_connect_ingest_and_next() {
+    let mut t = InMemoryTestTransport::new();
     let d = t.simulate(
         "phone-1".into(),
         "door".into(),
@@ -268,6 +269,8 @@ async fn loopback_helper_paths_and_non_loopback_refused() {
     assert_eq!(health.status(), 200);
     let hv: serde_json::Value = health.json().await.unwrap();
     assert_eq!(hv["service"], "sezs-ble-helper");
+    assert_eq!(hv["transport"], "in-memory-test");
+    assert!(hv["radioBlocked"].is_null());
 
     let sim = client
         .post(format!("{base}/v1/simulate"))
@@ -416,4 +419,58 @@ async fn desk_grant_verify_forgets_openings() {
         .await
         .unwrap();
     assert_eq!(nxt["frame"], serde_json::Value::Null);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn gatt_desk_does_not_invent_a_device_when_the_radio_is_blocked() {
+    let store = GrantStore::open(None);
+    let mut cfg = OutpostConfig::loopback(0, store);
+    cfg.transport = DoorTransport::Gatt(GattCentral::blocked("controller state is off"));
+    let server = spawn_outpost_http(cfg).await.expect("bind");
+    let base = format!("http://{}", server.local);
+    let client = reqwest::Client::new();
+
+    let health = client
+        .get(format!("{base}/health"))
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+    assert_eq!(health["transport"], "gatt");
+    assert_eq!(health["radioBlocked"], "controller state is off");
+
+    let sim = client
+        .post(format!("{base}/v1/simulate"))
+        .json(&json!({"id": "phone-1"}))
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+    assert_eq!(sim["ok"], false);
+    assert_eq!(sim["error"], "test_transport_only");
+
+    let conn = client
+        .post(format!("{base}/v1/connect"))
+        .json(&json!({"id": "phone-1"}))
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+    assert_eq!(conn["error"], "radio_blocked");
+
+    let devices = client
+        .get(format!("{base}/v1/devices"))
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+    assert_eq!(devices["devices"].as_array().unwrap().len(), 0);
 }

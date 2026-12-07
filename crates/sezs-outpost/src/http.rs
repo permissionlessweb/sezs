@@ -1,6 +1,6 @@
 //! Loopback HTTP: ble-helper paths plus sezs-0021 desk routes.
 use crate::store::GrantStore;
-use crate::transport::{SimulatedTransport, Transport};
+use crate::transport::DoorTransport;
 use crate::verify::{BleError, OpenRoles, RoleChecks};
 use axum::extract::{Path, Request, State};
 use axum::http::{header, StatusCode};
@@ -16,7 +16,7 @@ pub struct OutpostConfig {
     pub host: String,
     pub port: u16,
     pub store: GrantStore,
-    pub transport: SimulatedTransport,
+    pub transport: DoorTransport,
     pub roles: Arc<dyn RoleChecks>,
     pub allow_non_loopback: bool,
 }
@@ -27,7 +27,7 @@ impl OutpostConfig {
             host: "127.0.0.1".into(),
             port,
             store,
-            transport: SimulatedTransport::new(),
+            transport: DoorTransport::in_memory(),
             roles: Arc::new(OpenRoles),
             allow_non_loopback: false,
         }
@@ -37,7 +37,7 @@ impl OutpostConfig {
 #[derive(Clone)]
 struct AppState {
     store: Arc<GrantStore>,
-    transport: Arc<Mutex<SimulatedTransport>>,
+    transport: Arc<Mutex<DoorTransport>>,
     roles: Arc<dyn RoleChecks>,
 }
 
@@ -63,15 +63,30 @@ fn json_resp(status: u16, body: Value) -> Response {
         .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
 }
 
-async fn health() -> Response {
-    json_resp(200, json!({"ok": true, "service": "sezs-ble-helper"}))
+async fn health(State(s): State<Arc<AppState>>) -> Response {
+    let t = s.transport.lock().await;
+    json_resp(
+        200,
+        json!({
+            "ok": true,
+            "service": "sezs-ble-helper",
+            "transport": t.kind(),
+            "radioBlocked": t.blocked_reason(),
+            "adapters": t.adapters(),
+        }),
+    )
 }
 
 async fn devices(State(s): State<Arc<AppState>>) -> Response {
     let t = s.transport.lock().await;
     json_resp(
         200,
-        json!({"ok": true, "devices": t.devices().iter().map(|d| d.to_json()).collect::<Vec<_>>()}),
+        json!({
+            "ok": true,
+            "transport": t.kind(),
+            "radioBlocked": t.blocked_reason(),
+            "devices": t.devices().iter().map(|d| d.to_json()).collect::<Vec<_>>(),
+        }),
     )
 }
 
@@ -103,7 +118,7 @@ async fn simulate(State(s): State<Arc<AppState>>, req: Request) -> Response {
         .and_then(|v| v.as_str())
         .unwrap_or(&id)
         .to_string();
-    let d = t.simulate(
+    let simulated = t.simulate(
         id,
         label,
         body.get("publicHex")
@@ -113,7 +128,13 @@ async fn simulate(State(s): State<Arc<AppState>>, req: Request) -> Response {
             .and_then(|v| v.as_str())
             .map(|s| s.to_string()),
     );
-    json_resp(200, json!({"ok": true, "device": d.to_json()}))
+    match simulated {
+        Ok(d) => json_resp(200, json!({"ok": true, "device": d.to_json()})),
+        Err(e) => json_resp(
+            200,
+            json!({"ok": false, "error": e, "radioBlocked": t.blocked_reason()}),
+        ),
+    }
 }
 
 async fn connect(State(s): State<Arc<AppState>>, req: Request) -> Response {
@@ -125,7 +146,10 @@ async fn connect(State(s): State<Arc<AppState>>, req: Request) -> Response {
     let mut t = s.transport.lock().await;
     match t.connect(id) {
         Ok(d) => json_resp(200, json!({"ok": true, "device": d.to_json()})),
-        Err(e) => json_resp(200, json!({"ok": false, "error": e})),
+        Err(e) => json_resp(
+            200,
+            json!({"ok": false, "error": e, "radioBlocked": t.blocked_reason()}),
+        ),
     }
 }
 

@@ -1,0 +1,29 @@
+[package]
+name = "sezs-event-runtime"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "BSD-3-Clause"
+description = "Loopback event runtime skeleton. Own ed25519 node id. No FROST and no Bluetooth radio."
+
+[lib]
+name = "sezs_event_runtime"
+path = "src/lib.rs"
+
+[[bin]]
+name = "sezs-event-runtime"
+path = "src/bin/sezs-event-runtime.rs"
+
+[dependencies]
+anyhow = "1"
+axum = { version = "0.7", default-features = false, features = ["http1", "json", "tokio"] }
+ed25519-dalek = { version = "2", features = ["rand_core"] }
+hex = "0.4"
+rand = "0.8"
+serde_json = "1"
+sha2 = "0.10"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
+
+[dev-dependencies]
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+tempfile = "3"

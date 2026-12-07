@@ -23,6 +23,7 @@ help:
     @echo "  just test-crates        cargo test  --workspace (crates/)"
     @echo "  just sezs-server        run sezs-server on 127.0.0.1:3058 (one bind)"
     @echo "  just sezs-outpost       run sezs-outpost on 127.0.0.1:3061"
+    @echo "  just sezs-event-runtime run sezs-event-runtime on 127.0.0.1:3062"
     @echo "  just build-contracts    cargo test/check of contracts/"
     @echo "  just optimize           terp-optimizer (Docker) + checksums"
     @echo "  just check              typecheck + lint + unit tests + cargo check"
@@ -78,7 +79,10 @@ sezs-server:
     cargo run --manifest-path "{{root}}/crates/Cargo.toml" -p sezs-server --release
 
 sezs-outpost:
-    cargo run --manifest-path "{{root}}/crates/Cargo.toml" -p sezs-outpost --release
+    cargo run --manifest-path "{{root}}/crates/Cargo.toml" -p sezs-outpost --features gatt --release
+
+sezs-event-runtime:
+    cargo run --manifest-path "{{root}}/crates/Cargo.toml" -p sezs-event-runtime --release
 
 # ---------------------------------------------------------------------------
 # Contracts
