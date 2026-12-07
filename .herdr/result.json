@@ -1,0 +1,60 @@
+{
+  "session": "sezs-relay-sim",
+  "pane": "",
+  "finished_at": "2026-12-07T06:19:13Z",
+  "worktree": "/Users/returniflost/abstract/_worktrees/sezs-relay-sim",
+  "branch": "feat/relay-sim",
+  "base": "748ea50",
+  "head": "b5635885e68dd3aef13d55a5f80fedff762727e7",
+  "pushed": false,
+  "prs_opened": [],
+  "stage": "impl",
+  "status": "done",
+  "cards": ["SZ-22"],
+  "commits": ["b5635885e68dd3aef13d55a5f80fedff762727e7"],
+  "tests": [
+    {
+      "cmd": "npm run ticket",
+      "cwd": "tools/relay-sim",
+      "exit": 0,
+      "note": "13 ticket tests passed. Writes docs/relay-sim-results.md. Simulation."
+    },
+    {
+      "cmd": "npm test",
+      "cwd": "tools/relay-sim",
+      "exit": 1,
+      "pass": 154,
+      "fail": 3,
+      "note": "The 3 failures are upstream LineOfSight tests. That file matches callebtc/bitchat-simulator be4efe52. Ticket tests pass."
+    }
+  ],
+  "e2e": {
+    "status": "not-run",
+    "reason": "Deliverable 1 is a simulation. It is not e2e evidence."
+  },
+  "bench": {
+    "label": "simulation",
+    "artifact": "docs/relay-sim-results.md",
+    "seed": 1337,
+    "checkin_bytes": 8004,
+    "fragments_direct": 18,
+    "fragments_three_hop": 19,
+    "max_fragment_encoded_bytes": 496,
+    "default_att_payload_bytes": 20,
+    "default_att_writes": 401,
+    "direct_contract_fraction": 1,
+    "direct_mesh_p50_ms": 500,
+    "direct_contract_p50_ms": 550,
+    "three_hop_mesh_p50_ms": 700,
+    "no_uplink_contract_fraction": 0,
+    "wall_contract_fraction": 0,
+    "ttl1_contract_fraction": 0,
+    "no_relay_contract_fraction": 0,
+    "uplink_loss_0_5_this_seed": "2/8",
+    "burst4_mesh_p50_ms": 1850,
+    "burst4_per_sim_minute": 126.3
+  },
+  "refused": [],
+  "open_questions": [],
+  "notes": "Stopped after deliverable 1, as the brief requires. Local bitchat-simulator variant in tools/relay-sim. Simulation only: no bonsai_verify, no radio, no chain. Deliverable 2 (GATT central in sezs-outpost) and deliverable 3 (event runtime skeleton) are not started. Review was not requested. head is the simulator commit. This result file is committed after it."
+}
