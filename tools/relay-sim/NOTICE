@@ -1,0 +1,13 @@
+Local simulation variant. Not a GitHub fork. No remote.
+
+Source copy of https://github.com/callebtc/bitchat-simulator
+commit be4efe528d9e0c26c117d12ab99b3801511e59a8
+(author callebtc). The upstream README states the license is MIT.
+The upstream tree did not contain a LICENSE file; the MIT text in
+LICENSE is included here so the attribution travels with the copy.
+The upstream .git directory was not copied.
+
+SEZS ticket-mesh scenarios live under src/ticket/. They reuse this
+tree's simulation engine, protocol codec, and event bus. They are a
+simulation of ticket Bluetooth mesh relays. They are not BitChat
+protocol changes and they are not end-to-end evidence.
