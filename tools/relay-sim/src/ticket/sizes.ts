@@ -16,6 +16,14 @@ export const BONSAI_SIGNATURE_BYTES = 7812;
 export const CHECKIN_MESSAGE_MAX_LEN = 4096;
 
 /**
+ * `checkin::CONTEXT` is the 21-byte ASCII string `SEZS-USHER-CHECKIN-V1`.
+ * `frame` prefixes one length byte. The mesh bundle stays the unframed
+ * text. The sink adds this prefix only when it prepares the signed input.
+ */
+export const CHECKIN_CONTEXT_BYTES = 21;
+export const CHECKIN_FRAME_PREFIX_BYTES = 1 + CHECKIN_CONTEXT_BYTES;
+
+/**
  * Emulator artifact sizes, `e2e-artifacts/bonsai-usher-checkin/`
  * (sezs-e2e-bonsai-wallets). Measured with `ls`, contents not read.
  */

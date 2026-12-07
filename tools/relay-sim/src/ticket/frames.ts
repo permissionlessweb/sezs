@@ -19,6 +19,36 @@ const CHECKIN_DOMAIN = 'SEZS-USHER-CHECKIN-V1';
 const FRAME_DOMAIN = 'SEZS-TICKET-FRAME-V1';
 
 /**
+ * `checkin::CONTEXT` on zigner `sezs/bonsai-usher-checkin` (`0ac6daa00`).
+ * The canonical text is the message. This context is what `verify` binds.
+ * A Zcash spend uses `ZCASH/PQ/OUT/...` instead, so the two do not verify
+ * as each other.
+ */
+export const CHECKIN_CONTEXT = new TextEncoder().encode(CHECKIN_DOMAIN);
+
+/**
+ * Zakura / zigner `bonsai_pq::frame`: `[context.len() as u8] || context || message`.
+ * A context longer than 255 bytes is refused. An empty context is a single
+ * `0x00` followed by the message. Returns null on refusal.
+ */
+export function frameContext(context: Uint8Array, message: Uint8Array): Uint8Array | null {
+    if (context.length > 255) return null;
+    const out = new Uint8Array(1 + context.length + message.length);
+    out[0] = context.length;
+    out.set(context, 1);
+    out.set(message, 1 + context.length);
+    return out;
+}
+
+function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
+    if (left.length !== right.length) return false;
+    for (let i = 0; i < left.length; i++) {
+        if (left[i] !== right[i]) return false;
+    }
+    return true;
+}
+
+/**
  * Fill `length` bytes so all 256 values appear.
  * The copied engine skips LZSS when the unique-byte ratio is at least 0.9.
  * A Bonsai signature and an AEAD ciphertext are in that class. A repeated
@@ -96,13 +126,16 @@ export function sha256Hex(bytes: Uint8Array): string {
 }
 
 /**
- * Bytes the contract's `bonsai_verify` takes as three arguments, carried
- * as one buffer: message || public key || signature.
+ * Bytes carried on the mesh: unframed message || public key || signature.
  *
+ * `sign_checkin` returns `Checkin.message` as the unframed canonical text.
+ * The signature covers `frame(CHECKIN_CONTEXT, text)`, not that text.
  * No GATT schema for this triple exists in the tree yet. The concatenation
  * order is fixed by the two constant tail lengths so a receiver can split
  * it without an extra header. The signature bytes are a stand-in of the
- * right length. This does not produce a Bonsai signature.
+ * right length. This does not produce a Bonsai signature. The 40-byte key
+ * is the layout fixture from `checkin.rs` (40 × `0xab`). It is not a key
+ * derived from `ZIGNER-BONSAI-*` or the older `SEZS-BONSAI-*` labels.
  */
 export function checkinBundle(message: string, publicKey: Uint8Array): Uint8Array {
     const msg = new TextEncoder().encode(message);
@@ -155,11 +188,34 @@ export function parseCheckinBundle(bytes: Uint8Array): ParsedCheckin | null {
 }
 
 /**
- * Contract sink for the simulation. Accepts a check-in only when the
- * bundle parses. It does not call `bonsai_verify`.
+ * Bytes `verify` would pass to `zpq_verify`: the zakura frame of `message`.
+ * Null when `context` is longer than 255 bytes. The unframed message is
+ * not this value. This does not call `zpq_verify`.
  */
-export function contractAcceptsCheckin(bytes: Uint8Array): boolean {
-    return parseCheckinBundle(bytes) !== null;
+export function checkinSignedBytes(message: Uint8Array, context: Uint8Array = CHECKIN_CONTEXT): Uint8Array | null {
+    return frameContext(context, message);
+}
+
+/**
+ * Contract sink for the simulation.
+ *
+ * The bundle on the radio is the unframed check-in text plus the two tails.
+ * Acceptance frames that text the way `bonsai_pq::verify` does
+ * (`[len] || context || message`) and accepts only the check-in context.
+ * A Zcash spend context, an empty context, or a context that does not fit
+ * in the length byte is refused. The raw message is not the signed input.
+ * This still does not call `bonsai_verify` or `zpq_verify`.
+ */
+export function contractAcceptsCheckin(bytes: Uint8Array, context: Uint8Array = CHECKIN_CONTEXT): boolean {
+    const parsed = parseCheckinBundle(bytes);
+    if (!parsed) return false;
+    if (!sameBytes(context, CHECKIN_CONTEXT)) return false;
+    const framed = frameContext(context, parsed.message);
+    if (!framed || framed.length <= parsed.message.length) return false;
+    if (framed[0] !== context.length) return false;
+    if (!sameBytes(framed.subarray(1, 1 + context.length), context)) return false;
+    if (!sameBytes(framed.subarray(1 + context.length), parsed.message)) return false;
+    return true;
 }
 
 export interface DoorFrameFields {

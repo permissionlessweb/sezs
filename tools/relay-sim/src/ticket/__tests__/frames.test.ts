@@ -2,9 +2,12 @@ import { describe, expect, it } from 'vitest';
 import {
     attWriteCount,
     canonicalCheckin,
+    CHECKIN_CONTEXT,
+    checkinSignedBytes,
     contractAcceptsCheckin,
     doorFrameBundle,
     encodeDoorFrame,
+    frameContext,
     goldenCheckinBundle,
     goldenCheckinText,
     hexEncode,
@@ -18,6 +21,8 @@ import { fragmentsFitThreshold, measureFragments, roundTripPayload } from '../fr
 import {
     BONSAI_PUBLIC_KEY_BYTES,
     BONSAI_SIGNATURE_BYTES,
+    CHECKIN_CONTEXT_BYTES,
+    CHECKIN_FRAME_PREFIX_BYTES,
     DEFAULT_ATT_PAYLOAD_BYTES,
     DEVICE_ARTIFACT_MESSAGE_BYTES,
     DEVICE_ARTIFACT_PUBLIC_KEY_BYTES,
@@ -60,6 +65,54 @@ describe('check-in bytes match the zigner encoder', () => {
         expect(hexEncode(parsed!.publicKey)).toBe('ab'.repeat(40));
         expect(contractAcceptsCheckin(bundle)).toBe(true);
         expect(contractAcceptsCheckin(bundle.subarray(0, bundle.length - 1))).toBe(false);
+    });
+
+    it('frames the signed input as length, context, then the unframed text', () => {
+        const text = new TextEncoder().encode(goldenCheckinText());
+        expect(CHECKIN_CONTEXT.length).toBe(CHECKIN_CONTEXT_BYTES);
+        expect(CHECKIN_FRAME_PREFIX_BYTES).toBe(1 + CHECKIN_CONTEXT.length);
+        expect(CHECKIN_CONTEXT.length).toBe(0x15);
+        const framed = frameContext(CHECKIN_CONTEXT, text);
+        expect(framed).not.toBeNull();
+        expect(framed![0]).toBe(CHECKIN_CONTEXT.length);
+        expect(new TextDecoder().decode(framed!.subarray(1, 1 + CHECKIN_CONTEXT.length))).toBe(
+            'SEZS-USHER-CHECKIN-V1'
+        );
+        expect(framed!.subarray(1 + CHECKIN_CONTEXT.length)).toEqual(text);
+        expect(checkinSignedBytes(text)).toEqual(framed);
+        // The SHA-256 pin is the raw text. The frame is not part of that hash.
+        expect(sha256Hex(text)).toBe(GOLDEN_SHA);
+        expect(sha256Hex(framed!)).not.toBe(GOLDEN_SHA);
+        expect(framed!.length).toBe(text.length + CHECKIN_FRAME_PREFIX_BYTES);
+
+        const zakura = frameContext(new TextEncoder().encode('common/bonsai/test'), new Uint8Array(32).fill(42));
+        expect(zakura![0]).toBe('common/bonsai/test'.length);
+        expect(zakura!.subarray(1 + zakura![0])).toEqual(new Uint8Array(32).fill(42));
+        expect(frameContext(new Uint8Array(0), new TextEncoder().encode('msg'))).toEqual(
+            new Uint8Array([0x00, 0x6d, 0x73, 0x67])
+        );
+        expect(frameContext(new Uint8Array(256), new Uint8Array([1]))).toBeNull();
+    });
+
+    it('refuses a spend context and a missing frame', () => {
+        const bundle = goldenCheckinBundle();
+        const text = new TextEncoder().encode(goldenCheckinText());
+        const spend = new Uint8Array([
+            ...new TextEncoder().encode('ZCASH/PQ/OUT/test'),
+            0x00,
+            0x01,
+        ]);
+        expect(contractAcceptsCheckin(bundle, spend)).toBe(false);
+        expect(contractAcceptsCheckin(bundle, new Uint8Array(0))).toBe(false);
+        expect(contractAcceptsCheckin(bundle, new Uint8Array(256))).toBe(false);
+        expect(checkinSignedBytes(text, spend)).not.toBeNull();
+        expect(checkinSignedBytes(text, spend)![0]).toBe(spend.length);
+        // The raw message is not the signed input. verify frames first.
+        expect(checkinSignedBytes(text)).not.toEqual(text);
+        const framedAsMessage = checkinSignedBytes(text)!;
+        const stuffed = new Uint8Array(framedAsMessage.length + BONSAI_PUBLIC_KEY_BYTES + BONSAI_SIGNATURE_BYTES);
+        stuffed.set(framedAsMessage, 0);
+        expect(contractAcceptsCheckin(stuffed)).toBe(false);
     });
 
     it('records the emulator artifact sizes next to the golden triple', () => {

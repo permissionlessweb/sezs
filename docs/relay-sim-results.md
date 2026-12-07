@@ -3,9 +3,10 @@
 **This document is a simulation.** It is not end-to-end evidence,
 not a chain run, and not a Bluetooth hardware run. The radio, the
 uplink, and the contract sink are the copied BitChat simulator plus
-a length check. `bonsai_verify` does not run here.
+a length check that frames the check-in the way zigner `verify` does.
+`bonsai_verify` and `zpq_verify` do not run here.
 
-Generated 2026-12-07T06:18:30.355Z by `npm run ticket` in `tools/relay-sim`.
+Generated 2026-12-07T08:40:35.566Z by `npm run ticket` in `tools/relay-sim`.
 Seed 1337. TX strength pinned at 50 (the engine baseline).
 Android mesh policy. Nodes stand still.
 
@@ -20,11 +21,20 @@ Android mesh policy. Nodes stand still.
    `ticket-1`, nonce 0, public key 40 bytes of `0xab`. Its SHA-256 is
    `151d292964b8ed9015a325616e5bb308aff57b45101b79b80ee181513e0e2c67`.
 3. The signer attaches a 40-byte public key and a
-   7812-byte signature (`SIGNATURE_LEN`). The
-   simulation carries `message || public key || signature`. The
-   signature bytes are a stand-in of that length. No GATT schema for
-   the triple is in the tree yet, so there is no extra header: the two
-   tail lengths are constant.
+   7812-byte signature (`SIGNATURE_LEN`).
+   `sign_checkin` on `0ac6daa00` returns the unframed text as
+   `Checkin.message`. The signature covers
+   `[context.len() as u8] || context || text`, with context
+   `SEZS-USHER-CHECKIN-V1` (21 bytes, length byte
+   `0x15`). That prefix is 22 bytes.
+   The mesh still carries the unframed `message || public key || signature`,
+   because that is the returned message. The signature bytes are a
+   stand-in of that length. No GATT schema for the triple is in the
+   tree yet, so there is no extra header: the two tail lengths are
+   constant. The public key is 40 bytes of `0xab`, the layout fixture
+   in `checkin.rs`. This tree stores no key derived from
+   `SEZS-BONSAI-*` or `ZIGNER-BONSAI-*`, and no seed, so nothing was
+   re-derived.
 4. The phone sends that buffer over BLE. The copied engine
    (`SimulationEngine` MTU 517, `FragmentManager` threshold
    512, data cap 469, pace
@@ -38,10 +48,14 @@ Android mesh policy. Nodes stand still.
 6. If that outpost has an uplink, the simulation adds the scenario's
    uplink delay and may drop the buffer with the scenario's uplink
    loss. That hop is a knob. It is not BLE and it is not a chain.
-7. The contract sink accepts the buffer only when it parses as the
-   check-in triple. A door frame or a transfer capsule is not a
-   check-in. Acceptance here is a length and layout check, not
-   `bonsai_verify`.
+7. The contract sink parses the unframed triple, then frames the text
+   the way `bonsai_pq::verify` does. It accepts only
+   `SEZS-USHER-CHECKIN-V1`. A Zcash spend context
+   (`ZCASH/PQ/OUT/test` plus the two context bytes), an empty
+   context, or a context longer than 255 bytes is refused. A buffer
+   that already starts with the frame is not the returned message,
+   so the sink refuses that too. A door frame or a transfer capsule
+   is not a check-in. This is still not `bonsai_verify`.
 
 A signature can cross the room and still miss the contract. That
 happens when the outpost has no uplink, when the uplink drop hits,
@@ -57,7 +71,8 @@ or when the mesh never reassembles the fragments.
 | Emulator public_key.bin | 40 | artifact `ls` |
 | Emulator signature.bin | 7812 | artifact `ls` |
 | Emulator triple | 8004 | sum of the three files |
-| Golden check-in triple in this run | 8004 | canonical text + 40 + 7812 |
+| Golden check-in triple in this run | 8004 | unframed text + 40 + 7812 |
+| Framed signed message | 174 | length byte + context + unframed text |
 | Door frame bundle in this run | 393 | `SEZS-TICKET-FRAME-V1` text + 64-byte sig slot |
 | Transfer plaintext, ga + refund token | 94 | design doc §5.1 |
 | Transfer gift capsule | 148 | design doc §5.2 |
@@ -143,7 +158,10 @@ a wall-clock benchmark and it is not a chain gas number.
 ## What this run does not show
 
 - No real radio, no btleplug, no GATT central, no phone.
-- No `bonsai_verify`, no transaction, no chain.
+- No `bonsai_verify` and no `zpq_verify`. The sink builds the zakura
+  frame and checks the context. It does not check a signature.
+- No derived Bonsai key. The `0xab` key is the layout fixture.
+- No transaction and no chain.
 - No Noise XX framing. The door note wraps ticket bytes in Noise.
   That overhead is not specified for the Bonsai triple, so it is not added.
 - The BitChat packet header is the engine's wrapper. It is not the SEZS frame.
