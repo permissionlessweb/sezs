@@ -450,15 +450,24 @@ guide-trail *args:
 guide-session action="status":
     eval "$(bash "{{root}}/scripts/e2e/lab-env.sh")" && SEZS_APP="{{root}}/apps/sezs" bash "{{root}}/scripts/env/sezs_session_env.sh" {{action}}
 
-# ZIP-style specs: typecheck and simulate Quint models (P1, P2, P3).
+# ZIP-style specs: typecheck and simulate Quint models (P1, P2, P3, auctions).
+# Quint 0.32 runs a `run` only when its name ends in `Test`, unless --match is set.
+# The older modules keep their original run names and pass an explicit --match.
 # Symbolic verify (`quint verify`) needs Apalache and is optional.
+# `quint run --invariants` is an array: the spec path must come first or it is eaten.
 specs-quint:
     quint typecheck docs/specs/quint/ticket_lifecycle.qnt
     quint typecheck docs/specs/quint/usher_authority.qnt
     quint typecheck docs/specs/quint/door_consume.qnt
-    quint test docs/specs/quint/ticket_lifecycle.qnt
-    quint test docs/specs/quint/usher_authority.qnt
-    quint test docs/specs/quint/door_consume.qnt
-    quint run --invariants P1_admit_at_most_once P1_count_agrees P3_cancel_refund_exclusive --max-steps=30 docs/specs/quint/ticket_lifecycle.qnt
-    quint run --init=initAuth --step=stepAuth --invariants P2_ushers_cannot_issue_or_forge --max-steps=30 docs/specs/quint/usher_authority.qnt
-    quint run --init=initDoor --step=stepDoor --invariants P1_door_consume_once P2_door_not_issued_by_usher --max-steps=30 docs/specs/quint/door_consume.qnt
+    quint typecheck docs/specs/quint/auction_lifecycle.qnt
+    quint typecheck docs/specs/quint/spend_request.qnt
+    quint test --match 'AdmitsOnce|AdmitFails|ClearsValid|RefundFails|CannotIssue|CannotForge|IssuesUsher|doorHappy|DoubleConsume' docs/specs/quint/ticket_lifecycle.qnt
+    quint test --match 'AdmitsOnce|AdmitFails|ClearsValid|RefundFails|CannotIssue|CannotForge|IssuesUsher|doorHappy|DoubleConsume' docs/specs/quint/usher_authority.qnt
+    quint test --match 'AdmitsOnce|AdmitFails|ClearsValid|RefundFails|CannotIssue|CannotForge|IssuesUsher|doorHappy|DoubleConsume' docs/specs/quint/door_consume.qnt
+    quint test docs/specs/quint/auction_lifecycle.qnt
+    quint test docs/specs/quint/spend_request.qnt
+    quint run docs/specs/quint/ticket_lifecycle.qnt --invariants P1_admit_at_most_once P1_count_agrees P3_cancel_refund_exclusive --max-steps=30
+    quint run docs/specs/quint/usher_authority.qnt --init=initAuth --step=stepAuth --invariants P2_ushers_cannot_issue_or_forge --max-steps=30
+    quint run docs/specs/quint/door_consume.qnt --init=initDoor --step=stepDoor --invariants P1_door_consume_once P2_door_not_issued_by_usher --max-steps=30
+    quint run docs/specs/quint/auction_lifecycle.qnt --max-steps=30 --max-samples=2000 --invariants inv_one_winner inv_never_refund_winner inv_pay_after_winner_final inv_refund_idempotent inv_accumulated_equals_memos inv_otp_single_use inv_dust_not_counted inv_counted_subset_applied inv_open_empty_bidding_nonempty inv_snipe_not_modeled
+    quint run docs/specs/quint/spend_request.qnt --init=initInbox --step=stepInbox --max-steps=40 --max-samples=1500 --invariants inv_inbox_pay_after_winner inv_inbox_refund_not_winner inv_vendor_threshold inv_pay_only_through_inbox inv_approval_once inv_auction_still_holds
