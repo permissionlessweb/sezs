@@ -18,6 +18,7 @@ members = [
     "tachyon-pcd-blake3", # Track A variant: same usher fold, BLAKE3 instead of Poseidon
     "ligerito-tree",  # Track B: Ligerito (Flock) over a QMDB BLAKE3 tree
     "ligerito-rotko", # Track B PCS variant: rotkonetworks/ligerito, not Flock R1CS
+    "ligerito-bitz",  # Bit witness packed into F2^128, Flock Ligerito (m=22 floor)
     "consent-bonsai", # guest consent binding (pure Bonsai, regular, stateless)
     "e2e-driver",     # real-env scenario: prove, on-chain consume, native A/B verify
 ]

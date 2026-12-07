@@ -1,0 +1,31 @@
+{
+  "variant": "ligerito-bitz",
+  "status": "prototype",
+  "system": "Flock Ligerito @ b684b1258e4b (bit witness packed into F2^128, R1csProofLigerito)",
+  "statement": "256 nullifier bits pinned in a C=I bit R1CS; a private 256-bit string is committed and not hashed; other ticket words are transcript-bound only",
+  "hash": "none in the circuit. Fixture words are blake3 labels, not constrained",
+  "capacity": "packed witness 2^22 bits (PCS floor), relation uses 256 bits",
+  "size": "m=22, k_log=10, one base matrix tiled 2^12 times",
+  "setup_ms": 0.119,
+  "prove_ms": 21.685,
+  "prove_1t_ms": 29.25,
+  "verify_ms": 2.364,
+  "proof_bytes": 342377,
+  "prove_peak_rss_mb": 27.6,
+  "samples": 3,
+  "threads": 10,
+  "machine": "Apple M1 Pro, 10 threads, Darwin arm64",
+  "measured_at": "2026-12-07T06:25:40Z",
+  "notes": [
+    "Native ring F2. Checking field F2^128 by inclusion (pack_witness, 128 bits per F128). This is not the Zinc/BitZ/Kishu fingerprint, which reduces integers modulo random primes.",
+    "m=22 is the smallest embedded Fast config at Flock b684b12. The relation does not need 2^22 bits; the PCS floor does. The same base matrix is tiled across every block.",
+    "verify_ligerito rejects a non-identity C. A set nullifier bit is the product of the constant-one column with itself; a clear bit is the zero product. The private string uses x*1=x. A variable AND cannot be pinned to a public bit under that restriction. This does not prove BLAKE3 membership.",
+    "Event, domain, nonce, consent key, and root are absorbed into the Fiat-Shamir transcript. A flipped root fails. They are not rows of the R1CS. The matrices depend on the nullifier, so this is a different circuit per statement and not one footer registration.",
+    "Proof type is R1csProofLigerito (host version 2). ligerito-tree's version-3 union proof is the one the generic host registers for the ticket relation.",
+    "RAYON_NUM_THREADS=1 is the 1T sample. Flock uses rayon; the env var applies only if that pool reads it. Kishu's BLAKE3 figure (11344 digits, 86456 doodads) is the study's model, not a measurement of this crate."
+  ],
+  "extra": {
+    "constrained_nullifier_bits": 256,
+    "packed_f128": 32768
+  }
+}

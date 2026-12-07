@@ -8,6 +8,7 @@ Ratios are against `baseline-halo2` (the production `sezs_consume_v2` circuit). 
 | Variant | Status | System | Statement | Size | Setup ms | Prove ms | Prove 1T ms | Verify ms | Proof bytes | Prove peak RSS MiB | Prove vs base | Verify vs base | Size vs base |
 |---|---|---|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `baseline-halo2` | baseline | Halo2 IPA, Pasta (zakura-halo2-proofs 5.0.0-rc.3 @ permissionlessweb/common 5df5158) | membership + nullifier + RedPallas rk (sezs_consume_v2) | k=11 (2048 rows, 1024 used), 10 advice / 20 fixed cols, deg 9 | 466 | 250 | 727 | 4.04 | 4192 | 71.00 | 1.00× | 1.00× | 1.00× |
+| `ligerito-bitz` | prototype | Flock Ligerito @ b684b1258e4b (bit witness packed into F2^128, R1csProofLigerito) | 256 nullifier bits pinned in a C=I bit R1CS; a private 256-bit string is committed and not hashed; other ticket words are transcript-bound only | m=22, k_log=10, one base matrix tiled 2^12 times | 0.12 | 21.68 | 29.25 | 2.36 | 342377 | 27.60 | 0.09× | 0.59× | 81.67× |
 | `ligerito-rotko` | prototype | rotkonetworks/ligerito @ 88edd7bb9526 (GF(2^32) coefficients, GF(2^128) sumcheck, BLAKE3 transcript) | PCS opening of the public ticket words only; the BLAKE3 membership relation is not constrained | config 12, 36 public words, 4 eval rounds, 148 queries | 1.14 | 13.25 | 16.42 | 1.49 | 35754 | 4.20 | 0.05× | 0.37× | 8.53× |
 | `ligerito-tree` | prototype | Ligerito PCS + GF(2) R1CS (Succinct Flock @ b684b12) | membership (private index) + nullifier + consent-key commitment | 14 BLAKE3 rows + 10 swap rows (2^8 row slots) | 2050 | 18.56 | 50.52 | 6.29 | 116547 | 712 | 0.07× | 1.56× | 27.80× |
 | `tachyon-pcd` | prototype | Ragu PCD (Halo-style accumulation, Pasta) @ tachyon-zcash/ragu 7d0ede8 | guest seed: membership + nullifier + consent-key commitment; usher fuses; compressed epoch verified | WalletRank (R = 14), header 5 Fp | 2531 | 2220 | 3616 | 96.24 | 6208 | 315 | 8.87× | 23.82× | 1.48× |
@@ -36,6 +37,24 @@ Ratios are against `baseline-halo2` (the production `sezs_consume_v2` circuit). 
   - Prove peak RSS is a child process that runs keygen then three proofs; it includes params + proving key.
   - Verify is native `verify_proof` (SingleVerifier, Blake2b transcript), the same call the zk-wasmvm host makes.
   - native_tree_2_16_ms and native_tree_2_20_ms are full Poseidon trees (p2 parent, power-of-two leaves). The proof circuit stays at production depth 10; sezs-ticket-v2 is not widened.
+
+### `ligerito-bitz`
+
+- Hash: none in the circuit. Fixture words are blake3 labels, not constrained
+- Capacity: packed witness 2^22 bits (PCS floor), relation uses 256 bits
+- Samples: 3 (median), threads: 10
+- Machine: Apple M1 Pro, 10 threads, Darwin arm64
+- Measured: 2026-12-07T06:25:40Z
+- Extra measurements:
+  - `constrained_nullifier_bits`: 256
+  - `packed_f128`: 32768
+- Notes:
+  - Native ring F2. Checking field F2^128 by inclusion (pack_witness, 128 bits per F128). This is not the Zinc/BitZ/Kishu fingerprint, which reduces integers modulo random primes.
+  - m=22 is the smallest embedded Fast config at Flock b684b12. The relation does not need 2^22 bits; the PCS floor does. The same base matrix is tiled across every block.
+  - verify_ligerito rejects a non-identity C. A set nullifier bit is the product of the constant-one column with itself; a clear bit is the zero product. The private string uses x*1=x. A variable AND cannot be pinned to a public bit under that restriction. This does not prove BLAKE3 membership.
+  - Event, domain, nonce, consent key, and root are absorbed into the Fiat-Shamir transcript. A flipped root fails. They are not rows of the R1CS. The matrices depend on the nullifier, so this is a different circuit per statement and not one footer registration.
+  - Proof type is R1csProofLigerito (host version 2). ligerito-tree's version-3 union proof is the one the generic host registers for the ticket relation.
+  - RAYON_NUM_THREADS=1 is the 1T sample. Flock uses rayon; the env var applies only if that pool reads it. Kishu's BLAKE3 figure (11344 digits, 86456 doodads) is the study's model, not a measurement of this crate.
 
 ### `ligerito-rotko`
 

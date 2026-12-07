@@ -34,11 +34,11 @@ is the proof of that relation.
 | Proof type | `FinalizedLigeritoProof<BinaryElem32, BinaryElem128>` (Ligero rows, Merkle openings, sumcheck, eval rounds) | `R1csProofCircuitMerged` plus `pcs::Commitment` and the public `F128` words |
 | Queries | 148 (the paper's 100-bit figure), capped by the row count | Profile, rate, and lanes come from `PcsParams`, not from this table |
 
-`ligerito-tree` uses the Flock column. The BitZ-style variant Austin asked for
-on 2026-12-07 (t26u) uses that same Flock column: a bit-decomposed witness
-packed over `F2^128`, committed with Flock Ligerito. There is no BitZ crate
-in this workspace yet, so this comparison does not invent BitZ prove time,
-proof size, or memory. Its PCS is the one `ligerito-tree` already measures.
+`ligerito-tree` uses the Flock column. `circuits/ligerito-bitz` is the
+packed-bit variant: a bit witness committed with `pack_witness` and proved
+with `prove_ligerito` at the `m = 22` floor. Its numbers are in
+`circuits/ligerito-bitz/SPEC.md` and `circuits/docs/bench/ligerito-bitz.json`.
+This crate does not use them.
 
 ## Host and footer
 
@@ -50,8 +50,9 @@ registry plus `k_skip`, layout, domain, and wiring. Proof version 3 is
 `FinalizedLigeritoProof<BinaryElem32, BinaryElem128>` is none of those types.
 A rotko proof cannot be registered in that footer, and `RegisteredProofSystem`
 has no arm for it. Flock is the PCS that fits the host. That covers
-`ligerito-tree` today and the BitZ plan, which names Flock over `F2^128`.
-rotko would be a new proof system, not a footer entry.
+`ligerito-tree`. `ligerito-bitz` uses the same PCS, but its matrices depend
+on the nullifier, so it is not one footer registration. rotko would be a new
+proof system, not a footer entry.
 
 `hardware-accel` does not build on the workspace compiler. rustc 1.97.1
 rejects `#[inline(always)]` together with `#[target_feature]` in

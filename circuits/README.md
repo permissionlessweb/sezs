@@ -10,6 +10,7 @@ Ticket circuit variants, one crate each, compared against the production circuit
 | `tachyon-pcd-blake3/` | Track A variant: BLAKE3 guest proofs and a BLAKE3 epoch fold, benched beside the Poseidon PCD. [SPEC](tachyon-pcd-blake3/SPEC.md) | prototype |
 | `ligerito-tree/` | Track B (SZ-25): QMDB BLAKE3 node hash, proved with Ligerito (Flock), private index. [SPEC](ligerito-tree/SPEC.md) | prototype |
 | `ligerito-rotko/` | Same public ticket words, opened by rotkonetworks/ligerito (PCS only, no R1CS). [SPEC](ligerito-rotko/SPEC.md) | prototype |
+| `ligerito-bitz/` | Bit-decomposed nullifier binding, packed into F2^128 and proved with Flock Ligerito. [SPEC](ligerito-bitz/SPEC.md) | prototype |
 | `consent-bonsai/` | Guest consent binding: pure Bonsai, regular key, stateless verify. Host function is another instance | tooling |
 | `bench-report/` | shared report JSON + `bench-table` renderer | tooling |
 | `e2e-driver/` | `circuit-e2e` for the spawned env (`SEZS_E2E_CIRCUIT=1`) | tooling |

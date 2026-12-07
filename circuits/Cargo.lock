@@ -1356,6 +1356,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "sezs-circuit-ligerito-bitz"
+version = "0.1.0"
+dependencies = [
+ "bincode",
+ "blake3",
+ "flock-core",
+ "flock-prover",
+ "serde",
+ "sezs-circuits-bench-report",
+]
+
+[[package]]
 name = "sezs-circuit-ligerito-rotko"
 version = "0.1.0"
 dependencies = [
