@@ -35,6 +35,9 @@ use flock_prover::r1cs_hashes::blake3::{build_block_r1cs, io_schema, Compression
 use flock_prover::r1cs_hashes::merkle_glue::{SwapInput, SwapTable};
 use std::sync::OnceLock;
 
+mod host_blob;
+pub use host_blob::{on_chain_ticket, OnChainTicket};
+
 pub const IV: [u32; 8] = [
     0x6A09_E667,
     0xBB67_AE85,
@@ -59,7 +62,7 @@ pub const QMDB_NODE_FLAGS: u32 = 27;
 /// Row capacity per slot: `2^NU` rows. A depth-`D` proof uses `4 + D` BLAKE3
 /// rows (commit, nullifier, Bonsai key, consent, one per level) and `D` swap rows.
 pub const NU: usize = 8;
-const DOMAIN_SEP: &[u8] = b"sezs-ticket-ligerito-v0";
+pub(crate) const DOMAIN_SEP: &[u8] = b"sezs-ticket-ligerito-v0";
 
 pub type Digest = [u32; 8];
 pub type Word = [u32; 4];

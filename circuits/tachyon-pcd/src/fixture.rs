@@ -144,9 +144,41 @@ pub const _DEPTH: usize = DEPTH;
 /// verifier plus the native header check (`check_epoch`).
 pub struct Accumulated {
     pub guests: usize,
+    /// Compressed epoch proof length, without the host envelope.
     pub compressed_bytes: usize,
     pub verified: bool,
     pub header_ok: bool,
+    /// Tag 1 envelope of the first guest. Magic `RAGU`, version 1, proof, 128-byte header.
+    pub guest_envelope: Vec<u8>,
+    /// Tag 2 envelope of the sealed epoch.
+    pub epoch_envelope: Vec<u8>,
+    /// Wall clock of `verify_compressed` on the first guest, in milliseconds.
+    pub guest_verify_ms: f64,
+    /// Wall clock of `verify_compressed` on the epoch, in milliseconds.
+    pub epoch_verify_ms: f64,
+}
+
+fn fp_limb(value: &ragu::pasta::Fp) -> [u8; 32] {
+    use ragu::udon::field::Field as _;
+    let raw = value.to_bytes();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(raw.as_ref());
+    out
+}
+
+/// Host envelope: `RAGU | version 1 | tag | u32 le proof_len | proof | 4 × Fp`.
+fn ragu_envelope(tag: u8, proof: &[u8], data: &QuadData) -> Vec<u8> {
+    let mut out = Vec::with_capacity(10 + proof.len() + 128);
+    out.extend_from_slice(b"RAGU");
+    out.push(1);
+    out.push(tag);
+    let proof_len = u32::try_from(proof.len()).expect("proof length");
+    out.extend_from_slice(&proof_len.to_le_bytes());
+    out.extend_from_slice(proof);
+    for limb in [&data.0, &data.1, &data.2, &data.3] {
+        out.extend_from_slice(&fp_limb(limb));
+    }
+    out
 }
 
 pub fn accumulate_guests(
@@ -161,6 +193,8 @@ pub fn accumulate_guests(
     let app = crate::app().map_err(|e| e.to_string())?;
     let mut batches = Vec::with_capacity(witnesses.len());
     let mut seen: Vec<Base> = Vec::new();
+    let mut guest_envelope = None;
+    let mut guest_verify_ms = 0.0;
     for (w, n) in witnesses.into_iter().zip(nullifiers.iter().copied()) {
         let g = seed(&app, w).map_err(|e| e.to_string())?;
         if !usher_accepts(g.data(), event, root, &seen) {
@@ -176,9 +210,18 @@ pub fn accumulate_guests(
         let compressed_guest = app
             .compress(&g, &mut rand::rng())
             .map_err(|e| e.to_string())?;
+        let guest_proof = compressed_guest
+            .proof()
+            .to_bytes()
+            .map_err(|e| e.to_string())?;
+        let started = std::time::Instant::now();
         let guest_ok = app
             .verify_compressed(&compressed_guest)
             .map_err(|e| e.to_string())?;
+        if guest_envelope.is_none() {
+            guest_verify_ms = started.elapsed().as_secs_f64() * 1000.0;
+            guest_envelope = Some(ragu_envelope(1, &guest_proof, compressed_guest.data()));
+        }
         if !guest_ok {
             return Err("usher refused a compressed guest proof that did not verify".into());
         }
@@ -191,24 +234,26 @@ pub fn accumulate_guests(
     let compressed = app
         .compress(&epoch, &mut rand::rng())
         .map_err(|e| e.to_string())?;
+    let epoch_proof = compressed.proof().to_bytes().map_err(|e| e.to_string())?;
+    let started = std::time::Instant::now();
     let verified = app
         .verify_compressed(&compressed)
         .map_err(|e| e.to_string())?;
+    let epoch_verify_ms = started.elapsed().as_secs_f64() * 1000.0;
     let published = PublishedBatch {
         root,
         nullifiers,
         shape: FuseTree::balanced(seen.len()),
     };
     let header_ok = check_epoch(compressed.data(), event, &[published], &[root], |_| false).is_ok();
-    let compressed_bytes = compressed
-        .proof()
-        .to_bytes()
-        .map_err(|e| e.to_string())?
-        .len();
     Ok(Accumulated {
         guests: seen.len(),
-        compressed_bytes,
+        compressed_bytes: epoch_proof.len(),
         verified,
         header_ok,
+        guest_envelope: guest_envelope.ok_or("no guest envelope")?,
+        epoch_envelope: ragu_envelope(2, &epoch_proof, compressed.data()),
+        guest_verify_ms,
+        epoch_verify_ms,
     })
 }

@@ -3,13 +3,13 @@
 //! `prepare` writes real Poseidon commitments and a mode-0600 secrets file.
 //! `run` proves those tickets against the paid guest list, publishes the root
 //! with a real frost-ed25519 signature, and submits `ConsumeTicket` so the
-//! chain's zk-wasmvm verifies the production circuit. Track A (Ragu) and
-//! Track B (Ligerito) are verified by the verifier each one actually has.
-//! On-chain verification for those two is reported `blocked` when the chain
-//! has no host function for them. Nothing here is stubbed.
+//! chain's zk-wasmvm verifies the production circuit. Track A calls
+//! `ragu_verify`. Track B stores the Flock footer and calls
+//! `proof_instance_verify`. Nothing here is stubbed.
 
 mod chain;
 mod frost;
+mod pq_host;
 
 use chain::Terpd;
 use ff::Field;
@@ -18,8 +18,8 @@ use serde_json::{json, Value};
 use sezs_circuit_consent_bonsai::{self, TicketKey};
 use sezs_circuit_ligerito_tree::{
     build, commitment as b3_commitment, consent_key as b3_consent, derive, digest_bytes,
-    event_word, prove, sku_word, verifier_shape, verify, word_bytes, word_of, Blake3Tree, Opening,
-    DEPTH as B3_DEPTH,
+    event_word, on_chain_ticket, prove, sku_word, verifier_shape, verify, word_bytes, word_of,
+    Blake3Tree, Opening, DEPTH as B3_DEPTH,
 };
 use sezs_circuit_tachyon_pcd::fixture::accumulate_guests;
 use sezs_circuit_tachyon_pcd::hash::fp_from_pallas;
@@ -251,13 +251,33 @@ fn run_inner(
         &holders[0],
         event_id,
     )?;
-    let tachyon = track_a(event_fp, &tree, &holders, sku_fp, domain_fp);
-    let ligerito = track_b(event_id, domain, sku, &holders);
+    let meter = pq_host::deploy(&terpd);
+    let meter_addr = meter.as_ref().ok().map(String::as_str);
+    let meter_err = meter.as_ref().err().map(String::as_str);
+    let tachyon = track_a(
+        &terpd,
+        meter_addr,
+        meter_err,
+        event_fp,
+        &tree,
+        &holders,
+        sku_fp,
+        domain_fp,
+    );
+    let ligerito = track_b(&terpd, meter_addr, meter_err, event_id, domain, sku, &holders);
     let ok =
         baseline["status"] == "pass" && tachyon["status"] == "pass" && ligerito["status"] == "pass";
+    let image = match (
+        std::env::var("TERP_IMAGE_REPO").ok(),
+        std::env::var("TERP_IMAGE_VERSION").ok(),
+    ) {
+        (Some(repo), Some(version)) => format!("{repo}:{version}"),
+        _ => String::new(),
+    };
     Ok(json!({
         "schema": "sezs-e2e-circuit/1",
         "ok": ok,
+        "image": image,
         "eventId": event_id,
         "contract": contract,
         "chainId": manifest["chain"]["chainId"],
@@ -383,6 +403,9 @@ fn prove_and_consume(
 }
 
 fn track_a(
+    terpd: &Terpd,
+    meter: Option<&str>,
+    meter_err: Option<&str>,
     event: pallas::Base,
     tree: &GuestTree,
     holders: &[Holder],
@@ -432,22 +455,82 @@ fn track_a(
                 acc.verified, acc.header_ok
             ));
         }
+        let on_chain = match (meter, meter_err) {
+            (Some(addr), _) => {
+                let guest = match pq_host::ragu(terpd, addr, &acc.guest_envelope) {
+                    Ok(tx) => json!({
+                        "status": "pass",
+                        "tag": 1,
+                        "verifier": "ragu_verify",
+                        "proofBytes": acc.guest_envelope.len().saturating_sub(138),
+                        "envelopeBytes": acc.guest_envelope.len(),
+                        "nativeVerifyMs": acc.guest_verify_ms,
+                        "tx": chain::tx_record(&tx),
+                    }),
+                    Err(e) => json!({
+                        "status": "fail",
+                        "tag": 1,
+                        "reason": e,
+                        "proofBytes": acc.guest_envelope.len().saturating_sub(138),
+                        "envelopeBytes": acc.guest_envelope.len(),
+                        "nativeVerifyMs": acc.guest_verify_ms,
+                    }),
+                };
+                let epoch = match pq_host::ragu(terpd, addr, &acc.epoch_envelope) {
+                    Ok(tx) => json!({
+                        "status": "pass",
+                        "tag": 2,
+                        "verifier": "ragu_verify",
+                        "proofBytes": acc.compressed_bytes,
+                        "envelopeBytes": acc.epoch_envelope.len(),
+                        "nativeVerifyMs": acc.epoch_verify_ms,
+                        "tx": chain::tx_record(&tx),
+                    }),
+                    Err(e) => json!({
+                        "status": "fail",
+                        "tag": 2,
+                        "reason": e,
+                        "proofBytes": acc.compressed_bytes,
+                        "envelopeBytes": acc.epoch_envelope.len(),
+                        "nativeVerifyMs": acc.epoch_verify_ms,
+                    }),
+                };
+                let reason = [guest.get("reason"), epoch.get("reason")]
+                    .into_iter()
+                    .filter_map(|r| r.and_then(|v| v.as_str()))
+                    .collect::<Vec<_>>()
+                    .join("; ");
+                json!({
+                    "status": if guest["status"] == "pass" && epoch["status"] == "pass" { "pass" } else { "fail" },
+                    "reason": reason,
+                    "guest": guest,
+                    "epoch": epoch,
+                })
+            }
+            (_, Some(err)) => json!({"status": "fail", "reason": err}),
+            _ => json!({"status": "fail", "reason": "meter contract was not deployed"}),
+        };
         Ok(json!({
-            "status": "pass",
-            "verifier": "native Ragu verify_compressed + check_epoch; guest Bonsai consent verified natively",
+            "status": if on_chain["status"] == "pass" { "pass" } else { "fail" },
+            "verifier": "ragu_verify host on the compressed guest and the sealed epoch; guest Bonsai consent verified natively",
             "guests": acc.guests,
             "compressedProofBytes": acc.compressed_bytes,
             "consent": consent_record(signed),
-            "onChain": {
-                "status": "blocked",
-                "reason": "no Ragu verifier host function in zk-cosmwasm; the epoch was verified by Ragu's native compressed verifier. Bonsai host verify belongs to sezs-bonsai-cosmwasm",
-            },
+            "onChain": on_chain,
         }))
     })();
     built.unwrap_or_else(|e| json!({"status": "fail", "error": e}))
 }
 
-fn track_b(event_id: &str, domain: &str, sku: &str, holders: &[Holder]) -> Value {
+fn track_b(
+    terpd: &Terpd,
+    meter: Option<&str>,
+    meter_err: Option<&str>,
+    event_id: &str,
+    domain: &str,
+    sku: &str,
+    holders: &[Holder],
+) -> Value {
     let built = (|| -> Result<Value, String> {
         let event = event_word(event_id);
         let domain_w = word_of("sezs-domain-v3", domain);
@@ -490,8 +573,14 @@ fn track_b(event_id: &str, domain: &str, sku: &str, holders: &[Holder]) -> Value
         let built = build(&opening, &event, &domain_w, &nonce);
         let proof = prove(&built);
         let shape = verifier_shape::<B3_DEPTH>();
+        if shape.circuit.shape.circuit.digest() != built.circuit.shape.circuit.digest() {
+            return Err("verifier shape digest does not match the prover circuit".into());
+        }
+        let started = std::time::Instant::now();
         let st = verify::<B3_DEPTH>(&shape, &proof, &tree.root(), &event, &domain_w, &nonce)
             .map_err(|e| format!("ligerito verify {e:?}"))?;
+        let native_verify_ms = started.elapsed().as_secs_f64() * 1000.0;
+        let submitted = on_chain_ticket(&shape, &proof)?;
         if st.consent_key != b3_consent(&st.nullifier, &bonsai_pk) {
             return Err("consent binding does not match the Bonsai public key".into());
         }
@@ -507,17 +596,46 @@ fn track_b(event_id: &str, domain: &str, sku: &str, holders: &[Holder]) -> Value
         if !sezs_circuit_consent_bonsai::verify(&key.public_key(), &msg, &sig) {
             return Err("Bonsai consent did not verify".into());
         }
+        let on_chain = match (meter, meter_err) {
+            (Some(addr), _) => match pq_host::ligerito(
+                terpd,
+                addr,
+                &submitted.params,
+                &submitted.vk_body,
+                &submitted.proof,
+                &submitted.instances,
+            ) {
+                Ok((zkid, tx)) => json!({
+                    "status": "pass",
+                    "verifier": "proof_instance_verify Flock host",
+                    "zkid": zkid,
+                    "proofBytes": submitted.proof.len(),
+                    "instanceBytes": submitted.instances.len(),
+                    "nativeVerifyMs": native_verify_ms,
+                    "tx": chain::tx_record(&tx),
+                }),
+                Err(e) => json!({
+                    "status": "fail",
+                    "reason": e,
+                    "proofBytes": submitted.proof.len(),
+                    "instanceBytes": submitted.instances.len(),
+                    "paramsBytes": submitted.params.len(),
+                    "vkBodyBytes": submitted.vk_body.len(),
+                    "nativeVerifyMs": native_verify_ms,
+                }),
+            },
+            (_, Some(err)) => json!({"status": "fail", "reason": err}),
+            _ => json!({"status": "fail", "reason": "meter contract was not deployed"}),
+        };
         Ok(json!({
-            "status": "pass",
-            "verifier": "native Ligerito verify (Flock); guest Bonsai consent verified natively",
+            "status": if on_chain["status"] == "pass" { "pass" } else { "fail" },
+            "verifier": "Ligerito host via proof_instance_verify; guest Bonsai consent verified natively",
             "guests": holders.len(),
-            "proofBytes": proof.to_bytes().len(),
+            "proofBytes": submitted.proof.len(),
+            "ticketBytes": proof.to_bytes().len(),
             "depth": B3_DEPTH,
             "consent": consent_record(1),
-            "onChain": {
-                "status": "blocked",
-                "reason": "Austin accepted a 116-124KB Ligerito proof on chain. The generalized host on feat/ligerito-host-generic verifies a registered footer circuit and is not in the terp-core:local-arm64 image, so this ticket proof has no host call there and gas is unmeasured. Bonsai host verify belongs to sezs-bonsai-cosmwasm",
-            },
+            "onChain": on_chain,
         }))
     })();
     built.unwrap_or_else(|e| json!({"status": "fail", "error": e}))
