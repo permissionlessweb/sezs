@@ -7,7 +7,7 @@ import type { TicketRecord } from '../../ticket'
 import { PixelDonut, PixSeg } from '../../ui/PixelDonut'
 import { Glyph } from './Glyph'
 
-const TONE = { unused: 'lit', consumed: 'pale', transferred: 'line' } as const
+const TONE = { unused: 'lit', consumed: 'pale', transferred: 'line', refunded: 'dither' } as const
 
 /** Tickets held in this browser, ready to show at the door. Same store as /ticket. */
 export const TicketsTab = ({
@@ -21,7 +21,7 @@ export const TicketsTab = ({
 }) => {
   const [open, setOpen] = useState<string | null>(null)
   const label = (id: string) => (id && eventId && id === eventId && eventName ? eventName : id)
-  const counts = { unused: 0, consumed: 0, transferred: 0 }
+  const counts = { unused: 0, consumed: 0, transferred: 0, refunded: 0 }
   for (const t of tickets) counts[ticketStatusOf(t)] += 1
   const n = tickets.length
   const segs: PixSeg[] = n
@@ -37,7 +37,7 @@ export const TicketsTab = ({
         <PixelDonut
           G={44}
           rings={[{ segs }]}
-          label={`${counts.unused} ready, ${counts.consumed} used, ${counts.transferred} sent`}
+          label={`${counts.unused} ready, ${counts.consumed} used, ${counts.transferred} sent, ${counts.refunded} refunded`}
           center={String(counts.unused)}
           sub={n ? 'ready' : 'none'}
         />
@@ -50,6 +50,9 @@ export const TicketsTab = ({
           </li>
           <li className="is-line">
             <i /> {counts.transferred} sent
+          </li>
+          <li className="is-dither">
+            <i /> {counts.refunded} refunded
           </li>
         </ul>
       </div>

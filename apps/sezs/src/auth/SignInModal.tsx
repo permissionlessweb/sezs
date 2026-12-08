@@ -231,7 +231,7 @@ export const SignInModal = () => {
   const tickets = useLocalTickets(signInOpen)
   const requests = usePayrollRequests(signInOpen && coordinator, nonce)
   const pending = requests.kind === 'ok' ? requests.items.length : 0
-  const ready = tickets.filter((t) => t.status !== 'consumed' && t.status !== 'transferred').length
+  const ready = tickets.filter((t) => t.status !== 'consumed' && t.status !== 'transferred' && t.status !== 'refunded').length
   const toAccount = useCallback(() => setTab('account'), [])
 
   useEffect(() => {

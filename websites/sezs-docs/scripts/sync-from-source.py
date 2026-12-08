@@ -119,7 +119,7 @@ ABSTRACT_RE = re.compile(r"^## Abstract\s*\n\n(.+?)(?:\n\n|\n## )", re.S)
 BANNER = ""
 
 # In-repo notes that are not numbered specifications. Copied so unique
-# material (measured gas) still has a page.
+# material (measured gas, gallery showcase, admin UI) still has a page.
 # Event and ticketing SPEC.md files are stubs pointing at ZIP specs and
 # are not copied.
 NOTES: list[tuple[str, Path, str, str, str]] = [
@@ -129,6 +129,20 @@ NOTES: list[tuple[str, Path, str, str, str]] = [
         "contracts/cw-event-manifold/docs/BENCHMARK.md",
         "Proof benchmarks",
         "Measured gas and prove times on a private development chain.",
+    ),
+    (
+        "specs/gallery/index.mdx",
+        REPO / "apps/sezs/src/gallery/docs/SPEC.md",
+        "apps/sezs/src/gallery/docs/SPEC.md",
+        "Digital gallery",
+        "Showcase and collection viewer; planned escrow is marked as such.",
+    ),
+    (
+        "specs/admin/index.mdx",
+        REPO / "apps/sezs/src/frost/docs/SPEC.md",
+        "apps/sezs/src/frost/docs/SPEC.md",
+        "Admin capabilities",
+        "cw420 usher hierarchy and the FROST admin UI.",
     ),
 ]
 
@@ -242,8 +256,6 @@ def first_sentence(text: str) -> str:
 def frontmatter(title: str, description: str) -> str:
     # JSON strings are valid YAML scalars: a title or description containing a
     # colon must not be parsed as a mapping key (Vocs reads this as YAML).
-    import json
-
     return "---\n" + f"title: {json.dumps(title)}\n" + f"description: {json.dumps(description)}\n" + "---\n\n"
 
 
@@ -368,6 +380,17 @@ def write_absorbed(specs: list[dict]) -> None:
         )
         out = PAGES / dest_rel
         out.parent.mkdir(parents=True, exist_ok=True)
+        note_dests = {n[0] for n in NOTES}
+        if dest_rel in note_dests and out.is_file():
+            extra = (
+                "\nThis page is also covered by the numbered specifications:\n\n"
+                + "\n".join(links)
+                + "\n"
+            )
+            if extra.strip() not in out.read_text():
+                out.write_text(out.read_text() + extra)
+            print(f"linked absorbed specs on {out.relative_to(SITE)}")
+            continue
         out.write_text(body)
         print(f"wrote absorbed stub {out.relative_to(SITE)}")
 

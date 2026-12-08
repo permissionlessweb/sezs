@@ -44,6 +44,7 @@ if [ "${SEZS_E2E_BONSAI:-0}" = 1 ]; then
   bonsai_bin="$repo/e2e/bonsai/target/release/bonsai-e2e"
   if [ ! -x "$bonsai_bin" ]; then
     echo "bonsai-e2e is not built at $bonsai_bin" >&2
+    results+=("{\"suite\":\"bonsai\",\"ok\":false,\"summary\":\"missing binary\",\"log\":\"\"}")
     fail=1
   else
     run bonsai env SEZS_E2E_MANIFEST="$m" \

@@ -120,7 +120,7 @@ const defaultStorage = () => {
   }
 }
 
-const STATUS_RANK = { unused: 0, transferred: 1, consumed: 2 }
+const STATUS_RANK = { unused: 0, transferred: 1, consumed: 2, refunded: 3 }
 
 const pickField = (incoming, kept, key) => {
   const v = incoming?.[key]
