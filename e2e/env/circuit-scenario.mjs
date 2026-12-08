@@ -32,7 +32,13 @@ const log = (...a) => console.log('[circuit]', ...a)
 const runBin = (args) => {
   const r = spawnSync(bin, args, {
     encoding: 'utf8',
-    env: { ...process.env, SEZS_E2E_FROST_KEYS: join(M.root, 'keys/guest-root-frost.bin') },
+    env: {
+      ...process.env,
+      SEZS_E2E_FROST_KEYS: join(M.root, 'keys/guest-root-frost.bin'),
+      // Host terpd ValidateBasic reads this. 256MiB covers the 178082816-byte
+      // Ligerito verifying-key body. The chain container sets the same value.
+      MAX_CIRCUIT_SIZE: process.env.MAX_CIRCUIT_SIZE || '268435456',
+    },
   })
   if (r.error) throw new Error(`circuit-e2e (${bin}): ${r.error.message}`)
   if (r.stdout) process.stdout.write(r.stdout)

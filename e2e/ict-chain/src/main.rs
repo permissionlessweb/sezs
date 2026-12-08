@@ -92,6 +92,21 @@ async fn main() -> anyhow::Result<()> {
     // block). configure_peers writes timeout_commit from block_time after the
     // 200ms config override, so this value is the one the node runs.
     cfg.block_time = "2s".into();
+    // The measured verifying-key body is 178082816 bytes. ValidateBasic reads
+    // MAX_CIRCUIT_SIZE; feat/circuit-upload-limit also reads wasm.max_circuit_size.
+    // CometBFT v0.40 rejects block.MaxBytes above 104857600, so genesis max_bytes
+    // is left alone: 256MiB there prevents the node from starting, and the body
+    // is already larger than that cap.
+    cfg.env.push(("MAX_CIRCUIT_SIZE".into(), CIRCUIT_BYTE_LIMIT.to_string()));
+    if let Some(toml) = cfg.config_file_overrides.get_mut("config/config.toml") {
+        toml["rpc"]["max_body_bytes"] = json!(CIRCUIT_BYTE_LIMIT);
+        toml["mempool"]["max_tx_bytes"] = json!(CIRCUIT_BYTE_LIMIT);
+    }
+    if let Some(app) = cfg.config_file_overrides.get_mut("config/app.toml") {
+        app["grpc"]["max-recv-msg-size"] = json!(CIRCUIT_BYTE_LIMIT);
+        app["grpc"]["max-send-msg-size"] = json!(CIRCUIT_BYTE_LIMIT);
+        app["wasm"]["max_circuit_size"] = json!(CIRCUIT_BYTE_LIMIT);
+    }
     let image = cfg.images.first().map(|i| format!("{}:{}", i.repository, i.version)).unwrap_or_default();
 
     let t0 = Instant::now();
@@ -125,6 +140,11 @@ async fn main() -> anyhow::Result<()> {
     eprintln!("[ict-chain] down");
     result
 }
+
+/// 256MiB. Client `MAX_CIRCUIT_SIZE`, node `wasm.max_circuit_size`, and the
+/// mempool, rpc, and grpc caps. Not genesis `max_bytes`: CometBFT v0.40 rejects
+/// a block above 104857600 bytes.
+const CIRCUIT_BYTE_LIMIT: u64 = 268_435_456;
 
 /// Remove every container / network / volume whose name carries this env's test name.
 fn docker_sweep(test_name: &str) {
