@@ -48,7 +48,7 @@ if [ "$got" != "$OPTIMIZER_ID" ]; then
 fi
 TERP_OPTIMIZER_ID="$OPTIMIZER_ID" just optimize
 SEZS_REBUILD_CIRCUITS=1 just circuits
-cargo build --locked --manifest-path "$root/circuits/Cargo.toml" --release \
+cargo +"${CIRCUIT_E2E_TOOLCHAIN:?}" build --locked --manifest-path "$root/circuits/Cargo.toml" --release \
   -p sezs-circuit-e2e --bin circuit-e2e
 
 params="$root/circuits/sezs-ticket-v2/artifacts"

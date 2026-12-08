@@ -16,3 +16,7 @@ TERP_IMAGE_DIGEST=sha256:6019a1664fba0ad751eef38d2f3c8904c2c955043c8d731e93e1bfb
 # do_up runs the chain image by id. optimize runs this id, not the tag.
 OPTIMIZER_IMAGE=terpnetwork/optimizer-arm64:0.17.0-rust1.97
 OPTIMIZER_ID=sha256:6261aaffe5199b0cc6eb336027e448df3434afcfbbecd9b74c4ca1be05cb9cf2
+
+# circuit-e2e only. nightly-2026-01-15 is stwo 826591c's file and is rustc 1.94.
+# This graph needs rustc 1.97 and stwo's nightly feature gates.
+CIRCUIT_E2E_TOOLCHAIN=nightly-2026-06-21

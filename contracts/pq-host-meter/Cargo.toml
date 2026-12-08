@@ -9,6 +9,10 @@ publish = false
 [lib]
 crate-type = ["cdylib", "rlib"]
 
+# The optimizer builds workspace members that carry this marker.
+[package.metadata.optimizer]
+standard-build = true
+
 [dependencies]
 cosmwasm-schema = { workspace = true }
 cosmwasm-std = { workspace = true }
