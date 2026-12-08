@@ -18,6 +18,12 @@
 //! from the key and the public statement. The formulas live in the track
 //! crates (`tachyon-pcd` Poseidon, `ligerito-tree` BLAKE3). Usher Bonsai
 //! signatures stay out of the ticket circuit (Austin, earlier the same day).
+//!
+//! Austin, 2026-12-08: do not pass a spend secret in. `from_seeds` signs
+//! whatever three 20-byte arrays it is given and does not notice if they
+//! were hashed from a spend secret. This crate does not store the print-time
+//! key. The host has to. One key for the run means the ~2^21 signature
+//! budget is that key's budget.
 
 use zpq_sha2_160::{
     verify as bonsai_verify, KeyMode, SigningKey, PUBLIC_KEY_BYTES, SIGNATURE_BYTES,
@@ -30,26 +36,17 @@ pub const DOMAIN_TAG: &[u8] = b"sezs-guest-consent-v1\0";
 pub const PK_BYTES: usize = PUBLIC_KEY_BYTES;
 pub const SIG_BYTES: usize = SIGNATURE_BYTES;
 
-/// Ticket-scoped regular key. One key per ticket secret. The public key is
-/// what the circuit binds; the seeds never leave this type.
-pub struct TicketKey {
+/// Regular Bonsai key from three caller-supplied seeds. No constructor takes
+/// a spend secret. Nothing here rejects seeds that were derived from one,
+/// and nothing here stores the key designated at print.
+pub struct EventKey {
     pk: [u8; PK_BYTES],
     signing: SigningKey,
 }
 
-impl TicketKey {
-    /// Derive a regular Bonsai key from the 32-byte ticket secret.
-    ///
-    /// The three seeds are BLAKE3 prefixes, not the secret itself, so a
-    /// leaked public key does not show the secret. The circuit does not
-    /// recompute this derivation.
-    pub fn from_ticket_secret(secret: &[u8; 32]) -> Self {
-        let signing = SigningKey::from_seeds(
-            KeyMode::Regular,
-            seed20(b"sezs-bonsai-sk-seed-v1\0", secret),
-            seed20(b"sezs-bonsai-sk-prf-v1\0", secret),
-            seed20(b"sezs-bonsai-pk-seed-v1\0", secret),
-        );
+impl EventKey {
+    pub fn from_seeds(sk_seed: [u8; 20], prf_seed: [u8; 20], pk_seed: [u8; 20]) -> Self {
+        let signing = SigningKey::from_seeds(KeyMode::Regular, sk_seed, prf_seed, pk_seed);
         let pk = signing.public_key();
         Self { pk, signing }
     }
@@ -61,14 +58,6 @@ impl TicketKey {
     pub fn sign(&self, message: &[u8]) -> [u8; SIG_BYTES] {
         self.signing.sign(message)
     }
-}
-
-fn seed20(tag: &[u8], secret: &[u8; 32]) -> [u8; 20] {
-    let mut h = blake3::Hasher::new();
-    h.update(tag);
-    h.update(secret);
-    let out = h.finalize();
-    out.as_bytes()[..20].try_into().unwrap()
 }
 
 /// Bytes the host passes to `bonsai_verify` as the message.
@@ -110,8 +99,7 @@ mod tests {
 
     #[test]
     fn regular_signature_verifies_and_is_bound_to_the_statement() {
-        let secret = [7u8; 32];
-        let key = TicketKey::from_ticket_secret(&secret);
+        let key = EventKey::from_seeds([1u8; 20], [2u8; 20], [3u8; 20]);
         let nf = [1u8; 32];
         let event = [2u8; 32];
         let domain = [3u8; 32];
@@ -126,5 +114,8 @@ mod tests {
         let mut wrong_key = key.public_key();
         wrong_key[0] ^= 1;
         assert!(!verify(&wrong_key, &msg, &sig));
+        let other = EventKey::from_seeds([4u8; 20], [5u8; 20], [6u8; 20]);
+        assert_ne!(other.public_key(), key.public_key());
+        assert!(!verify(&key.public_key(), &msg, &other.sign(&msg)));
     }
 }

@@ -12,9 +12,15 @@
 // Byte constants are pasted from the 2026-12-05 bench file and from the
 // measured on-chain envelope (6346). 65536 is not a measured cap.
 //
-// AustinFlow (below) is his door path on one backend. The insert into
-// `pending` is one action. It does not model two backends, a lost list,
-// a batch that omits a yes, or secrecy. Id 2 is not a real ticket.
+// AustinFlow (below) is the 2026-12-08 06:52 door path on one backend.
+// `scan` checks the chain set and the backend pool, and inserts, in one
+// action. `restart` keeps the names of a lost pool in `record` and `scan`
+// refuses those names. `restartSilent` does not, and it is not in
+// `stepAustin`. The record is assumed to survive the restart that lost the
+// proofs. If that log is lost too, this model does not see the first
+// admission. Actions are serial. This does not prove compare-and-set, two
+// backends, or Bonsai. Id 2 is not a real ticket. `EVENT_KEY` is the key
+// print designated. `SECRET_ONLY` holds a ticket secret and nothing else.
 module ragu_epoch {
   pure val COMPRESSED_EPOCH_BYTES: int = 6208
   pure val UNCOMPRESSED_SEED_BYTES: int = 34081184
@@ -150,119 +156,229 @@ module ragu_epoch {
     assert(COMPRESSED_EPOCH_BYTES < MEASURED_ENVELOPE_BYTES),
   }
 
-  // Instant admission. `held` is pending + mempool + chain.
-  // `doors` keeps the usher. A map would hide a second usher.
+  // Two sets: `onChain` is nullifiers plus the chain mempool. `pool` is the
+  // backend's pending proofs. `record` is the names of a pool lost on
+  // restart. It is not a third pending set. `doors` keeps the usher. A map
+  // would hide a second usher. A set of pairs also hides a second scan by
+  // the same usher, so `doors` is a list.
   type Door = { id: int, usher: int }
+  type Consent = { id: int, signer: int }
   pure val OK: Set[int] = Set(1, 3)
+  pure val EVENT_KEY: int = 7
+  pure val SECRET_ONLY: int = 8
 
-  var pending: Set[int]
+  var pool: Set[int]
   var mempool: Set[int]
   var chain: Set[int]
-  var doors: Set[Door]
+  var record: Set[int]
+  var doors: List[Door]
+  var consent: Set[Consent]
 
-  def held: Set[int] = pending.union(mempool).union(chain)
+  def onChain: Set[int] = chain.union(mempool)
+  def live: Set[int] = onChain.union(pool)
 
   val noDoubleAdmission: bool =
-    doors.forall(a => size(doors.filter(b => b.id == a.id)) <= 1)
+    length(doors.select(a => length(doors.select(b => b.id == a.id)) > 1)) == 0
 
-  val noValidDropped: bool =
-    doors.forall(a => a.id.in(held))
+  val noSilentDrop: bool =
+    length(doors.select(a => not(a.id.in(live.union(record))))) == 0
 
   val noBadPosted: bool =
-    held.forall(id => id.in(OK))
+    live.union(record).forall(id => id.in(OK))
+
+  val secretIsNotConsent: bool =
+    consent.forall(c => c.signer == EVENT_KEY)
 
   action initAustin: bool = all {
-    pending' = Set(),
+    pool' = Set(),
     mempool' = Set(),
     chain' = Set(),
-    doors' = Set(),
+    record' = Set(),
+    doors' = [],
+    consent' = Set(),
   }
 
-  action scan(usher: int, id: int): bool = all {
+  action scan(usher: int, id: int, signed: bool): bool = all {
+    signed,
     id.in(OK),
-    not(id.in(held)),
-    pending' = pending.union(Set(id)),
-    doors' = doors.union(Set({ id: id, usher: usher })),
+    not(id.in(live.union(record))),
+    pool' = pool.union(Set(id)),
+    doors' = doors.append({ id: id, usher: usher }),
     mempool' = mempool,
     chain' = chain,
+    record' = record,
+    consent' = consent,
   }
 
   action rejectBad(id: int): bool = all {
     not(id.in(OK)),
-    pending' = pending,
+    pool' = pool,
     mempool' = mempool,
     chain' = chain,
+    record' = record,
     doors' = doors,
+    consent' = consent,
   }
 
   action postEpoch: bool = all {
-    not(pending == Set()),
+    not(pool == Set()),
     mempool == Set(),
-    mempool' = pending,
-    pending' = Set(),
+    mempool' = pool,
+    pool' = Set(),
     chain' = chain,
+    record' = record,
     doors' = doors,
+    consent' = consent,
   }
 
   action commitEpoch: bool = all {
     not(mempool == Set()),
     chain' = chain.union(mempool),
     mempool' = Set(),
-    pending' = pending,
+    pool' = pool,
+    record' = record,
+    doors' = doors,
+    consent' = consent,
+  }
+
+  action restart: bool = all {
+    not(pool == Set()),
+    record' = record.union(pool),
+    pool' = Set(),
+    mempool' = mempool,
+    chain' = chain,
+    doors' = doors,
+    consent' = consent,
+  }
+
+  // Not in stepAustin. Clears the pool and writes nothing.
+  action restartSilent: bool = all {
+    not(pool == Set()),
+    pool' = Set(),
+    record' = record,
+    mempool' = mempool,
+    chain' = chain,
+    doors' = doors,
+    consent' = consent,
+  }
+
+  action signConsent(who: int, id: int): bool = all {
+    who == EVENT_KEY,
+    id.in(OK),
+    consent' = consent.union(Set({ id: id, signer: who })),
+    pool' = pool,
+    mempool' = mempool,
+    chain' = chain,
+    record' = record,
     doors' = doors,
   }
 
   action stepAustin: bool =
     nondet id = oneOf(Set(1, 2, 3))
     nondet usher = oneOf(Set(10, 20))
+    nondet signed = oneOf(Set(false, true))
+    nondet who = oneOf(Set(EVENT_KEY, SECRET_ONLY))
     any {
-      scan(usher, id),
+      scan(usher, id, signed),
       rejectBad(id),
       postEpoch,
       commitEpoch,
+      restart,
+      signConsent(who, id),
     }
 
   run pendingNotOnChainTest = initAustin
-    .then(scan(10, 1))
-    .expect(1.in(pending) and not(1.in(chain)) and not(1.in(mempool)))
+    .then(scan(10, 1, true))
+    .expect(1.in(pool) and not(1.in(chain)) and not(1.in(mempool)))
 
   run secondUsherRejectedTest = initAustin
-    .then(scan(10, 1))
-    .then(scan(20, 1))
+    .then(scan(10, 1, true))
+    .then(scan(20, 1, true))
     .fail()
 
   run sameUsherRejectedTest = initAustin
-    .then(scan(10, 1))
-    .then(scan(10, 1))
+    .then(scan(10, 1, true))
+    .then(scan(10, 1, true))
     .fail()
 
   run badScanKeepsTheGoodTicketTest = initAustin
-    .then(scan(10, 1))
+    .then(scan(10, 1, true))
     .then(rejectBad(2))
     .then(postEpoch)
     .then(commitEpoch)
-    .expect(1.in(chain) and not(2.in(chain)) and noValidDropped and noBadPosted and noDoubleAdmission)
+    .expect(1.in(chain) and not(2.in(chain)) and noSilentDrop and noBadPosted and noDoubleAdmission)
+
+  run badDoesNotBlockASecondGoodTicketTest = initAustin
+    .then(scan(10, 1, true))
+    .then(rejectBad(2))
+    .then(scan(20, 3, true))
+    .expect(1.in(pool) and 3.in(pool) and not(2.in(live)) and noBadPosted)
 
   run badIdCannotBeAdmittedTest = initAustin
-    .then(scan(10, 2))
+    .then(scan(10, 2, true))
     .fail()
 
+  run unsignedNeverEntersTest = initAustin
+    .then(scan(10, 1, false))
+    .fail()
+
+  run twoUshersTwoTicketsTest = initAustin
+    .then(scan(10, 1, true))
+    .then(scan(20, 3, true))
+    .expect(length(doors) == 2 and noDoubleAdmission and noSilentDrop)
+
   run mempoolRejectsWhileBroadcastTest = initAustin
-    .then(scan(10, 1))
+    .then(scan(10, 1, true))
     .then(postEpoch)
-    .then(scan(20, 1))
+    .then(scan(20, 1, true))
     .fail()
 
   run chainRejectsAfterPostTest = initAustin
-    .then(scan(10, 1))
+    .then(scan(10, 1, true))
     .then(postEpoch)
     .then(commitEpoch)
-    .then(scan(20, 1))
+    .then(scan(20, 1, true))
     .fail()
 
   run newGuestWhileBroadcastTest = initAustin
-    .then(scan(10, 1))
+    .then(scan(10, 1, true))
     .then(postEpoch)
-    .then(scan(20, 3))
-    .expect(3.in(pending) and 1.in(mempool) and noValidDropped and noBadPosted)
+    .then(scan(20, 3, true))
+    .expect(3.in(pool) and 1.in(mempool) and noSilentDrop and noBadPosted)
+
+  run restartWritesRecordTest = initAustin
+    .then(scan(10, 1, true))
+    .then(restart)
+    .expect(1.in(record) and not(1.in(pool)) and noSilentDrop and noDoubleAdmission)
+
+  run recordedRestartBlocksSecondUsherTest = initAustin
+    .then(scan(10, 1, true))
+    .then(restart)
+    .then(scan(20, 1, true))
+    .fail()
+
+  run silentRestartIsUnrecordedTest = initAustin
+    .then(scan(10, 1, true))
+    .then(restartSilent)
+    .expect(not(noSilentDrop) and length(doors) == 1 and not(1.in(pool)) and not(1.in(record)))
+
+  run silentRestartThenSecondUsherTest = initAustin
+    .then(scan(10, 1, true))
+    .then(restartSilent)
+    .then(scan(20, 1, true))
+    .expect(not(noDoubleAdmission) and length(doors) == 2)
+
+  run silentRestartThenSameUsherTest = initAustin
+    .then(scan(10, 1, true))
+    .then(restartSilent)
+    .then(scan(10, 1, true))
+    .expect(not(noDoubleAdmission) and length(doors) == 2)
+
+  run secretCannotSignTest = initAustin
+    .then(signConsent(SECRET_ONLY, 1))
+    .fail()
+
+  run eventKeyCanSignTest = initAustin
+    .then(signConsent(EVENT_KEY, 1))
+    .expect(secretIsNotConsent and size(consent) == 1)
 }

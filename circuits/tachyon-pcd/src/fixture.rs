@@ -2,7 +2,7 @@
 //! usher flow (seed → accept → merge → seal) used by tests and benches.
 
 use crate::{
-    hash::fp_from_pallas,
+    hash::{fp_from_pallas, fp_to_le, native},
     steps::{
         Accept, App, Batch, BindConsent, Epoch, Genesis, GuestSeed, GuestTicket, Merge, PkHalves,
         QuadData, Seal, TicketWitness, DEPTH,
@@ -61,8 +61,7 @@ impl GuestList {
             domain: fp_from_pallas(&self.domain),
             siblings: core::array::from_fn(|l| fp_from_pallas(&path.siblings[l])),
             bits: path.bits,
-            // Circuit tests bind this fixed key. A real ticket derives its own
-            // regular Bonsai key in `sezs-circuit-consent-bonsai`.
+            // Not derived from the spend secret. Tests use this fixed event key.
             bonsai_pk: [0x42; 40],
         }
     }
@@ -88,13 +87,27 @@ pub fn seed(app: &App, w: TicketWitness) -> Result<P<GuestTicket>> {
         .0)
 }
 
-/// The usher's client-side check before it fuses a guest PCD: the header
-/// must open the anchored root for this event, and the nullifier must be
-/// fresh. (Proof validity is the other half: see SPEC.md §Usher checks.)
-pub fn usher_accepts(t: &QuadData, event: Base, root: Base, seen: &[Base]) -> bool {
+fn pallas_from_ragu(x: &ragu::pasta::Fp) -> Base {
+    sezs_ticket_v2::encode::fp_from_le(&fp_to_le(x)).expect("header field")
+}
+
+/// True when the header matches this event and root, the nullifier is fresh,
+/// and field 4 equals `consent(N, domain, event_pk)` for the key that was
+/// passed in. The function does not look up a key stored at print. Proof
+/// validity is separate (see SPEC.md).
+pub fn usher_accepts(
+    t: &QuadData,
+    event: Base,
+    root: Base,
+    seen: &[Base],
+    domain: Base,
+    event_pk: &[u8; 40],
+) -> bool {
+    let ck = native::consent(pallas_from_ragu(&t.2), domain, event_pk);
     t.0 == fp_from_pallas(&event)
         && t.1 == fp_from_pallas(&root)
         && !seen.iter().any(|n| fp_from_pallas(n) == t.2)
+        && t.3 == fp_from_pallas(&ck)
 }
 
 pub fn accept(app: &App, g: P<GuestTicket>) -> Result<P<Batch>> {
@@ -184,6 +197,8 @@ fn ragu_envelope(tag: u8, proof: &[u8], data: &QuadData) -> Vec<u8> {
 pub fn accumulate_guests(
     event: Base,
     root: Base,
+    domain: Base,
+    event_pk: &[u8; 40],
     witnesses: Vec<TicketWitness>,
     nullifiers: Vec<Base>,
 ) -> std::result::Result<Accumulated, String> {
@@ -197,9 +212,10 @@ pub fn accumulate_guests(
     let mut guest_verify_ms = 0.0;
     for (w, n) in witnesses.into_iter().zip(nullifiers.iter().copied()) {
         let g = seed(&app, w).map_err(|e| e.to_string())?;
-        if !usher_accepts(g.data(), event, root, &seen) {
+        if !usher_accepts(g.data(), event, root, &seen, domain, event_pk) {
             return Err(
-                "usher refused a guest header (root, event, or duplicate nullifier)".into(),
+                "usher refused a guest header (root, event, duplicate nullifier, or consent key)"
+                    .into(),
             );
         }
         // Austin: do not build Ragu decompress. Ushers verify the compressed
@@ -256,4 +272,41 @@ pub fn accumulate_guests(
         guest_verify_ms,
         epoch_verify_ms,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn usher_refuses_a_header_bound_to_another_key() {
+        let list = GuestList::new(1, 0);
+        let pk = list.witness(0).bonsai_pk;
+        let nf = list.nullifier(0);
+        let ck = native::consent(nf, list.domain, &pk);
+        let header = (
+            fp_from_pallas(&list.event),
+            fp_from_pallas(&list.tree.root()),
+            fp_from_pallas(&nf),
+            fp_from_pallas(&ck),
+        );
+        assert!(usher_accepts(
+            &header,
+            list.event,
+            list.tree.root(),
+            &[],
+            list.domain,
+            &pk,
+        ));
+        let mut other = pk;
+        other[0] ^= 1;
+        assert!(!usher_accepts(
+            &header,
+            list.event,
+            list.tree.root(),
+            &[],
+            list.domain,
+            &other,
+        ));
+    }
 }

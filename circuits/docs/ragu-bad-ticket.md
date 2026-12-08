@@ -35,7 +35,7 @@ Two ways a server can discard before the fuse. They are not the same change, and
 
 The Bluetooth device is neither machine. It does not hold a 34 MB PCD per guest, and a compressed proof cannot be fused. Aggregation stays on the server beside the usher. That part of the direction matches the sizes.
 
-A bad id discarded before the fuse is absent from the epoch, and the epoch can still verify. A valid nullifier in a published commitment and absent from the published list is a visible omission. The epoch still verifies. `docs/specs/quint/ragu_epoch.qnt` is those three folds: `Partition`, `AbortBatch` (clean batch matches `Partition`; any bad id publishes nothing), `PoisonFuse` (verifies only when no included id is invalid). `quint test docs/specs/quint/ragu_epoch.qnt` passed 6 runs in 155 ms (`badDoesNotBlockTest`, `abortPublishesNothingTest`, `cleanAbortMatchesPartitionTest`, `poisonNeedsABadIdTest`, `omittedIdIsDetectionTest`, `capacityTest`). The runs do not execute Ragu.
+A bad id discarded before the fuse is absent from the epoch, and the epoch can still verify. A valid nullifier in a published commitment and absent from the published list is a visible omission. The epoch still verifies. `docs/specs/quint/ragu_epoch.qnt` still has those three folds: `Partition`, `AbortBatch` (clean batch matches `Partition`; any bad id publishes nothing), `PoisonFuse` (verifies only when no included id is invalid). The 2026-12-08 06:52 door path is below. The runs do not execute Ragu.
 
 ## Capacity
 
@@ -66,3 +66,51 @@ Eight guests in that json: seeds 9342.927 ms total, usher accept/merge/seal 1048
 **Fuse on the Bluetooth device.** Not viable. The device would need every 34081184-byte uncompressed seed, or a decompress path that was not built. A compressed proof verifies. It does not fuse.
 
 **Fractal aggregation.** Not built. A later hop has the same detection rule: the commitment is the set of children, the aggregate includes a subset, and the difference is public only if both sets are published.
+
+## Consent, two pools, two provers (2026-12-08 06:52)
+
+Austin's four decisions. The 06:23 note said the spend secret derives the guest's consent key. That derivation is the leak these decisions close.
+
+### Printed ticket, and the event key
+
+The QR on the paper is the spend secret. It opens one note: `C = Poseidon(secret, sku, event)`. It is not a signing key. The guest does not have to do anything at the door.
+
+At print, the event operator designates one Bonsai public key for the whole run. The same key for every ticket. Not an usher's key. The paper does not carry that private key. `message()` is the tag, the public key, the nullifier, the event, the domain, and the root. A signature over that root does not verify after the root changes. The circuit commits the public-key halves it is given into `ck` and does not verify the 7,812-byte signature. `GuestSeed` does not read the key. `BindConsent` was not given new gates. `usher_accepts` returns true when field 4 equals `consent(N, domain, event_pk)` for the key argument it was passed. It does not look up a stored key. `usher_refuses_a_header_bound_to_another_key` passed in 0.01 s. The flow tests compiled and were not re-run. `cargo test --offline -p sezs-circuit-consent-bonsai` passed in 2.22 s. The contract still has to store the print-time key and pass that key in. `sezs-bonsai-cosmwasm` still owns `bonsai_verify`.
+
+The QR alone is not a membership proof. Proving the note also needs the tree. `EventKey::from_seeds` signs whatever three 20-byte seeds it is given. It does not take a spend secret, and it does not reject seeds that were hashed from one. `TicketKey::from_ticket_secret` is gone. A derived key verifies if the host passes that derived key to `verify`. The host stops it only by checking the 40 bytes stored at print.
+
+If the event key leaks, the holder can sign any consent message under that key. The key is not itself a spend secret. It reveals one only if a spend secret was copied into the seeds. The regular-mode budget of about 2^21 signatures is that one key's budget. If one ticket secret leaks, that ticket can be spent once the holder also has the tree. The event key does not follow from the ticket secret.
+
+`sezs_consume_v2` still derives a RedPallas spend-auth key from the secret (`ask = Poseidon(AK_TAG, secret, domain)`). Its wasm `signLive` and `signPrinted` still sign with that secret. That is the old circuit. This decision does not rewrite it. Guest consent for these tracks is the event key.
+
+### Two pools, and a lost one
+
+Admission reads two sets, in the same step as the yes. One is the chain: committed nullifiers, plus the chain's waiting transactions (the mempool). The other is the ticketing backend's pool of proofs waiting for the epoch. `scan` in `docs/specs/quint/ragu_epoch.qnt` checks both and inserts into the pool in one action. It also requires the bool `signed`. That bool is not a checked signature. An unsigned scan does not enter the pool, and the door row stores an usher id. The ticket circuit does not check a signature. A real egress check is not in this model.
+
+A bad id is refused and the accepted ids stay. `rejectBad` does not touch the pool.
+
+`restart` drops the proofs and writes every dropped id into `record`. `scan` then refuses those ids, so a second usher does not get a yes from this backend. `restartSilent` writes nothing. It is not in `stepAustin`. After it, the admission is unrecorded, and the next usher is admitted. A recorded restart does not put the lost proofs on chain. The guests are already inside. This backend will not scan them again. Another backend that never saw the record will.
+
+The model is one backend. The record is assumed to outlive the lost proofs. If the same disk holds both, the model does not see the first admission. Quint actions are serial. `doors` is a list, because a set of pairs would hide a second scan by the same usher. 24 passing runs, 452 ms, do not prove compare-and-set, two backends, or Bonsai. `quint run` on `noDoubleAdmission`, `noSilentDrop`, `noBadPosted`, and `secretIsNotConsent`, 30 steps, found no violation (623 ms, seed `0x9c386c9fcb7288b4`). `secretIsNotConsent` is a capability check: only `EVENT_KEY` can add a consent row. It is not a proof about Bonsai. The chain mempool stays a separate set from the committed nullifiers. Collapsing them would hide a guest admitted while a batch is in flight.
+
+### The two provers
+
+Both stay in the stack.
+
+**(b) The backend proves from the secret.** Already measured. Bench file `circuits/docs/bench/tachyon-pcd.json`, Apple M1 Pro, 10 threads, 2026-12-05. Guest seed prove 2219.875 ms (3616.43 ms, one thread). Compressed epoch proof 6208 bytes. Envelope 6346. Uncompressed seed 34081184. The secret leaves the device. It still does not yield the event key, unless the backend also holds that key. This path is not under one second on that machine.
+
+**(a) The usher device proves knowledge of the note opening, and the secret stays there.** Not built. No proof length. No phone time. No emulator was started.
+
+What sezs-bonsai-wallets and sezs-relay-sim can build against:
+
+- Relation: `C = Poseidon(secret, sku, event)`, Orchard P128Pow5T3, `ConstantLength<3>`, the function `sezs_ticket_v2::commitment`.
+- Public: `C`, `sku`, `event`, 32 bytes little-endian each.
+- Private: the 32-byte spend secret. It must not be in the proof or on the wire.
+- The nullifier is not part of this statement.
+- Do not ship the 34081184-byte seed, or the 6208-byte epoch proof, as this object.
+
+The nearest wasm runs are a different circuit, `sezs_consume_v2`: membership, the nullifier, and a RedPallas key derived from the secret. This session, Node v26.7.0, Apple M1 Pro, 10 cores, 16 GB, arm64, single-threaded, the prebuilt 2.1 MB wasm: keygen 4333 ms, proves 2872 ms, 2625 ms, 2610 ms, bundle 4321 bytes, verify 51 ms. An earlier note in `ticket-circuits.md` (2026-12-05, optimized wasm, same bundle size) recorded keygen 6734 ms and proves 4001 ms, 3679 ms, 3889 ms, and a Headless Chrome 151 median of 2573 ms. Neither run is variant (a). Neither is a phone. Neither is under one second. A phone was not measured, so the sub-1 s question for the small proof is unanswered. Native Halo2 consume on the same class of machine, 10 threads, 2026-12-05, was 250 ms and a 4192-byte proof. That is also the full consume circuit, not variant (a).
+
+The usher signature checked at egress is separate. The relay-sim model of that signature is 7812 bytes plus a 40-byte key. Batch throughput waits on a real proof length. Circuits did not measure Bluetooth.
+
+sezs-bonsai-wallets asked to ship `sezs-circuit-ligerito-tree` as this proof. That is the full membership statement: depth 10, ten siblings, a root. Its measured proof is 116547 bytes (`circuits/docs/bench-results.md`, M1 Pro, 2026-12-05). It is not variant (a). `Word` is `[u32; 4]`. `word_bytes` returns 32 bytes and leaves the last 16 zero. `message()` still covers the tag, the public key, the nullifier, the event, the domain, and the root, and the driver passes those padded words. A 16-byte event, or a message with no domain and no root, does not verify under it. A signature over the root does not survive a later root. The key stored at print does. `message()` was not shortened. Track B's `ck` is `B3(N || B3(pk || 0, flag 12), flag 11)`. The secret is not a public input of that proof. This session did not show that the proof bytes hide it. Flock in this tree has no wasm32 target.

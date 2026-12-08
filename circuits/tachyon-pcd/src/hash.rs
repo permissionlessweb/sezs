@@ -158,8 +158,9 @@ pub mod native {
     }
 
     /// Public consent binding. The host recomputes this from the nullifier,
-    /// the contract domain and the Bonsai public key, and compares it to the
-    /// guest header's fourth field.
+    /// the contract domain and the event public key designated at print, and
+    /// compares it to the guest header's fourth field. The spend secret is
+    /// not an input.
     ///
     /// ```text
     /// pk_com = P2(pk_lo, pk_hi)
