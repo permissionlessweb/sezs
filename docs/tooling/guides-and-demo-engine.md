@@ -185,7 +185,7 @@ Each guide below lists audience, prerequisites, steps, surfaces, wallet variants
 
 Shared prerequisites for local operator recordings: a loopback session (`docs/WALKTHROUGH.md`), the app and docs reachable on 127.0.0.1, and a cw-orch-seeded event whose EventView is healthy. Guests following public guides need only the public site, a wallet from the wallets guide, and a ticket or invitation as the specific guide requires.
 
-### 2.1 Initial installations
+### 2.1 Install a wallet
 
 - **Audience.** A guest or worker setting up devices before the night.
 - **Prerequisites.** A phone or browser that can install Zafu. No ticket yet. Passkeys need `http://localhost` or HTTPS, not an IP in the address bar.
@@ -194,7 +194,7 @@ Shared prerequisites for local operator recordings: a loopback session (`docs/WA
 - **Wallet variants.** Zafu (preferred for ZEC, ZID login, and usher authorize). Zodl or Zkool (pay a ZIP-321 invoice only). Passkey-plus-browser-key is site sign-in, not a wallet install.
 - **Acceptance.** The reader can open a ZEC receiving or payment path in Zafu, and can sign in with Zafu or a passkey, without pasting a recovery phrase into the SEZS site.
 
-Existing docs already cover this; the engine should record *install* only as short wallet-app clips, then cut back to the event site.
+The public page is `/guides/general/installing-a-wallet` (the same roles are on `/wallets/install`). There is no filmed page for installation.
 
 ### 2.2 Onramp ZEC
 

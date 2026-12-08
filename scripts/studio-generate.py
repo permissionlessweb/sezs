@@ -19,6 +19,8 @@ except ImportError:
     print("PyYAML is required. Install with: python3 -m pip install --user pyyaml", file=sys.stderr)
     sys.exit(2)
 
+from guide_order import walkthrough_order_ids
+
 ROOT = Path(__file__).resolve().parents[1]
 NARRATION = ROOT / "docs/guides/narration"
 STUDIO = ROOT / "docs/guides/studio"
@@ -32,23 +34,11 @@ ALL_AUDIO = BROWSER_AUDIO + (".aiff", ".aif")
 # Existing trail stubs in this repo, mapped to narration guide ids.
 # These files are currently marked status: unrecorded.
 GUIDE_TRAILS = {
-    "install": ["trails/install.trail.yaml"],
     "registration-and-purchase": ["trails/sezs-speakeasy/ticket-purchase/trail.yaml"],
     "payout-wallet": ["trails/sezs-speakeasy/artist-pay-after-ticket/trail.yaml"],
     "usher-check-in": ["trails/sezs-speakeasy/usher-checkin/trail.yaml"],
     "admin-multisig-payments": ["trails/sezs-speakeasy/admin-frost/trail.yaml"],
 }
-
-GUIDE_ORDER = [
-    "install",
-    "onramp-zec",
-    "registration-and-purchase",
-    "ticket-transfer",
-    "payout-wallet",
-    "usher-check-in",
-    "usher-zirc-chat",
-    "admin-multisig-payments",
-]
 
 
 def rel(path: Path) -> str:
@@ -304,12 +294,12 @@ def load_guides() -> list[dict]:
                 "human": hum_n,
             },
         }
-    ordered = []
-    for gid in GUIDE_ORDER:
-        if gid in by_id:
-            ordered.append(by_id.pop(gid))
-    ordered.extend(by_id.values())
-    return ordered
+    order = walkthrough_order_ids()
+    if set(by_id) != set(order):
+        missing = ", ".join(sorted(set(order) - set(by_id))) or "none"
+        extra = ", ".join(sorted(set(by_id) - set(order))) or "none"
+        raise SystemExit(f"studio-generate: guide order does not match narration (missing: {missing}; extra: {extra})")
+    return [by_id[gid] for gid in order]
 
 
 def collect_flows() -> dict:
