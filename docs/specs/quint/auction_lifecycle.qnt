@@ -1,8 +1,13 @@
 // Artist auction lifecycle (stage 1). One auction, two bidders, four notes.
 //
-// The phase is a sum type. Refunds and the artist transfer live only inside
-// WinnerChosen, so "pay the artist before a winner exists" is not a state.
-// Bidding is its own variant: Open means no counted note yet.
+// The phase is a sum type. Refunds of counted losers and the artist transfer
+// live only inside WinnerChosen (or Failed, for a tie). Bidding is its own
+// variant: Open means no counted note yet.
+//
+// Dust, a bad memo, and a late note are parked. `refundUncounted` pays the
+// parked zat in full, not minus GAS, and does not change b1, b2, counted,
+// the winner, or the phase. A bad memo has no bidder, so it cannot be paid.
+// Who must sign is `escrow_keys.qnt`, not a second copy of this fold.
 //
 // SNIPE_WINDOW is fixed at 0. A non-zero anti-snipe extension is an Austin
 // parameter and is not a transition in this model (inv_snipe_not_modeled).
@@ -49,6 +54,10 @@ module auction_lifecycle {
   var refundPaid: str -> int
   var payoutLive: bool
   var paidAmount: int
+  // Parked notes are not txids in `counted`. 0 zat means the slot is empty.
+  var parkZat: str -> int
+  var parkPaid: str -> int
+  var parkBidder: str -> str
 
   pure def accept(zat: int, wellFormed: bool): bool =
     wellFormed and (zat >= DUST)
@@ -199,6 +208,20 @@ module auction_lifecycle {
   val inv_dust_not_counted: bool =
     counted.forall(tx => zatOf.get(tx) >= DUST)
 
+  // An uncounted refund is the note's zat, once. It is not in the fold.
+  // The bad-memo slot has no bidder and is never paid.
+  val inv_uncounted_full_value: bool =
+    and {
+      Set("dust", "bad", "late").forall(k =>
+        and {
+          parkPaid.get(k) == 0 or parkPaid.get(k) == parkZat.get(k),
+          not(k.in(counted)),
+        }),
+      parkPaid.get("bad") == 0,
+      b1 == folded("b1"),
+      b2 == folded("b2"),
+    }
+
   val inv_counted_subset_applied: bool = counted.subseteq(applied)
 
   val inv_open_empty_bidding_nonempty: bool =
@@ -236,6 +259,9 @@ module auction_lifecycle {
     refundPaid' = Map("b1" -> 0, "b2" -> 0),
     payoutLive' = false,
     paidAmount' = 0,
+    parkZat' = Map("dust" -> 0, "bad" -> 0, "late" -> 0),
+    parkPaid' = Map("dust" -> 0, "bad" -> 0, "late" -> 0),
+    parkBidder' = Map("dust" -> "", "bad" -> "", "late" -> ""),
   }
 
   action stutter: bool = all {
@@ -253,6 +279,9 @@ module auction_lifecycle {
     refundPaid' = refundPaid,
     payoutLive' = payoutLive,
     paidAmount' = paidAmount,
+    parkZat' = parkZat,
+    parkPaid' = parkPaid,
+    parkBidder' = parkBidder,
   }
 
   action redeem(id: str): bool = all {
@@ -272,6 +301,9 @@ module auction_lifecycle {
     refundPaid' = refundPaid,
     payoutLive' = payoutLive,
     paidAmount' = paidAmount,
+    parkZat' = parkZat,
+    parkPaid' = parkPaid,
+    parkBidder' = parkBidder,
   }
 
   action open: bool = all {
@@ -291,6 +323,9 @@ module auction_lifecycle {
     refundPaid' = refundPaid,
     payoutLive' = payoutLive,
     paidAmount' = paidAmount,
+    parkZat' = parkZat,
+    parkPaid' = parkPaid,
+    parkBidder' = parkBidder,
   }
 
   action confirm(bidder: str, tx: str, zat: int, wellFormed: bool): bool = all {
@@ -315,6 +350,9 @@ module auction_lifecycle {
     refundPaid' = refundPaid,
     payoutLive' = payoutLive,
     paidAmount' = paidAmount,
+    parkZat' = parkZat,
+    parkPaid' = parkPaid,
+    parkBidder' = parkBidder,
   }
 
   action tick: bool = all {
@@ -333,6 +371,9 @@ module auction_lifecycle {
     refundPaid' = refundPaid,
     payoutLive' = payoutLive,
     paidAmount' = paidAmount,
+    parkZat' = parkZat,
+    parkPaid' = parkPaid,
+    parkBidder' = parkBidder,
   }
 
   action close: bool = all {
@@ -352,6 +393,9 @@ module auction_lifecycle {
     refundPaid' = refundPaid,
     payoutLive' = payoutLive,
     paidAmount' = paidAmount,
+    parkZat' = parkZat,
+    parkPaid' = parkPaid,
+    parkBidder' = parkBidder,
   }
 
   action chooseWinner: bool = all {
@@ -375,6 +419,9 @@ module auction_lifecycle {
     refundPaid' = refundPaid,
     payoutLive' = payoutLive,
     paidAmount' = paidAmount,
+    parkZat' = parkZat,
+    parkPaid' = parkPaid,
+    parkBidder' = parkBidder,
   }
 
   action chooseFail: bool = all {
@@ -394,6 +441,9 @@ module auction_lifecycle {
     refundPaid' = refundPaid,
     payoutLive' = payoutLive,
     paidAmount' = paidAmount,
+    parkZat' = parkZat,
+    parkPaid' = parkPaid,
+    parkBidder' = parkBidder,
   }
 
   def hasBid(bidder: str): bool =
@@ -446,6 +496,9 @@ module auction_lifecycle {
     registered' = registered,
     payoutLive' = payoutLive,
     paidAmount' = paidAmount,
+    parkZat' = parkZat,
+    parkPaid' = parkPaid,
+    parkBidder' = parkBidder,
   }
 
   def canApprove: bool = match phase {
@@ -489,6 +542,9 @@ module auction_lifecycle {
     refundCount' = refundCount,
     refundPaid' = refundPaid,
     paidAmount' = paidAmount,
+    parkZat' = parkZat,
+    parkPaid' = parkPaid,
+    parkBidder' = parkBidder,
   }
 
   def canPay: bool = match phase {
@@ -531,6 +587,9 @@ module auction_lifecycle {
     refundCount' = refundCount,
     refundPaid' = refundPaid,
     payoutLive' = payoutLive,
+    parkZat' = parkZat,
+    parkPaid' = parkPaid,
+    parkBidder' = parkBidder,
   }
 
   def canSettle: bool = match phase {
@@ -559,6 +618,65 @@ module auction_lifecycle {
     refundPaid' = refundPaid,
     payoutLive' = payoutLive,
     paidAmount' = paidAmount,
+    parkZat' = parkZat,
+    parkPaid' = parkPaid,
+    parkBidder' = parkBidder,
+  }
+
+  // Intake class, not a second auction. `confirm` is the only path into the fold.
+  // A late note is parked only once the clock is past close, while the phase
+  // can still take a memo. Dust and a bad memo are parked before that.
+  action park(kind: str, zat: int): bool = all {
+    canTakeMemo,
+    or { kind == "dust", kind == "bad", kind == "late" },
+    parkZat.get(kind) == 0,
+    zat > 0,
+    or {
+      and { kind == "late", height > CLOSE_HEIGHT },
+      and { kind != "late", height <= CLOSE_HEIGHT },
+    },
+    parkZat' = parkZat.put(kind, zat),
+    parkPaid' = parkPaid,
+    parkBidder' = parkBidder.put(kind, if (kind == "bad") "" else "b2"),
+    phase' = phase,
+    b1' = b1,
+    b2' = b2,
+    applied' = applied,
+    counted' = counted,
+    zatOf' = zatOf,
+    whoOf' = whoOf,
+    height' = height,
+    otpUsed' = otpUsed,
+    registered' = registered,
+    refundCount' = refundCount,
+    refundPaid' = refundPaid,
+    payoutLive' = payoutLive,
+    paidAmount' = paidAmount,
+  }
+
+  // Full zat. Not minus GAS. Bad memo is not a kind here: it has no bidder.
+  action refundUncounted(kind: str): bool = all {
+    or { kind == "dust", kind == "late" },
+    parkZat.get(kind) > 0,
+    parkPaid.get(kind) == 0,
+    parkBidder.get(kind) != "",
+    parkPaid' = parkPaid.put(kind, parkZat.get(kind)),
+    parkZat' = parkZat,
+    parkBidder' = parkBidder,
+    phase' = phase,
+    b1' = b1,
+    b2' = b2,
+    applied' = applied,
+    counted' = counted,
+    zatOf' = zatOf,
+    whoOf' = whoOf,
+    height' = height,
+    otpUsed' = otpUsed,
+    registered' = registered,
+    refundCount' = refundCount,
+    refundPaid' = refundPaid,
+    payoutLive' = payoutLive,
+    paidAmount' = paidAmount,
   }
 
   action step: bool =
@@ -567,10 +685,13 @@ module auction_lifecycle {
     nondet zat = oneOf(Set(0, 2, 5))
     nondet good = oneOf(Set(true, false))
     nondet otp = oneOf(Set("o1", "o2"))
+    nondet kind = oneOf(Set("dust", "bad", "late"))
     any {
       redeem(otp),
       open,
       confirm(bidder, tx, zat, good),
+      park(kind, zat),
+      refundUncounted(kind),
       tick,
       close,
       chooseWinner,
@@ -792,6 +913,37 @@ module auction_lifecycle {
     .then(close)
     .then(confirm("b2", "t2", 2, true))
     .fail()
+
+  run uncountedRefundKeepsFoldTest = init
+    .then(redeem("o1"))
+    .then(open)
+    .then(confirm("b1", "t1", 5, true))
+    .then(park("dust", 2))
+    .expect(b1 == 5 and b2 == 0 and parkZat.get("dust") == 2 and biddingPhase)
+    .then(refundUncounted("dust"))
+    .expect(parkPaid.get("dust") == 2 and b1 == 5 and refundPaid.get("b2") == 0 and inv_uncounted_full_value and inv_accumulated_equals_memos)
+    .then(refundUncounted("dust"))
+    .fail()
+
+  run badMemoHasNoPayeeTest = init
+    .then(redeem("o1"))
+    .then(open)
+    .then(park("bad", 5))
+    .expect(b1 == 0 and b2 == 0 and parkBidder.get("bad") == "" and parkPaid.get("bad") == 0 and isOpen)
+    .then(refundUncounted("bad"))
+    .fail()
+
+  // 5 zat parked late, paid in full. GAS is 1, and it is not withheld here.
+  run lateRefundIsFullValueTest = init
+    .then(redeem("o1"))
+    .then(open)
+    .then(confirm("b1", "t1", 5, true))
+    .then(tick)
+    .then(tick)
+    .then(park("late", 5))
+    .expect(b1 == 5 and b2 == 0 and parkZat.get("late") == 5)
+    .then(refundUncounted("late"))
+    .expect(parkPaid.get("late") == 5 and b1 == 5 and refundPaid.get("b1") == 0 and inv_uncounted_full_value)
 
   // t1Applied is referenced above; define it before the runs that need it.
   // Quint allows forward reference of defs. Kept here so the dust run reads clearly.

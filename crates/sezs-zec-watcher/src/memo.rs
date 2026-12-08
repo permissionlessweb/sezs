@@ -14,14 +14,23 @@ pub fn memo_text(bytes: &[u8]) -> Option<String> {
 /// The commitment a ticket memo names (lowercase hex), if any.
 pub fn commitment_of(text: &str) -> Option<String> {
     let i = text.find("sezs1:")?;
-    // `sezsb1:` is an auction bid, not a ticket. `sezs1` is not a prefix of it.
     let hex: String = text[i + 6..].chars().take(64).collect();
     (hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit())).then(|| hex.to_ascii_lowercase())
 }
 
-/// Auction bid memo `sezsb1:<32 hex auction>:<64 hex bidder tag>`.
+/// Auction memo type tag. Parsers compare this literal.
+///
+/// It is hex(SHA-256("sezs.auction.memo.v2")[..16]). The hash input is only
+/// that domain string, so the tag does not authenticate the auction id or the
+/// bidder. 128 bits is a 2^64 birthday bound, which stops an accidental clash
+/// with another tag. The tag is hex, so it cannot contain the ticket stem
+/// `sezs1`. The server crate locks the same bytes by recomputing the hash.
+pub const AUCTION_MEMO_TAG: &str = "64eca326e18e27e66a3fc8ed146d55c0";
+
+/// `TAG:<32 hex auction>:<64 hex bidder tag>`, strict prefix, nothing after.
 pub fn bid_of(text: &str) -> Option<(String, String)> {
-    let rest = text.trim().strip_prefix("sezsb1:")?;
+    let rest = text.trim().strip_prefix(AUCTION_MEMO_TAG)?;
+    let rest = rest.strip_prefix(':')?;
     let (auction, tag) = rest.split_once(':')?;
     if auction.len() != 32
         || tag.len() != 64
@@ -63,9 +72,19 @@ mod tests {
     fn bid_memo_is_not_a_ticket_commitment() {
         let auction = "ab".repeat(16);
         let tag = "cd".repeat(32);
-        let text = format!("sezsb1:{auction}:{tag}");
-        assert_eq!(bid_of(&text), Some((auction, tag)));
+        let text = format!("{AUCTION_MEMO_TAG}:{auction}:{tag}");
+        assert_eq!(bid_of(&text), Some((auction.clone(), tag.clone())));
         assert_eq!(commitment_of(&text), None);
         assert_eq!(bid_of(&format!("sezs1:{C}")), None);
+        assert_eq!(bid_of(&format!("sezsb1:{auction}:{tag}")), None);
+        assert_eq!(bid_of(&format!("note {text}")), None);
+        assert!(!AUCTION_MEMO_TAG.contains('s'));
+    }
+
+    #[test]
+    fn auction_tag_is_the_domain_prefix() {
+        use sha2::{Digest, Sha256};
+        let dig = Sha256::digest(b"sezs.auction.memo.v2");
+        assert_eq!(AUCTION_MEMO_TAG, hex::encode(&dig[..16]));
     }
 }

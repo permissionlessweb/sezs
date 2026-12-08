@@ -62,13 +62,11 @@ fn err(e: &AuctionError) -> Value {
 
 fn preview_json(p: &SpendPreview) -> Value {
     json!({
-        "kind": p.kind,
+        "kind": p.kind.as_str(),
         "amountZat": p.amount_zat,
         "gasZat": p.gas_zat,
-        "noteCount": p.note_count,
-        "countedSum": p.counted_sum,
         "seats": p.seats,
-        "artistInner": p.artist_inner,
+        "statementId": p.statement_id,
         "rail": p.rail,
     })
 }
@@ -99,7 +97,8 @@ fn view(a: &Auction) -> Value {
         "bids": bids,
         "notes": a.notes,
         "inner": a.inner,
-        "outers": a.outers.values().collect::<Vec<_>>(),
+        "outers": a.outers,
+        "uncountedDone": a.uncounted_done,
         "custody": {
             "shares": "not-stored",
             "signer": "zafu-frostd",
@@ -292,10 +291,6 @@ impl AuctionService {
             "close" => a.close(),
             "choose" => a.choose(),
             "approve" => a.approve(),
-            "inner-sign" => {
-                let tag = body.get("bidderTag").and_then(|v| v.as_str()).unwrap_or("");
-                a.arm_inner(tag)
-            }
             "refund" => {
                 let tag = body.get("bidderTag").and_then(|v| v.as_str()).unwrap_or("");
                 // Authorize the amount, then refuse the chain send. The book
@@ -309,6 +304,13 @@ impl AuctionService {
                 Ok(_) => a.broadcast(),
                 Err(e) => Err(e),
             },
+            "refund-note" => {
+                let txid = body.get("txid").and_then(|v| v.as_str()).unwrap_or("");
+                match a.preview_uncounted(txid) {
+                    Ok(_) => a.broadcast(),
+                    Err(e) => Err(e),
+                }
+            }
             "settle" => a.settle(),
             _ => return out(404, json!({"ok": false, "error": "not_found"})),
         };
@@ -322,10 +324,13 @@ impl AuctionService {
             }
             Err(AuctionError::ChainUnavailable) => {
                 let tag = body.get("bidderTag").and_then(|v| v.as_str()).unwrap_or("");
+                let txid = body.get("txid").and_then(|v| v.as_str()).unwrap_or("");
                 let authorization = if action == "refund" {
                     a.preview_refund(tag).ok().map(|p| preview_json(&p))
                 } else if action == "pay" {
                     a.preview_pay().ok().map(|p| preview_json(&p))
+                } else if action == "refund-note" {
+                    a.preview_uncounted(txid).ok().map(|p| preview_json(&p))
                 } else {
                     None
                 };
@@ -335,7 +340,7 @@ impl AuctionService {
                     json!({
                         "ok": false,
                         "error": "chain_unavailable",
-                        "authorization": authorization,
+                        "preview": authorization,
                         "auction": view(a),
                     }),
                 )

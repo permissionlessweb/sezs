@@ -1,12 +1,27 @@
-//! Auction book and the two FROST authorization sessions.
+//! Auction book.
 //!
-//! The artist generates one public key id per auction. With the backend's
-//! inner seat that is a static 2-of-2. That 2-of-2's position id is one key
-//! of each bid's outer 2-of-3. The other two outer seats (bidder, backend
-//! outer) are fresh per bid. This module stores seat ids and session ids.
-//! It does not store shares, key packages, or signatures. Spending on chain
-//! is not performed here: the HTTP layer returns `chain_unavailable` until a
-//! zafu frostd session produces a PCZT signature.
+//! Key 1 of each spend is a 2-of-2 between the auction runtime and the artist.
+//! Key 2 is the bidder. Both are required to refund that bidder and to pay
+//! the artist. This module stores seat ids and session ids. It does not store
+//! shares, key packages, or signatures, and it does not record a boolean that
+//! stands in for a signature.
+//!
+//! `nested_position_id` is a label for the key-1 role, not a verifying key and
+//! not a curve point. `statement_id` is a length-prefixed commitment to the
+//! book fields. It is not a ZIP-244 sighash, it binds no nullifier or
+//! recipient, and returning it does not authorize a broadcast. This process
+//! does not check key 2 and does not build key 1, so it does not stop the
+//! runtime plus a bidder, or the runtime plus the artist, from spending.
+//! Those collusion paths close only when a real nested spend exists. The
+//! seat names in a preview are roles for that future PCZT.
+//!
+//! Liveness of that future spend, with no expiry and no single-party settle:
+//! the artist and the runtime must both be online to produce key 1, so either
+//! one offline freezes every refund and the payout that they have not signed.
+//! The bidder must be online to produce key 2. A loser freezes only their own
+//! notes. The winner can freeze the artist's payment forever by refusing.
+//! That refusal does not let the winner take the funds. The freeze is the
+//! cost of the 2-of-2.
 
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
@@ -15,9 +30,27 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// General gas withhold per counted bid transaction, in zatoshis.
 /// The winner is paid the full counted sum. Withheld gas is not added to it.
+/// Uncounted notes (dust, bad memo, late) are refunded at full note value.
 pub const GAS_PER_BID_TX: u64 = 10_000;
 /// Notes below this are consumed and not counted.
 pub const DUST_ZAT: u64 = 100_000;
+
+/// Entire SHA-256 input for the auction memo type tag.
+pub const MEMO_DOMAIN: &str = "sezs.auction.memo.v2";
+/// First 16 bytes of SHA-256(MEMO_DOMAIN), hex. 128 bits.
+///
+/// A short ASCII stem such as `sezsb1` shares `sezs` with the ticket memo
+/// `sezs1:` and is found by a substring search. Parsers compare this literal.
+/// The hash input is only the domain string, not the auction id or the bidder
+/// tag, so the tag does not authenticate a memo. Truncation to 128 bits gives
+/// a 2^64 birthday bound against another tag, which is enough to stop an
+/// accidental clash and is not a secret. The tag contains neither `s` nor `z`,
+/// and the bid parser accepts it only as a strict prefix.
+pub const MEMO_TAG: &str = "64eca326e18e27e66a3fc8ed146d55c0";
+
+const STATEMENT_DOMAIN: &str = "sezs.auction.statement.v1";
+const LABEL_DOMAIN: &str = "sezs-nested-position-v1";
+const SEATS: &[&str] = &["key1", "bidder"];
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AuctionError {
@@ -27,7 +60,8 @@ pub enum AuctionError {
     InnerRequired,
     OuterBeforeInner,
     NotLoser,
-    NotWinner,
+    NotUncounted,
+    NoBidderKey,
     Replay,
     WrongAuction,
     HeightRewind,
@@ -46,7 +80,8 @@ impl AuctionError {
             AuctionError::InnerRequired => "inner_required",
             AuctionError::OuterBeforeInner => "outer_before_inner",
             AuctionError::NotLoser => "not_loser",
-            AuctionError::NotWinner => "not_winner",
+            AuctionError::NotUncounted => "not_uncounted",
+            AuctionError::NoBidderKey => "no_bidder_key",
             AuctionError::Replay => "replay",
             AuctionError::WrongAuction => "wrong_auction",
             AuctionError::HeightRewind => "height_rewind",
@@ -54,6 +89,23 @@ impl AuctionError {
             AuctionError::BadHeight => "bad_height",
             AuctionError::Already => "already",
             AuctionError::ChainUnavailable => "chain_unavailable",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpendKind {
+    CountedRefund,
+    UncountedRefund,
+    ArtistPayment,
+}
+
+impl SpendKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            SpendKind::CountedRefund => "countedRefund",
+            SpendKind::UncountedRefund => "uncountedRefund",
+            SpendKind::ArtistPayment => "artistPayment",
         }
     }
 }
@@ -119,24 +171,12 @@ pub struct InnerSession {
     pub session_id: String,
 }
 
+/// Key 2's session. The map key is the bidder tag. Key 1 lives on `InnerSession`.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct OuterSession {
-    pub bidder_tag: String,
     pub bidder_seat: String,
-    pub backend_outer_seat: String,
-    pub nested_position_id: String,
     pub session_id: String,
-    /// Armed means the static 2-of-2 must sign this bid's nested position.
-    /// It is not a signature.
-    pub inner_authorization: InnerAuth,
-}
-
-#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
-#[serde(rename_all = "camelCase")]
-pub enum InnerAuth {
-    Idle,
-    Armed,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -155,17 +195,20 @@ pub struct Auction {
     pub outers: BTreeMap<String, OuterSession>,
     pub paid_amount: u64,
     pub refund_paid: BTreeMap<String, u64>,
+    /// Uncounted notes whose full-value refund transition has run. The note
+    /// still holds the zat. HTTP does not insert here.
+    #[serde(default)]
+    pub uncounted_done: BTreeSet<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpendPreview {
-    pub kind: &'static str,
+    pub kind: SpendKind,
     pub amount_zat: u64,
     pub gas_zat: u64,
-    pub note_count: u64,
-    pub counted_sum: u64,
     pub seats: &'static [&'static str],
-    pub artist_inner: &'static str,
+    /// Hex SHA-256 of the length-prefixed statement. Not a sighash.
+    pub statement_id: String,
     pub rail: &'static str,
 }
 
@@ -177,9 +220,16 @@ pub fn refund_due(sum: u64, notes: u64) -> u64 {
     sum.saturating_sub(gas)
 }
 
-/// `sezsb1:<32 hex auction id>:<64 hex bidder tag>`.
+fn absorb(hasher: &mut Sha256, text: &str) {
+    let len = u64::try_from(text.len()).expect("field fits u64");
+    hasher.update(len.to_be_bytes());
+    hasher.update(text.as_bytes());
+}
+
+/// `MEMO_TAG:<32 hex auction id>:<64 hex bidder tag>`, and nothing else.
 pub fn parse_bid_memo(text: &str) -> Option<(String, String)> {
-    let rest = text.trim().strip_prefix("sezsb1:")?;
+    let rest = text.trim().strip_prefix(MEMO_TAG)?;
+    let rest = rest.strip_prefix(':')?;
     let (auction, tag) = rest.split_once(':')?;
     if auction.len() != 32 || !is_hex(auction) || tag.len() != 64 || !is_hex(tag) {
         return None;
@@ -197,13 +247,40 @@ fn fresh_id(prefix: &str) -> String {
     format!("{prefix}-{}", hex::encode(b))
 }
 
-fn nested_position(artist_key_id: &str, backend_inner_seat: &str) -> String {
-    let mut h = Sha256::new();
-    h.update(b"sezs-nested-position-v1");
-    h.update(artist_key_id.as_bytes());
-    h.update([0]);
-    h.update(backend_inner_seat.as_bytes());
-    hex::encode(h.finalize())
+/// Label for key 1. Both inputs are length-prefixed. This is not a curve point.
+pub fn nested_position(artist_key_id: &str, runtime_seat: &str) -> String {
+    let mut hasher = Sha256::new();
+    absorb(&mut hasher, LABEL_DOMAIN);
+    absorb(&mut hasher, artist_key_id);
+    absorb(&mut hasher, runtime_seat);
+    hex::encode(hasher.finalize())
+}
+
+/// Length-prefixed commitment to kind, auction, bidder, amount, gas, and each
+/// note txid. Sorted txids, each absorbed with its own length. Not a sighash.
+pub fn statement_id(
+    kind: &str,
+    auction_id: &str,
+    bidder: &str,
+    amount_zat: u64,
+    gas_zat: u64,
+    txids: &[String],
+) -> String {
+    let mut ids: Vec<&str> = txids.iter().map(String::as_str).collect();
+    ids.sort_unstable();
+    let mut hasher = Sha256::new();
+    absorb(&mut hasher, STATEMENT_DOMAIN);
+    absorb(&mut hasher, kind);
+    absorb(&mut hasher, auction_id);
+    absorb(&mut hasher, bidder);
+    hasher.update(amount_zat.to_be_bytes());
+    hasher.update(gas_zat.to_be_bytes());
+    let count = u64::try_from(ids.len()).expect("note count fits");
+    hasher.update(count.to_be_bytes());
+    for id in ids {
+        absorb(&mut hasher, id);
+    }
+    hex::encode(hasher.finalize())
 }
 
 impl Auction {
@@ -232,6 +309,7 @@ impl Auction {
             outers: BTreeMap::new(),
             paid_amount: 0,
             refund_paid: BTreeMap::new(),
+            uncounted_done: BTreeSet::new(),
         })
     }
 
@@ -305,46 +383,32 @@ impl Auction {
         let Some(inner) = &self.inner else {
             return Err(AuctionError::OuterBeforeInner);
         };
-        let nested = inner.nested_position_id.clone();
-        let inner_seat = inner.backend_inner_seat.clone();
-        let inner_session = inner.session_id.clone();
-        let artist = inner.artist_key_id.clone();
         let bidder_seat = fresh_id("seat-bidder");
-        let backend_outer_seat = fresh_id("seat-outer");
-        let session_id = fresh_id("sess-outer");
-        let taken = [
-            artist.as_str(),
-            inner_seat.as_str(),
-            inner_session.as_str(),
-            nested.as_str(),
+        let session_id = fresh_id("sess-bidder");
+        let blocked = [
+            inner.artist_key_id.as_str(),
+            inner.backend_inner_seat.as_str(),
+            inner.nested_position_id.as_str(),
+            inner.session_id.as_str(),
         ];
-        if taken.contains(&bidder_seat.as_str())
-            || taken.contains(&backend_outer_seat.as_str())
-            || taken.contains(&session_id.as_str())
-            || bidder_seat == backend_outer_seat
-            || session_id == inner_session
+        if blocked.contains(&bidder_seat.as_str())
+            || blocked.contains(&session_id.as_str())
+            || session_id == inner.session_id
         {
             return Err(AuctionError::OuterBeforeInner);
         }
-        for other in self.outers.values() {
-            if other.bidder_seat == bidder_seat
-                || other.backend_outer_seat == backend_outer_seat
-                || other.session_id == session_id
-                || other.bidder_seat == backend_outer_seat
-                || other.backend_outer_seat == bidder_seat
-            {
-                return Err(AuctionError::OuterBeforeInner);
-            }
+        if self
+            .outers
+            .values()
+            .any(|other| other.bidder_seat == bidder_seat || other.session_id == session_id)
+        {
+            return Err(AuctionError::OuterBeforeInner);
         }
         self.outers.insert(
-            tag.clone(),
+            tag,
             OuterSession {
-                bidder_tag: tag,
                 bidder_seat,
-                backend_outer_seat,
-                nested_position_id: nested,
                 session_id,
-                inner_authorization: InnerAuth::Idle,
             },
         );
         Ok(())
@@ -375,53 +439,36 @@ impl Auction {
         if self.notes.iter().any(|n| n.txid == txid) {
             return Err(AuctionError::Replay);
         }
-        if height > self.close_height {
-            self.notes.push(Note {
-                txid,
-                bidder: String::new(),
-                zat,
-                height,
-                class: NoteClass::Late,
-            });
-            return Ok(NoteClass::Late);
+        let parsed = parse_bid_memo(memo);
+        if let Some((auction_id, _)) = &parsed {
+            if auction_id != &self.id {
+                return Err(AuctionError::WrongAuction);
+            }
         }
-        let Some((auction_id, bidder)) = parse_bid_memo(memo) else {
-            self.notes.push(Note {
-                txid,
-                bidder: String::new(),
-                zat,
-                height,
-                class: NoteClass::BadMemo,
-            });
-            return Ok(NoteClass::BadMemo);
+        let bidder = parsed.map(|(_, tag)| tag).unwrap_or_default();
+        let class = if height > self.close_height {
+            NoteClass::Late
+        } else if bidder.is_empty() {
+            NoteClass::BadMemo
+        } else if zat < DUST_ZAT {
+            NoteClass::Dust
+        } else {
+            NoteClass::Counted
         };
-        if auction_id != self.id {
-            return Err(AuctionError::WrongAuction);
-        }
-        if zat < DUST_ZAT {
-            self.notes.push(Note {
-                txid,
-                bidder,
-                zat,
-                height,
-                class: NoteClass::Dust,
-            });
-            return Ok(NoteClass::Dust);
-        }
-        if !self.outers.contains_key(&bidder) {
+        if !bidder.is_empty() && !self.outers.contains_key(&bidder) {
             self.open_outer(&bidder)?;
+        }
+        if class == NoteClass::Counted && matches!(self.phase, Phase::Open) {
+            self.phase = Phase::Bidding;
         }
         self.notes.push(Note {
             txid,
             bidder,
             zat,
             height,
-            class: NoteClass::Counted,
+            class,
         });
-        if matches!(self.phase, Phase::Open) {
-            self.phase = Phase::Bidding;
-        }
-        Ok(NoteClass::Counted)
+        Ok(class)
     }
 
     pub fn close(&mut self) -> Result<(), AuctionError> {
@@ -451,6 +498,14 @@ impl Auction {
 
     pub fn refund_due_of(&self, bidder: &str) -> u64 {
         refund_due(self.sum(bidder), self.note_count(bidder))
+    }
+
+    fn counted_txids(&self, bidder: &str) -> Vec<String> {
+        self.notes
+            .iter()
+            .filter(|n| n.class == NoteClass::Counted && n.bidder == bidder)
+            .map(|n| n.txid.clone())
+            .collect()
     }
 
     fn bidders_with_bids(&self) -> BTreeMap<String, u64> {
@@ -545,24 +600,38 @@ impl Auction {
         }
     }
 
+    fn preview_of(
+        &self,
+        kind: SpendKind,
+        bidder: &str,
+        amount_zat: u64,
+        gas_zat: u64,
+        txids: &[String],
+    ) -> SpendPreview {
+        SpendPreview {
+            kind,
+            amount_zat,
+            gas_zat,
+            seats: SEATS,
+            statement_id: statement_id(kind.as_str(), &self.id, bidder, amount_zat, gas_zat, txids),
+            rail: "shielded",
+        }
+    }
+
     pub fn preview_refund(&self, bidder: &str) -> Result<SpendPreview, AuctionError> {
         if !self.can_refund(bidder) {
             return Err(AuctionError::NotLoser);
         }
-        let note_count = self.note_count(bidder);
-        let counted_sum = self.sum(bidder);
-        Ok(SpendPreview {
-            kind: "refund",
-            amount_zat: refund_due(counted_sum, note_count),
-            gas_zat: GAS_PER_BID_TX.saturating_mul(note_count),
-            note_count,
-            counted_sum,
-            seats: &["bidder", "backendOuter"],
-            artist_inner: "idle",
-            rail: "shielded",
-        })
+        if !self.outers.contains_key(bidder) {
+            return Err(AuctionError::NoBidderKey);
+        }
+        let txids = self.counted_txids(bidder);
+        let gas = GAS_PER_BID_TX.saturating_mul(txids.len() as u64);
+        let amount = refund_due(self.sum(bidder), txids.len() as u64);
+        Ok(self.preview_of(SpendKind::CountedRefund, bidder, amount, gas, &txids))
     }
 
+    /// Unit-test transition for a counted loser. HTTP does not call this.
     pub fn refund(&mut self, bidder: &str) -> Result<u64, AuctionError> {
         let preview = self.preview_refund(bidder)?;
         match &mut self.phase {
@@ -587,19 +656,6 @@ impl Auction {
         }
     }
 
-    pub fn arm_inner(&mut self, bidder: &str) -> Result<(), AuctionError> {
-        let winner = match &self.phase {
-            Phase::WinnerChosen { winner, payout, .. } if *payout != Payout::Paid => winner.clone(),
-            _ => return Err(AuctionError::BadPhase),
-        };
-        if bidder != winner {
-            return Err(AuctionError::NotWinner);
-        }
-        let outer = self.outers.get_mut(bidder).ok_or(AuctionError::InnerRequired)?;
-        outer.inner_authorization = InnerAuth::Armed;
-        Ok(())
-    }
-
     pub fn preview_pay(&self) -> Result<SpendPreview, AuctionError> {
         let Phase::WinnerChosen { winner, payout, .. } = &self.phase else {
             return Err(AuctionError::BadPhase);
@@ -607,23 +663,15 @@ impl Auction {
         if *payout != Payout::TransferApproved {
             return Err(AuctionError::BadPhase);
         }
-        let outer = self.outers.get(winner).ok_or(AuctionError::InnerRequired)?;
-        if outer.inner_authorization != InnerAuth::Armed {
-            return Err(AuctionError::InnerRequired);
+        if !self.outers.contains_key(winner) {
+            return Err(AuctionError::NoBidderKey);
         }
-        let counted_sum = self.sum(winner);
-        Ok(SpendPreview {
-            kind: "artistPayment",
-            amount_zat: counted_sum,
-            gas_zat: 0,
-            note_count: self.note_count(winner),
-            counted_sum,
-            seats: &["nested", "backendOuter"],
-            artist_inner: "armed",
-            rail: "shielded",
-        })
+        let txids = self.counted_txids(winner);
+        let amount = self.sum(winner);
+        Ok(self.preview_of(SpendKind::ArtistPayment, winner, amount, 0, &txids))
     }
 
+    /// Unit-test transition for the artist payout. HTTP does not call this.
     pub fn pay(&mut self) -> Result<u64, AuctionError> {
         let preview = self.preview_pay()?;
         let Phase::WinnerChosen { payout, .. } = &mut self.phase else {
@@ -631,6 +679,38 @@ impl Auction {
         };
         *payout = Payout::Paid;
         self.paid_amount = preview.amount_zat;
+        Ok(preview.amount_zat)
+    }
+
+    pub fn preview_uncounted(&self, txid: &str) -> Result<SpendPreview, AuctionError> {
+        let txid = txid.trim().to_ascii_lowercase();
+        if txid.len() != 64 || !is_hex(&txid) {
+            return Err(AuctionError::BadTxid);
+        }
+        if self.uncounted_done.contains(&txid) {
+            return Err(AuctionError::Already);
+        }
+        let Some(note) = self.notes.iter().find(|n| n.txid == txid) else {
+            return Err(AuctionError::NotUncounted);
+        };
+        if !matches!(note.class, NoteClass::Dust | NoteClass::BadMemo | NoteClass::Late) {
+            return Err(AuctionError::NotUncounted);
+        }
+        if note.bidder.is_empty() || !self.outers.contains_key(&note.bidder) {
+            return Err(AuctionError::NoBidderKey);
+        }
+        let bidder = note.bidder.clone();
+        let txids = vec![note.txid.clone()];
+        let amount = note.zat;
+        Ok(self.preview_of(SpendKind::UncountedRefund, &bidder, amount, 0, &txids))
+    }
+
+    /// Unit-test transition. Pays the note zat and does not touch the fold.
+    /// HTTP does not call this.
+    pub fn refund_uncounted(&mut self, txid: &str) -> Result<u64, AuctionError> {
+        let preview = self.preview_uncounted(txid)?;
+        let txid = txid.trim().to_ascii_lowercase();
+        self.uncounted_done.insert(txid);
         Ok(preview.amount_zat)
     }
 
@@ -665,7 +745,7 @@ mod tests {
     }
 
     fn memo(id: &str, tag: &str) -> String {
-        format!("sezsb1:{id}:{tag}")
+        format!("{MEMO_TAG}:{id}:{tag}")
     }
 
     fn opened() -> Auction {
@@ -678,7 +758,31 @@ mod tests {
     }
 
     #[test]
-    fn artist_key_is_once_and_outers_share_it() {
+    fn memo_tag_is_the_sha256_prefix() {
+        let dig = Sha256::digest(MEMO_DOMAIN.as_bytes());
+        assert_eq!(MEMO_TAG, hex::encode(&dig[..16]));
+        assert_eq!(MEMO_TAG.len(), 32);
+        assert!(MEMO_TAG.chars().all(|c| c.is_ascii_hexdigit()));
+        assert!(!MEMO_TAG.contains('s') && !MEMO_TAG.contains('z'));
+    }
+
+    #[test]
+    fn statement_binds_kind_and_note_ids() {
+        let id = "ab".repeat(16);
+        let notes = [String::from("aa"), String::from("bb")];
+        let flipped = [String::from("bb"), String::from("aa")];
+        let one = [String::from("aa")];
+        let same = statement_id("countedRefund", &id, &id, 10, 1, &notes);
+        assert_eq!(same, statement_id("countedRefund", &id, &id, 10, 1, &flipped));
+        assert_ne!(same, statement_id("artistPayment", &id, &id, 10, 1, &notes));
+        assert_ne!(same, statement_id("countedRefund", &id, &id, 10, 1, &one));
+        assert_ne!(same, statement_id("countedRefund", &id, &id, 9, 1, &notes));
+        assert_ne!(same, statement_id("countedRefund", &id, "other", 10, 1, &notes));
+        assert_eq!(same.len(), 64);
+    }
+
+    #[test]
+    fn artist_key_is_once_and_outers_share_the_label() {
         let mut a = Auction::create("event-1", "prt-1", 10).unwrap();
         a.generate_artist_key(&key(0x11)).unwrap();
         assert_eq!(
@@ -692,15 +796,14 @@ mod tests {
         let inner = a.inner.clone().unwrap();
         let o1 = a.outers.get(&key(0xaa)).unwrap();
         let o2 = a.outers.get(&key(0xbb)).unwrap();
-        assert_eq!(o1.nested_position_id, inner.nested_position_id);
-        assert_eq!(o2.nested_position_id, inner.nested_position_id);
         assert_ne!(o1.session_id, inner.session_id);
         assert_ne!(o2.session_id, inner.session_id);
-        assert_ne!(o1.backend_outer_seat, inner.backend_inner_seat);
-        assert_ne!(o1.bidder_seat, o1.backend_outer_seat);
+        assert_ne!(o1.session_id, o2.session_id);
         assert_ne!(o1.bidder_seat, o2.bidder_seat);
-        assert_eq!(o1.inner_authorization, InnerAuth::Idle);
+        assert_ne!(o1.bidder_seat, inner.backend_inner_seat);
         assert_eq!(a.artist_key_id.as_deref(), Some(key(0x11).as_str()));
+        let again = nested_position(&inner.artist_key_id, &inner.backend_inner_seat);
+        assert_eq!(again, inner.nested_position_id);
     }
 
     #[test]
@@ -719,15 +822,18 @@ mod tests {
         a.close().unwrap();
         a.choose_winner().unwrap();
         assert_eq!(a.refund(&b1).unwrap_err(), AuctionError::NotLoser);
-        a.arm_inner(&b1).unwrap();
-        assert_eq!(a.outers.get(&b2).unwrap().inner_authorization, InnerAuth::Idle);
         a.approve().unwrap();
-        let paid = a.pay().unwrap();
-        assert_eq!(paid, 350_000);
+        let pay = a.preview_pay().unwrap();
+        let due = a.preview_refund(&b2).unwrap();
+        assert_eq!(pay.seats, SEATS);
+        assert_eq!(due.seats, SEATS);
+        assert_eq!(due.gas_zat, GAS_PER_BID_TX);
+        assert_ne!(pay.statement_id, due.statement_id);
+        assert_eq!(a.pay().unwrap(), 350_000);
         assert_eq!(a.paid_amount, 350_000);
-        let due = a.refund(&b2).unwrap();
-        assert_eq!(due, 200_000 - GAS_PER_BID_TX);
-        assert!(due < a.sum(&b2));
+        let refunded = a.refund(&b2).unwrap();
+        assert_eq!(refunded, 200_000 - GAS_PER_BID_TX);
+        assert!(refunded < a.sum(&b2));
         a.settle().unwrap();
         assert!(matches!(a.phase, Phase::Settled { .. }));
         assert_eq!(a.broadcast(), Err(AuctionError::ChainUnavailable));
@@ -766,20 +872,44 @@ mod tests {
     }
 
     #[test]
-    fn late_and_bad_memo_do_not_count() {
+    fn uncounted_refunds_full_value_and_leaves_the_fold() {
         let mut a = opened();
         let b1 = key(0xaa);
         assert_eq!(
             a.apply_note(&tx(1), "not-a-memo", 200_000, 1).unwrap(),
             NoteClass::BadMemo
         );
-        assert_eq!(a.sum(&b1), 0);
-        assert_eq!(
-            a.apply_note(&tx(2), &memo(&a.id, &b1), 200_000, 11).unwrap(),
-            NoteClass::Late
-        );
+        assert_eq!(a.preview_uncounted(&tx(1)).unwrap_err(), AuctionError::NoBidderKey);
         assert_eq!(a.sum(&b1), 0);
         assert!(matches!(a.phase, Phase::Open));
+
+        assert_eq!(a.apply_note(&tx(2), &memo(&a.id, &b1), 50_000, 1).unwrap(), NoteClass::Dust);
+        assert_eq!(a.sum(&b1), 0);
+        assert!(a.outers.contains_key(&b1));
+        assert_eq!(a.refund_uncounted(&tx(2)).unwrap(), 50_000);
+        assert_eq!(a.sum(&b1), 0);
+        assert!(matches!(a.phase, Phase::Open));
+        assert_eq!(a.refund_paid.get(&b1), None);
+        assert_eq!(a.refund_uncounted(&tx(2)).unwrap_err(), AuctionError::Already);
+
+        assert_eq!(
+            a.apply_note(&tx(3), &memo(&a.id, &b1), 200_000, 11).unwrap(),
+            NoteClass::Late
+        );
+        assert_eq!(a.notes.iter().find(|n| n.txid == tx(3)).unwrap().bidder, b1);
+        assert_eq!(a.sum(&b1), 0);
+        assert!(matches!(a.phase, Phase::Open));
+        assert_eq!(a.refund_uncounted(&tx(3)).unwrap(), 200_000);
+        assert_eq!(a.sum(&b1), 0);
+        assert!(a.refund_paid.is_empty());
+        assert_eq!(a.paid_amount, 0);
+
+        let other = "ff".repeat(16);
+        assert_eq!(
+            a.apply_note(&tx(4), &memo(&other, &b1), 200_000, 11).unwrap_err(),
+            AuctionError::WrongAuction
+        );
+        assert_eq!(a.notes.len(), 3);
     }
 
     #[test]
@@ -787,8 +917,11 @@ mod tests {
         let id = "ab".repeat(16);
         let tag = "cd".repeat(32);
         let text = memo(&id, &tag);
-        assert!(parse_bid_memo(&text).is_some());
+        assert_eq!(parse_bid_memo(&text), Some((id.clone(), tag.clone())));
         assert!(parse_bid_memo("sezs1:").is_none());
+        assert!(parse_bid_memo(&format!("sezsb1:{id}:{tag}")).is_none());
+        assert!(parse_bid_memo(&format!("{text}:more")).is_none());
+        assert!(parse_bid_memo(&format!("prefix {text}")).is_none());
         assert!(text.find("sezs1:").is_none());
     }
 }

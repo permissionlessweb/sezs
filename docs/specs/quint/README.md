@@ -9,9 +9,9 @@ Quint 0.32 executes a `run` only when the name ends in `Test`. Older modules kee
 | `ticket_lifecycle.qnt` | admit once; cancel/refund exclusive | `P1_admit_at_most_once`, `P1_count_agrees`, `P3_cancel_refund_exclusive` |
 | `usher_authority.qnt` | ushers admit, they do not issue | `P2_ushers_cannot_issue_or_forge` |
 | `door_consume.qnt` | door consume once | `P1_door_consume_once`, `P2_door_not_issued_by_usher` |
-| `auction_lifecycle.qnt` | one auction: OTP, counted memos, winner, separate refund and artist transfer. A losing refund is the counted sum minus `GAS` per counted note. The winner is paid the full sum. | `inv_one_winner`, `inv_never_refund_winner`, `inv_pay_after_winner_final`, `inv_refund_idempotent`, `inv_gas_withheld`, `inv_accumulated_equals_memos`, `inv_otp_single_use` |
-| `spend_request.qnt` | 2-of-3 inbox over that auction (`refund`, artist pay, vendor) | `inv_inbox_pay_after_winner`, `inv_inbox_refund_not_winner`, `inv_pay_only_through_inbox`, `inv_vendor_threshold`, `inv_approval_once` |
-| `escrow_keys.qnt` | static artist+backend 2-of-2 as the nested key of each bid's 2-of-3. One artist key per auction. Two backend sessions. | `inv_artist_once`, `inv_outer_after_inner`, `inv_same_nested_vk`, `inv_distinct_keys`, `inv_two_backend_states`, `inv_refund_artist_idle`, `inv_payout_needs_inner`, `inv_key_stable` |
+| `auction_lifecycle.qnt` | one auction: OTP, counted memos, winner, separate refund and artist transfer. A losing counted refund is the counted sum minus `GAS` per counted note. The winner is paid the full sum. Dust, a bad memo, and a late note are parked and refunded at full zat, except a bad memo, which has no bidder and is not paid. | `inv_one_winner`, `inv_never_refund_winner`, `inv_pay_after_winner_final`, `inv_refund_idempotent`, `inv_gas_withheld`, `inv_accumulated_equals_memos`, `inv_uncounted_full_value`, `inv_otp_single_use` |
+| `spend_request.qnt` | admin 2-of-3 inbox over that auction (`refund`, artist pay, vendor). This inbox is not the bid escrow. | `inv_inbox_pay_after_winner`, `inv_inbox_refund_not_winner`, `inv_pay_only_through_inbox`, `inv_vendor_threshold`, `inv_approval_once` |
+| `escrow_keys.qnt` | 2-of-2 escrow. Key 1 is the runtime+artist role (one artist key per auction). Key 2 is the bidder. Online-for-purpose bits are not signatures. A refund bit does not seal a payout. t30u's idle-artist refund is not a transition. | `inv_artist_once`, `inv_outer_after_inner`, `inv_label_not_a_key`, `inv_distinct_sessions`, `inv_both_keys`, `inv_key_stable` |
 
 Auction and inbox design: `~/hermes-ops/sezs/design/auctions-frost.md`.
 
@@ -20,7 +20,7 @@ Auction and inbox design: `~/hermes-ops/sezs/design/auctions-frost.md`.
 | `redeem` | `POST /sezs/payroll/register` (one-time `sezsreg_` key, optional `eventId`). Second use is `key_consumed`. Register stores shielded `zec` and transparent `zecTransparent`. |
 | `generateArtistKey` / `establishInner` | `POST /sezs/auctions/{id}/artist-key`. One 64-hex public id per auction. |
 | `open` | `POST /sezs/auctions/{id}/open` |
-| `confirm` | `POST /sezs/auctions/{id}/note` accepts `sezsb1:`. The watcher parses that prefix and does not post it yet. |
+| `confirm` | `POST /sezs/auctions/{id}/note` accepts the 32-hex tag `64eca326e18e27e66a3fc8ed146d55c0`. The watcher parses that prefix and does not post it yet. |
 | `close` / `chooseWinner` | `POST /sezs/auctions/{id}/close` and `.../choose`. Close needs the recorded height at or past `closeHeight` (`.../tick`). |
 | `approve` | `POST /sezs/auctions/{id}/approve` |
 | `armInner` | `POST /sezs/auctions/{id}/inner-sign` |

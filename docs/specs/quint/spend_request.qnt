@@ -5,8 +5,11 @@
 //         -> Broadcast -> Confirmed, or Cancelled before the threshold.
 // Threshold is 2 of 3 admins. An admin is counted once.
 //
-// Artist payment and refund call the auction actions. They are different
-// requests. Vendor payment never calls them.
+// Artist payment and a counted-loser refund call the auction actions. They
+// are different requests. Vendor payment never calls them. The admin 2-of-3
+// is this inbox, not the bid escrow. The escrow is the 2-of-2 in
+// escrow_keys.qnt. An uncounted refund is `refundUncounted` on the auction
+// and is not an inbox kind.
 // Quint 0.32 executes a `run` only when its name ends in `Test`.
 module spend_request {
   import auction_lifecycle.* from "./auction_lifecycle"
@@ -122,6 +125,7 @@ module spend_request {
       inv_pay_after_winner_final,
       inv_refund_idempotent,
       inv_accumulated_equals_memos,
+      inv_uncounted_full_value,
       inv_otp_single_use,
     }
 

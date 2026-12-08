@@ -40,15 +40,10 @@ export type InnerSession = {
   sessionId: string
 }
 
-export type InnerAuth = 'idle' | 'armed'
-
+/** Key 2's session. The record key in `outers` is the bidder tag. */
 export type OuterSession = {
-  bidderTag: string
   bidderSeat: string
-  backendOuterSeat: string
-  nestedPositionId: string
   sessionId: string
-  innerAuthorization: InnerAuth
 }
 
 export type Custody = {
@@ -70,24 +65,26 @@ export type AuctionView = {
   bids: BidFold[]
   notes: BidNote[]
   inner: InnerSession | null
-  outers: OuterSession[]
+  outers: Record<string, OuterSession>
+  uncountedDone: string[]
   custody: Custody
 }
 
+export type SpendKind = 'countedRefund' | 'uncountedRefund' | 'artistPayment'
+
+/** A preview of the statement. Not a signature and not a broadcast. */
 export type SpendAuth = {
-  kind: 'refund' | 'artistPayment'
+  kind: SpendKind
   amountZat: number
   gasZat: number
-  noteCount: number
-  countedSum: number
   seats: string[]
-  artistInner: InnerAuth
+  statementId: string
   rail: 'shielded' | 'transparent'
 }
 
 export type AuctionResult =
   | { ok: true; auction: AuctionView }
-  | { ok: false; error: string; authorization?: SpendAuth; auction?: AuctionView }
+  | { ok: false; error: string; preview?: SpendAuth; auction?: AuctionView }
 
 export type AuctionList =
   | { ok: true; auctions: AuctionView[] }
