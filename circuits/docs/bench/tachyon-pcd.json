@@ -1,0 +1,40 @@
+{
+  "variant": "tachyon-pcd",
+  "status": "prototype",
+  "system": "Ragu PCD (Halo-style accumulation, Pasta) @ tachyon-zcash/ragu 7d0ede8",
+  "statement": "guest seed: membership + nullifier + consent-key commitment; usher fuses; compressed epoch verified",
+  "hash": "Poseidon P128Pow5T3 (Orchard constants in Ragu's generic permutation) = sezs-0001 tree",
+  "capacity": "depth 10 (1024 leaves), same roots as baseline",
+  "size": "WalletRank (R = 14), header 5 Fp",
+  "setup_ms": 2531.451,
+  "prove_ms": 2219.875,
+  "prove_1t_ms": 3616.43,
+  "verify_ms": 96.241,
+  "proof_bytes": 6208,
+  "prove_peak_rss_mb": 315.2,
+  "samples": 5,
+  "threads": 10,
+  "machine": "Apple M1 Pro, 10 threads, Darwin arm64",
+  "measured_at": "2026-12-05T12:38:18Z",
+  "notes": [
+    "Prove = one guest GuestSeed (the per-ticket proof, like the baseline bundle). Verify = verify_compressed of the whole sealed epoch (all guests at once). Proof bytes = the compressed epoch proof, independent of guest count.",
+    "Ragu upstream: 'under heavy development and has not undergone auditing. Do not use in production.' Pinned to main 7d0ede8 (2026-12-02).",
+    "Guest consent is a Bonsai signature. The seed publishes ck = H(CONSENT, H(domain, N), H(pk_lo, pk_hi)). The host verifies the signature; this circuit does not.",
+    "Ragu decompress is not built (Austin). Ushers verify each compressed guest proof before the event runtime fuses. Aggregation stays in the event runtime.",
+    "Not verifiable on chain today: no Ragu verifier host function in zk-cosmwasm.",
+    "native_tree_2_16_ms and native_tree_2_20_ms are full Poseidon trees at those leaf counts. The Ragu seed stays at production depth 10."
+  ],
+  "extra": {
+    "accept_fuse_ms": 643.563,
+    "compress_epoch_ms": 715.287,
+    "epoch_8_guests_guest_seeds_ms": 9342.927,
+    "epoch_8_guests_usher_accept_merge_seal_ms": 10489.183,
+    "genesis_seed_ms": 550.536,
+    "header_check_ms": 0.388,
+    "merge_fuse_ms": 534.8,
+    "native_tree_2_16_ms": 972.021,
+    "native_tree_2_20_ms": 16112.405,
+    "seal_fuse_ms": 733.393,
+    "seed_uncompressed_proof_bytes": 34081184
+  }
+}

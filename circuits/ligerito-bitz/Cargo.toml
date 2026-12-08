@@ -1,0 +1,21 @@
+[package]
+name = "sezs-circuit-ligerito-bitz"
+description = "Bit-decomposed ticket witness, packed into F2^128 and proved with Flock Ligerito. Not a BLAKE3 membership proof."
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+# Same Flock revision as ligerito-tree. pack_witness and the embedded
+# Ligerito configs at this pin are the packing path this crate measures.
+flock-core = { git = "https://github.com/succinctlabs/flock", rev = "b684b1258e4b1f202bec24afd660ace851b09e5e" }
+flock-prover = { git = "https://github.com/succinctlabs/flock", rev = "b684b1258e4b1f202bec24afd660ace851b09e5e" }
+bincode = "1.3"
+blake3 = "1.5"
+serde = { workspace = true }
+sezs-circuits-bench-report = { workspace = true }
+
+[[bin]]
+name = "ligerito-bitz-report"
+path = "src/bin/report.rs"

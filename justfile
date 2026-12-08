@@ -34,6 +34,7 @@ help:
     @echo "  just deploy-local event-roles event-curate e2e"
     @echo "  just circuits           rebuild ticket circuit artifacts"
     @echo "  just pipeline           bins, wasm, and circuits for e2e"
+    @echo "  just circuits-bench     bench circuit variants -> circuits/docs/bench-results.md"
     @echo "  just deps-patch-local   requires SEZS_CRATES_ROOT; do not commit"
 
 # ---------------------------------------------------------------------------
@@ -201,6 +202,32 @@ circuits:
     fi
     test -f "$CIRCUIT_DIR/artifacts/sezs_consume_v2.params"
     test -f "$CIRCUIT_DIR/artifacts/sezs_consume_v2.vkbody"
+
+# Bench every circuit variant (baseline Halo2, Track A tachyon-pcd, Track B ligerito-tree) and write
+# circuits/docs/bench-results.md. Release builds, one at a time (heavy). CRITERION=1 also runs the criterion benches.
+# Pass variant names to run a subset, e.g. `just circuits-bench baseline-halo2`.
+circuits-bench *variants:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "{{root}}/circuits"
+    want="{{variants}}"
+    [[ -z "$want" ]] && want="baseline-halo2 ligerito-tree ligerito-rotko ligerito-bitz tachyon-pcd tachyon-pcd-blake3"
+    for v in $want; do
+      case "$v" in
+        baseline-halo2) pkg=sezs-circuit-baseline-halo2 ;;
+        ligerito-tree)  pkg=sezs-circuit-ligerito-tree ;;
+        ligerito-rotko) pkg=sezs-circuit-ligerito-rotko ;;
+        ligerito-bitz)  pkg=sezs-circuit-ligerito-bitz ;;
+        tachyon-pcd)    pkg=sezs-circuit-tachyon-pcd ;;
+        tachyon-pcd-blake3) pkg=sezs-circuit-tachyon-pcd-blake3 ;;
+        *) echo "unknown variant: $v" >&2; exit 2 ;;
+      esac
+      echo "== $v"
+      cargo run --release -p "$pkg" --bin "$v-report"
+      if [[ "${CRITERION:-}" == "1" ]]; then cargo bench -p "$pkg"; fi
+    done
+    cargo run --release -p sezs-circuits-bench-report --bin bench-table
+    echo "wrote circuits/docs/bench-results.md"
 
 # ---------------------------------------------------------------------------
 # Schema / codegen
@@ -472,9 +499,11 @@ specs-quint:
     quint typecheck docs/specs/quint/ticket_lifecycle.qnt
     quint typecheck docs/specs/quint/usher_authority.qnt
     quint typecheck docs/specs/quint/door_consume.qnt
+    quint typecheck docs/specs/quint/ragu_epoch.qnt
     quint test docs/specs/quint/ticket_lifecycle.qnt
     quint test docs/specs/quint/usher_authority.qnt
     quint test docs/specs/quint/door_consume.qnt
+    quint test docs/specs/quint/ragu_epoch.qnt
     quint run --invariants P1_admit_at_most_once P1_count_agrees P3_cancel_refund_exclusive --max-steps=30 docs/specs/quint/ticket_lifecycle.qnt
     quint run --init=initAuth --step=stepAuth --invariants P2_ushers_cannot_issue_or_forge --max-steps=30 docs/specs/quint/usher_authority.qnt
     quint run --init=initDoor --step=stepDoor --invariants P1_door_consume_once P2_door_not_issued_by_usher --max-steps=30 docs/specs/quint/door_consume.qnt

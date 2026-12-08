@@ -1,0 +1,30 @@
+{
+  "variant": "tachyon-pcd-blake3",
+  "status": "prototype",
+  "system": "Ligerito guest proof (Flock @ b684b12) + native BLAKE3 epoch fold",
+  "statement": "BLAKE3 membership + nullifier + Bonsai consent binding; usher accepts only a verified guest; event runtime folds nullifiers",
+  "hash": "QMDB BLAKE3 keyed node hash (flags 27); epoch fold is BLAKE3",
+  "capacity": "guest proof depth 10; native trees also at 2^16 and 2^20",
+  "size": "one Ligerito guest proof; epoch fold is not a second proof",
+  "setup_ms": null,
+  "prove_ms": 2027.607,
+  "prove_1t_ms": null,
+  "verify_ms": 837.68,
+  "proof_bytes": 116547,
+  "prove_peak_rss_mb": null,
+  "samples": 1,
+  "threads": 10,
+  "machine": "Apple M1 Pro, 10 threads, Darwin arm64",
+  "measured_at": "2026-12-05T12:39:03Z",
+  "notes": [
+    "Poseidon is not used. The guest proof is circuits/ligerito-tree. The epoch accumulator is BLAKE3 in the event runtime, not a Ragu compress.",
+    "Ragu decompress is not built (Austin). Ushers verify the guest proof and refuse it on failure; they do not fuse.",
+    "2^16 and 2^20 are native QMDB-BLAKE3 tree roots, not a deeper proof. The guest circuit measured here is depth 10.",
+    "On-chain Ligerito gas is not measured: the proof size is accepted, and this image has no Ligerito verifier."
+  ],
+  "extra": {
+    "native_tree_2_10_ms": 0.115,
+    "native_tree_2_16_ms": 6.535,
+    "native_tree_2_20_ms": 110.069
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "variant": "baseline-halo2",
+  "status": "baseline",
+  "system": "Halo2 IPA, Pasta (zakura-halo2-proofs 5.0.0-rc.3 @ permissionlessweb/common 5df5158)",
+  "statement": "membership + nullifier + RedPallas rk (sezs_consume_v2)",
+  "hash": "Poseidon P128Pow5T3 (Orchard), arity 2 tree, empty leaf 0",
+  "capacity": "depth 10 (1024 leaves)",
+  "size": "k=11 (2048 rows, 1024 used), 10 advice / 20 fixed cols, deg 9",
+  "setup_ms": 466.186,
+  "prove_ms": 250.257,
+  "prove_1t_ms": 726.527,
+  "verify_ms": 4.041,
+  "proof_bytes": 4192,
+  "prove_peak_rss_mb": 71.0,
+  "samples": 10,
+  "threads": 10,
+  "machine": "Apple M1 Pro, 10 threads, Darwin arm64",
+  "measured_at": "2026-12-05T12:29:04Z",
+  "notes": [
+    "Native release build with the `multicore` feature (rayon). Browser/wasm proving is single-threaded; see circuits/sezs-ticket-v2/wasm for that bench.",
+    "Prove peak RSS is a child process that runs keygen then three proofs; it includes params + proving key.",
+    "Verify is native `verify_proof` (SingleVerifier, Blake2b transcript), the same call the zk-wasmvm host makes.",
+    "native_tree_2_16_ms and native_tree_2_20_ms are full Poseidon trees (p2 parent, power-of-two leaves). The proof circuit stays at production depth 10; sezs-ticket-v2 is not widened."
+  ],
+  "extra": {
+    "blinding_factors": 5,
+    "bundle_bytes": 4321,
+    "instance_columns": 1,
+    "min_k_mockprover": 11,
+    "native_tree_2_16_ms": 1480.088,
+    "native_tree_2_20_ms": 17492.448,
+    "public_inputs": 6,
+    "selectors": 24
+  }
+}

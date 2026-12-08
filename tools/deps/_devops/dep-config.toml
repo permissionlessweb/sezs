@@ -11,6 +11,7 @@ matrix = "dependency-matrix.toml"
 workspaces = [
   "crates/Cargo.toml",
   "circuits/sezs-ticket-v2/Cargo.toml",
+  "circuits/Cargo.toml",
 ]
 
 [policy]
