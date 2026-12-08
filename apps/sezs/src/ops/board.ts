@@ -90,8 +90,14 @@ export type ChainWatch = { kind: 'unavailable' } | { kind: 'reported'; chain: st
 export const chainWatch = (row: AuctionView): ChainWatch =>
   row.custody.chain === 'unavailable' ? { kind: 'unavailable' } : { kind: 'reported', chain: row.custody.chain }
 
-export const armedOuters = (row: AuctionView): number =>
-  row.outers.reduce((n, outer) => n + (outer.innerAuthorization === 'armed' ? 1 : 0), 0)
+/** Key-2 sessions. The map key is the bidder tag. There is no armed flag. */
+export const bidderSessions = (row: AuctionView): number => Object.keys(row.outers).length
+
+/** Dust, bad-memo, and late notes whose txid is not in `uncountedDone`. */
+export const uncountedOpen = (row: AuctionView): number => {
+  const done = new Set(row.uncountedDone)
+  return row.notes.filter((note) => note.class !== 'counted' && !done.has(note.txid)).length
+}
 
 export const clip = (value: string, n = 8): string => (value.length <= n ? value : value.slice(0, n))
 

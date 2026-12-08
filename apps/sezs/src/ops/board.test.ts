@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
 import type { AuctionView } from '../auction/types.ts'
-import { armedOuters, authWatch, chainWatch, countLanes, payoutLine, phaseTitle, tallyNotes } from './board.ts'
+import { authWatch, bidderSessions, chainWatch, countLanes, payoutLine, phaseTitle, tallyNotes, uncountedOpen } from './board.ts'
 import { countOtps, parsePayroll } from './payroll.ts'
 
 const row = (phase: AuctionView['phase'], extra: Partial<AuctionView> = {}): AuctionView => ({
@@ -18,7 +18,8 @@ const row = (phase: AuctionView['phase'], extra: Partial<AuctionView> = {}): Auc
   bids: [],
   notes: [],
   inner: null,
-  outers: [],
+  outers: {},
+  uncountedDone: [],
   custody: { shares: 'not-stored', signer: 'zafu-frostd', chain: 'unavailable' },
   ...extra,
 })
@@ -80,7 +81,7 @@ test('settled names the winner and does not invent a chain', () => {
   })
 })
 
-test('note classes and armed inners are counts, not a second book', () => {
+test('note classes, bidder sessions, and open uncounted notes are counts', () => {
   const auction = row(
     { kind: 'bidding' },
     {
@@ -90,28 +91,16 @@ test('note classes and armed inners are counts, not a second book', () => {
         { txid: 'cc', bidder: '', zat: 9, height: 3, class: 'badMemo' },
         { txid: 'dd', bidder: 'b2', zat: 4, height: 11, class: 'late' },
       ],
-      outers: [
-        {
-          bidderTag: 'b1',
-          bidderSeat: 's',
-          backendOuterSeat: 'o',
-          nestedPositionId: 'n',
-          sessionId: 'sess',
-          innerAuthorization: 'armed',
-        },
-        {
-          bidderTag: 'b2',
-          bidderSeat: 's2',
-          backendOuterSeat: 'o2',
-          nestedPositionId: 'n2',
-          sessionId: 'sess2',
-          innerAuthorization: 'idle',
-        },
-      ],
+      outers: {
+        b1: { bidderSeat: 's', sessionId: 'sess' },
+        b2: { bidderSeat: 's2', sessionId: 'sess2' },
+      },
+      uncountedDone: ['bb'],
     },
   )
   assert.deepEqual(tallyNotes(auction), { counted: 1, dust: 1, badMemo: 1, late: 1 })
-  assert.equal(armedOuters(auction), 1)
+  assert.equal(bidderSessions(auction), 2)
+  assert.equal(uncountedOpen(auction), 2)
 })
 
 test('payroll rejects a bad body and does not treat an unknown invite as redeemed', () => {

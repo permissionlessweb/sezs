@@ -10,7 +10,8 @@ import {
   type Lane,
   LANES,
   NOTE_CLASSES,
-  armedOuters,
+  bidderSessions,
+  uncountedOpen,
   authWatch,
   chainWatch,
   clip,
@@ -57,12 +58,15 @@ const authLine = (watch: AuthWatch): string => {
 const AuthDetail = ({ row }: { row: AuctionView }) => {
   const auth = authWatch(row)
   const notes = tallyNotes(row)
-  const armed = armedOuters(row)
+  const sessions = bidderSessions(row)
+  const open = uncountedOpen(row)
   return (
     <>
       <p className="fine">{authLine(auth)}</p>
       <p className="fine">{chainLine(chainWatch(row))}</p>
-      <p className="fine">{armed ? `Artist inner is armed on ${armed} bid session${armed === 1 ? '' : 's'}.` : 'Artist inner is idle.'}</p>
+      <p className="fine">
+        {sessions} bidder session{sessions === 1 ? '' : 's'}. {open} uncounted note{open === 1 ? '' : 's'} still open.
+      </p>
       {auth.kind === 'winner' ? <p className="mono fine">Winner {clip(auth.winner, 12)}</p> : null}
       <table className="payroll-table">
         <thead>
