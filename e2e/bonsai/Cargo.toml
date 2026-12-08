@@ -1,0 +1,25 @@
+[package]
+name = "bonsai-e2e"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Real ZPQ-SHA2-160 signer and sezs e2e scenarios. Research scheme."
+
+[[bin]]
+name = "bonsai-e2e"
+path = "src/main.rs"
+
+[dependencies]
+base64 = "0.22"
+cosmrs = { git = "https://github.com/permissionlessweb/cosmos-rust", rev = "cd05b370ddff27fba82fa071c76d270c1ca7181c", features = ["cosmwasm"] }
+getrandom = { version = "0.2.17", features = ["std"] }
+hex = "0.4"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+ureq = { version = "2", features = ["json"] }
+zeroize = "1"
+zpq-sha2-160 = { git = "https://github.com/valargroup/bonsai", rev = "995e708f43a783520e0f7beb462ad314f01eabf3" }
+
+# Signing is a few hundred thousand hashes. Debug tests without this are minutes.
+[profile.test]
+opt-level = 3
