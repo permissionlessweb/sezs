@@ -1,106 +1,48 @@
 {
-  "session": "sezs-relay-sim",
+  "session": "sezs-deploy",
   "pane": "",
-  "finished_at": "2026-12-07T10:20:34Z",
-  "worktree": "/Users/returniflost/abstract/_worktrees/sezs-relay-sim",
-  "branch": "feat/relay-sim",
-  "base": "748ea50",
-  "head": "6fe85ba3566508ddbddd492cd6d2600543b37eee",
+  "finished_at": "2026-12-08T07:08:14Z",
+  "worktree": "/Users/returniflost/abstract/_worktrees/sezs-deploy",
+  "branch": "feat/containerize-backends",
+  "base": "711e3f2d48bd",
+  "head": "36bceb6902b4868c092d4eccf4a7f511f5c926f2",
   "pushed": false,
   "prs_opened": [],
-  "stage": "e2e",
-  "status": "blocked",
-  "cards": ["SZ-22"],
+  "stage": "spec",
+  "status": "done",
+  "cards": ["SZ-10"],
   "commits": [
-    "b5635885e68dd3aef13d55a5f80fedff762727e7",
-    "b57fcab9abc572a31f45590fe42032c8bb95a640",
-    "6fe85ba3566508ddbddd492cd6d2600543b37eee"
+    "36bceb6902b4868c092d4eccf4a7f511f5c926f2"
   ],
   "tests": [
     {
-      "cmd": "npm run ticket",
-      "cwd": "tools/relay-sim",
-      "exit": 0,
-      "note": "Deliverable 1, unchanged. 15 ticket tests passed, including the zakura frame and a refused spend context. Simulation."
-    },
-    {
-      "cmd": "npm test",
-      "cwd": "tools/relay-sim",
-      "exit": 1,
-      "pass": 154,
-      "fail": 3,
-      "note": "Not re-run after the frame change or the GATT work. The last run was 154 pass, 3 fail, all in upstream LineOfSight, file matching be4efe52."
-    },
-    {
-      "cmd": "cargo test --manifest-path crates/Cargo.toml -p sezs-outpost --features gatt",
+      "cmd": "python3 deploy/stackcheck.py",
       "cwd": ".",
       "exit": 0,
-      "note": "2026-12-07. Lib 4/4, integration 7/7. GATT desk refuses simulate and connect when the radio is blocked and lists no device. In-memory transport is the test double."
+      "note": "Self-test rejects a secret value, an ephemeral UFVK, a hosted apply, a started terp, a bad pin, and a bad host-bin hash. The manifest matches build/pins pqhosts.1."
     },
     {
-      "cmd": "cargo test --manifest-path crates/Cargo.toml -p sezs-event-runtime",
+      "cmd": "just stack-check",
       "cwd": ".",
       "exit": 0,
-      "note": "2026-12-07. Lib 1/1 golden frame. Integration 2/2: loopback health, instructions, stable node id, mode 0600 identity file, framed check-in, spend context refused, prepay blocked, chain blocked."
+      "note": "Same output as the python check."
     }
   ],
-  "e2e": {
-    "runtime-loopback-checkin": {
-      "status": "pass",
-      "note": "Real loopback socket in cargo test. Prepay is blocked. Chain is blocked. No tx hash."
-    },
-    "outpost-radio-probe": {
-      "status": "pass",
-      "note": "SEZS_OUTPOST_PROBE=1 on crates/target/debug/sezs-outpost exited 0 and printed adapters 1 / adapter CoreBluetooth. No scan, no connect."
-    },
-    "outpost-scan-connect": {
-      "status": "blocked",
-      "reason": "system_profiler SPBluetoothDataType: Chipset BCM_4387, State Off, Address NULL. CoreBluetooth still returns an adapter object. Scan and connect were not run. The radio was not turned on. No peripheral was invented."
-    },
-    "checkin-to-chain": {
-      "status": "blocked",
-      "reason": "just e2e-env was not started. No chain client in this skeleton. No fake txid."
-    }
-  },
-  "bench": {
-    "label": "simulation",
-    "artifact": "docs/relay-sim-results.md",
-    "seed": 1337,
-    "checkin_bytes": 8004,
-    "framed_signed_message_bytes": 174,
-    "checkin_context": "SEZS-USHER-CHECKIN-V1",
-    "frame": "[len u8] || context || unframed text",
-    "fragments_direct": 18,
-    "fragments_three_hop": 19,
-    "max_fragment_encoded_bytes": 496,
-    "default_att_payload_bytes": 20,
-    "default_att_writes": 401,
-    "direct_contract_fraction": 1,
-    "direct_mesh_p50_ms": 500,
-    "direct_contract_p50_ms": 550,
-    "three_hop_mesh_p50_ms": 700,
-    "no_uplink_contract_fraction": 0,
-    "wall_contract_fraction": 0,
-    "ttl1_contract_fraction": 0,
-    "no_relay_contract_fraction": 0,
-    "uplink_loss_0_5_this_seed": "2/8",
-    "burst4_mesh_p50_ms": 1850,
-    "burst4_per_sim_minute": 126.3,
-    "note": "Deliverable 1 numbers, unchanged. Radio and chain benches were not run."
-  },
+  "e2e": {},
+  "bench": {},
   "refused": [
-    "bluetooth radio was not enabled",
-    "no scan and no connect to a peripheral",
-    "just e2e-env was not started",
-    "no fake txid",
-    "MeshCore was not cloned",
-    "no second FROST stack"
+    "no deploy",
+    "no registry push",
+    "terp-core was not rebuilt",
+    "groot2 and hosted were not started",
+    "event-runtime was not added as a service",
+    "nginx was not pinned",
+    "zakurad and lightwalletd were not started"
   ],
   "open_questions": [
-    "F1 network identity: skeleton uses an ed25519 node id and does not open an iroh socket",
-    "F2 binary: sezs-event-runtime exists and does not depend on sezs-outpost",
-    "F3 prepay: ZEC watcher is not called; prepay stays blocked",
-    "F4 MeshCore: design note only"
+    "sezs-outpost ships in backend.sh but is not a just pipeline bin",
+    "hosted images have no registry digest",
+    "ICT_RS_SRC is still unpinned"
   ],
-  "notes": "Deliverables 2 and 3 are on feat/relay-sim@6fe85ba. Deliverable 1 simulation numbers are unchanged. Local loopback check-in passed. Bluetooth scan/connect is blocked because the controller is Off, even though the probe lists a CoreBluetooth adapter. Chain submission is blocked. Two impl comments are on t_6d30a75f. request-review was refused because the card is still triage, not running/ready. The card was not promoted, not forced, and not assigned. Nothing was pushed. head is the implementation commit. This result file is committed after it."
+  "notes": "Deliverable 1 and the manifest schema are on 36bceb6. The generator, Dockerfiles, stack-up, and e2e against compose are not started. Plan comment is on t_ee82be93. The card stays unassigned. Nothing was pushed."
 }
