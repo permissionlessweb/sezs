@@ -1,11 +1,9 @@
 //! Track A: Tachyon-style proof-carrying data for door admission.
 //!
-//! See `SPEC.md`. In short: each admitted guest is a Ragu PCD seed proving
-//! a valid ticket against the production guest root; the usher fuses
-//! admissions into one batch PCD whose header commits to every nullifier;
-//! epochs seal batches into an anchor chain. A fuse cannot be proved over an
-//! invalid child, so an usher that checks each child before fusing (client
-//! side) always holds a valid accumulator.
+//! See `SPEC.md`. Each admitted guest is a Ragu PCD seed. The event runtime
+//! fuses. `fuse` does not check satisfiability: `compress` / `verify_compressed`
+//! are what reject an invalid child. `accumulate_guests` returns `Err` on the
+//! first refusal and publishes no epoch. A compressed proof cannot be fused.
 //!
 //! The tree hash is the production one: Orchard `P128Pow5T3` Poseidon with
 //! halo2's `ConstantLength<L>` sponge, run through Ragu's generic Poseidon

@@ -130,28 +130,22 @@ fn invalid_guest_is_caught_client_side_and_cannot_be_merged() {
         list.tree.root(),
         &[]
     ));
-    // ... and if the usher fused it anyway, Merge's root equality has no
-    // satisfying witness. Ragu does not check satisfiability while proving,
-    // so the fuse returns a Pcd, but it is poisoned: it never verifies, and
-    // neither does anything built on top of it. That is why the usher checks
-    // every child before fusing (client side).
+    // Merge's root equality has no satisfying witness. This test used to
+    // return on Err, which does not show that fuse yields a PCD. Ragu's
+    // specified behavior is that fuse returns Ok and compress / verify fail.
     let bad = accept(&app, bad).unwrap();
-    let poisoned = match merge(&app, good, bad) {
-        Err(_) => return,
-        Ok(p) => p,
-    };
+    let poisoned = merge(&app, good, bad).expect("fuse returns a PCD");
     let fails = |r: Result<bool, _>| !matches!(r, Ok(true));
     let c = app.compress(&poisoned, &mut rand::rng());
     assert!(
         c.is_err() || fails(app.verify_compressed(&c.unwrap())),
         "poisoned batch must not verify"
     );
-    let sealed = seal(&app, genesis(&app, list.event).unwrap(), poisoned);
-    if let Ok(e) = sealed {
-        let c = app.compress(&e, &mut rand::rng());
-        assert!(
-            c.is_err() || fails(app.verify_compressed(&c.unwrap())),
-            "poison propagates into the epoch"
-        );
-    }
+    let sealed = seal(&app, genesis(&app, list.event).unwrap(), poisoned)
+        .expect("seal returns a PCD over the poisoned batch");
+    let c = app.compress(&sealed, &mut rand::rng());
+    assert!(
+        c.is_err() || fails(app.verify_compressed(&c.unwrap())),
+        "poison propagates into the epoch"
+    );
 }

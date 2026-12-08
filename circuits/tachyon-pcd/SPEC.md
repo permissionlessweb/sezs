@@ -64,9 +64,7 @@ Domain tags are `0x53455a534143000N` ("SEZSAC" plus N), so no two step hashes sh
 - **Client side (published data + native check, `src/verifier.rs::check_epoch`):** the epoch publishes the nullifier list and the
   merge-tree shape. The verifier recomputes `acc` from them (ordered hash tree, `FuseTree`), checks `count`, rejects duplicates,
   already-spent nullifiers, unknown roots and a wrong anchor. The proof binds the accumulator; the published list must hash to it.
-- **Ragu does not check satisfiability while fusing.** A `fuse` over two batches with different roots returns `Ok` with a
-  "poisoned" PCD. Only `compress`/`verify_compressed` catch it. Test `invalid_guest_is_caught_client_side_and_cannot_be_merged` asserts the poisoned batch and any epoch
-  sealed on it fail to verify. `accumulate_guests` therefore compresses each guest, requires `verify_compressed`, and only then fuses the uncompressed PCD the runtime still holds.
+- **Ragu does not check satisfiability while fusing.** Release test `invalid_guest_is_caught_client_side_and_cannot_be_merged` passed in 6.55 s on 2026-12-08. `merge` and `seal` both returned a PCD over an unsatisfiable child. `compress` or `verify_compressed` then rejected that PCD, for the batch and for the sealed epoch. `accumulate_guests` returns `Err` on the first failed `usher_accepts` or `verify_compressed` and does not fuse the rest.
 - The accumulator is an **ordered** hash tree, not a multiset commitment. Tachyon's tachygram is a polynomial multiset; that is
   stubbed (see 7). Ordered is fine as long as the shape is published.
 
@@ -75,16 +73,16 @@ Domain tags are `0x53455a534143000N` ("SEZSAC" plus N), so no two step hashes sh
 `cargo run --release -p sezs-circuit-tachyon-pcd --bin tachyon-pcd-report` (8 guests, depth 10) writes
 `circuits/docs/bench/tachyon-pcd.json`; `just circuits-bench` includes it. Numbers are in `circuits/docs/bench-results.md`.
 
-Measured 2026-12-05 (M1 Pro, 10 threads, load about 5; see bench-results.md):
+Measured 2026-12-05, from `circuits/docs/bench/tachyon-pcd.json` (M1 Pro, 10 threads). An earlier draft of this table (435 ms, 417/418/438 ms, 349 ms, 69 ms) does not match that file.
 
 | Step | Time |
 |---|---|
-| GuestSeed (per guest, on the guest's device) | 435 ms (1,777 ms single thread) vs 197 ms for the Halo2 baseline |
-| Accept / Merge / Seal fuse (usher) | 417 / 418 / 438 ms each |
-| Compress epoch | 349 ms |
-| verify_compressed (whole epoch, any guest count) | 69 ms vs 1.96 ms per guest for Halo2 |
-| Compressed epoch proof | 6,208 bytes |
-| **Uncompressed seed PCD (what the usher needs to fuse)** | **34,081,184 bytes** |
+| GuestSeed (`prove_ms`; one thread `prove_1t_ms`) | 2219.875 ms (3616.43 ms one thread) |
+| Accept / Merge / Seal fuse | 643.563 / 534.8 / 733.393 ms |
+| Compress epoch | 715.287 ms |
+| verify_compressed (the json `verify_ms`) | 96.241 ms |
+| Compressed epoch proof | 6208 bytes |
+| **Uncompressed seed PCD** | **34081184 bytes** |
 
 **Transport.** Ragu fuses uncompressed PCDs, and a guest seed is about 34 MB uncompressed. Austin closed the decompress path:
 this crate does not implement `Application::decompress`. The event runtime, which still holds the uncompressed PCD it just
@@ -92,15 +90,14 @@ proved, calls `verify_compressed` and fuses only when that check passes. A remot
 cannot fuse, and this crate does not add that hop. Compressed epoch proofs measured 6,208 bytes. The compressed seed size was
 not measured separately.
 
-Break-even on chain: one epoch verify (69 ms) is cheaper than per-guest Halo2 verifies (1.96 ms each) once an epoch holds more than
-about 35 guests, if a Ragu verifier existed on chain.
+**2026-12-08.** A Ragu host is on image `terp-core:v6.5.0-pqhosts.1-arm64`. One measured tag-1 `ragu_verify` and one measured tag-2 `ragu_verify` were each 890456 SDK gas. One measured Halo2 `ConsumeTicket` was 320796. The ratio 890456/320796 is about 2.78 for those two calls. Guest count was not swept, and the metered call does not run `check_epoch` over a growing nullifier list. Flow and the bad-ticket premise are in `circuits/docs/ragu-bad-ticket.md`.
 
 ## 7. Stubbed or missing (marked in code)
 
 | Item | State |
 |---|---|
 | Guest consent | **bound**: `ck` commits the Bonsai public key (see Decisions). The signature is verified by the host, which is the sezs-bonsai-cosmwasm instance. Native verify is in the e2e driver. |
-| On-chain Ragu verifier | **missing**: no CosmWasm host function verifies Ragu proofs. Record `blocked`. Do not invent gas. |
+| On-chain Ragu verifier | **measured 2026-12-07** on `terp-core:v6.5.0-pqhosts.1-arm64`: tag 1 and tag 2 each 890456 SDK gas, envelope 6346, proof 6208. The "missing" line was true before that image. |
 | Multiset (tachygram) accumulator | **stubbed** by the ordered tree |
 | `Application::decompress` | **not built**, by Austin's decision (see Decisions and section 6) |
 | BLAKE3 guest tree | separate crate `circuits/tachyon-pcd-blake3`, benched beside this one |
@@ -108,4 +105,4 @@ about 35 guests, if a Ragu verifier existed on chain.
 | Rotation step (`sezs_rotate_v1` relation) | not written |
 | Depths 16 and 20 | the proof stays depth 10 (production). Native Poseidon trees at 2^16 and 2^20 are a bench extra, not a wider circuit |
 | Phone/wasm timings | not run |
-| E2E scenario (`SEZS_E2E_CIRCUIT=1`) | driver proves a 3-guest epoch and verifies it natively; on-chain Ragu verify stays `blocked` |
+| E2E scenario (`SEZS_E2E_CIRCUIT=1`) | driver proves a 3-guest epoch; on-chain tag 1 and tag 2 each verified at 890456 SDK gas (env `20261207113341-4548cc`) |
