@@ -4,7 +4,8 @@
 # Crate git revs stay in crates/Cargo.toml [patch]. Do not duplicate them here.
 # The chain image labels have none, and no pipeline step compiles zigner or zafu.
 # ICT_RS_REV is the sezs-ict-chain source. Not TERP_IMAGE_*. Not [ict_ci] in deploy/BINARIES.toml.
-ICT_RS_REV=622cb1f2bb7c913397ee1d962663b2885382cdf9
+# 622cb1f names example hash_bench and never committed the file, so cargo cannot parse it.
+ICT_RS_REV=d76af738cb8589da7051f4e062c583e08c0bba26
 
 # Local image e2e must run. Decision C: do not overwrite this tag.
 # The image labels carry no git revision. The digest is the pin.
