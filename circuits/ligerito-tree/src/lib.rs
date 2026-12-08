@@ -24,7 +24,9 @@
 //! form: `blake3::keyed_hash` with the IV's first byte xored by the child
 //! level, which is one compression with flags 27. `secret` is 256 bits;
 //! `sku`, `event`, `nonce`, `domain` are 128-bit words. The Bonsai signature
-//! is not verified in this circuit; `ck` binds the 40-byte public key.
+//! is not verified in this circuit; `ck` binds the 40-byte event public key
+//! designated at print. That key is not derived from the spend secret. The
+//! contract must require the key stored at print.
 
 use flock_core::circuit::builder::{BuiltCircuit, CircuitBuilder, GateType, SlotId, SlotWitness};
 use flock_core::field::F128;

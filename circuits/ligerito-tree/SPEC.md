@@ -39,8 +39,8 @@ A node is the same compression with `cv` equal to the IV and `cv[0]` xored by th
 `CHUNK_START|CHUNK_END|ROOT|KEYED_HASH = 27`. `secret` is 256 bits; `sku`, `event`, `nonce`, `domain` are 128-bit words
 (domain-separated BLAKE3 of the string, truncated). The Bonsai public key is 40 bytes, packed as ten little-endian `u32`s.
 
-Public: `event, root, N, ck, domain, nonce`. Private: `secret, sku, path bits, siblings, bonsai_pk`. Domain and nonce stay
-public inputs. They are not mixed into `ck`; the signature message carries the domain.
+Public: `event, root, N, ck, domain, nonce`. Private: `secret, sku, path bits, siblings, bonsai_pk`. `bonsai_pk` is the event key designated at print, not a key derived from `secret`. Domain and nonce stay
+public inputs. They are not mixed into `ck`; the signature message carries the domain. The circuit binds the witness key. The contract must require the key stored at print.
 
 Rows: `4 + D` BLAKE3 and `D` swap rows (14 + 10 at depth 10). The BLAKE3 and swap block R1CS are built once per process
 (`OnceLock`) and reused by prove and verify.

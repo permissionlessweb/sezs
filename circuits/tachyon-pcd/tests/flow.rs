@@ -45,7 +45,14 @@ fn usher_epoch_accumulates_verifies_and_checks_against_published_lists() {
     let mut seen = Vec::new();
     for i in 0..4 {
         let g = seed(&app, list.witness(i)).unwrap();
-        assert!(usher_accepts(g.data(), list.event, list.tree.root(), &seen));
+        assert!(usher_accepts(
+            g.data(),
+            list.event,
+            list.tree.root(),
+            &seen,
+            list.domain,
+            &[0x42; 40],
+        ));
         seen.push(list.nullifier(i));
         batches.push(accept(&app, g).unwrap());
     }
@@ -128,7 +135,9 @@ fn invalid_guest_is_caught_client_side_and_cannot_be_merged() {
         bad.data(),
         list.event,
         list.tree.root(),
-        &[]
+        &[],
+        list.domain,
+        &[0x42; 40],
     ));
     // Merge's root equality has no satisfying witness. This test used to
     // return on Err, which does not show that fuse yields a PCD. Ragu's

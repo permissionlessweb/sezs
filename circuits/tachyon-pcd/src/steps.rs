@@ -121,8 +121,9 @@ pub struct TicketWitness {
     pub siblings: [Fp; DEPTH],
     /// `bits[i]` = the running node is the RIGHT child at level i (sezs-0001).
     pub bits: [bool; DEPTH],
-    /// Bonsai verifying key (40 bytes). Bound into `ck`; the signature itself
-    /// is checked by the host, not in this circuit.
+    /// 40-byte public key. `GuestSeed` does not read it. `BindConsent` commits
+    /// whatever halves it is given. It is not a public input, and this circuit
+    /// does not check that it is the key stored at print.
     pub bonsai_pk: [u8; 40],
 }
 

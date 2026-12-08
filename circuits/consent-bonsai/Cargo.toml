@@ -1,13 +1,12 @@
 [package]
 name = "sezs-circuit-consent-bonsai"
-description = "Guest-consent binding for both circuit tracks: pure Bonsai (ZPQ-SHA2-160), regular key, stateless verify. The CosmWasm host function is a different instance."
+description = "Event-key guest consent for both circuit tracks: pure Bonsai (ZPQ-SHA2-160), regular key, stateless verify. The spend secret is not a seed. The CosmWasm host function is a different instance."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 license.workspace = true
 
 [dependencies]
-blake3 = "1.5"
 zpq-sha2-160 = { git = "https://github.com/valargroup/bonsai", rev = "995e708f43a783520e0f7beb462ad314f01eabf3", default-features = false, features = ["std", "ring-verifier"] }
 
 [dev-dependencies]

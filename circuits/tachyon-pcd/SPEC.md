@@ -5,7 +5,7 @@ not undergone auditing. Do not use in production." (tachyon-zcash/ragu README @ 
 
 ## Decisions (Austin, 2026-12-05)
 
-- Guest consent is a pure Bonsai signature (`valargroup/bonsai` @ `995e708`, crate `zpq-sha2-160`), regular key mode, stateless. The message and the ticket-scoped key live in `circuits/consent-bonsai`. This circuit binds the 40-byte public key. It does not verify the 7,812-byte signature. `sezs-bonsai-cosmwasm` owns `bonsai_verify(message, signature, public_key)`. Usher Bonsai signatures stay out of this circuit. The persistent counter in QUESTIONS A8 is for ushers; guest consent keeps no counter.
+- Guest consent is a pure Bonsai signature (`valargroup/bonsai` @ `995e708`, crate `zpq-sha2-160`), regular key mode, stateless. The message and the event key live in `circuits/consent-bonsai`. Print designates one event key for the run. The spend secret is not a seed for that key. This circuit binds the 40-byte public key. It does not verify the 7,812-byte signature. `usher_accepts` accepts `ck` only for the event key it was given. `sezs-bonsai-cosmwasm` owns `bonsai_verify(message, signature, public_key)`, and the contract must require the key stored at print. Usher Bonsai signatures stay out of this circuit. The persistent counter in QUESTIONS A8 is for ushers; guest consent keeps no counter. The ~2^21 regular-mode budget is the event's budget.
 - Do not build `Application::decompress`. An usher verifies each compressed guest proof and accepts the guest only when that check passes. The poisoned-merge rule still applies. The event runtime holds the uncompressed PCD it just built, so it can fuse after `verify_compressed`. A hop that has only the compressed proof cannot fuse, and this crate does not implement that hop.
 - Epoch aggregation (`accumulate_guests`, `check_epoch`) runs in the event runtime. The same fold can later move onto an usher device, and epoch headers can later be folded across event runtimes. That later hop is not built.
 - The BLAKE3 comparison crate is `circuits/tachyon-pcd-blake3`. This Ragu app stays on Orchard Poseidon.
@@ -55,7 +55,7 @@ Headers (`src/steps.rs`), each `Kind![Fp; 4]`:
 
 Domain tags are `0x53455a534143000N` ("SEZSAC" plus N), so no two step hashes share an input layout.
 
-`pk_lo` and `pk_hi` are the two 20-byte halves of the guest's Bonsai public key, each padded to 32 bytes and read as a field element. Domain stays a witness. The host recomputes `ck` from the contract domain, the public nullifier, and the 40-byte key on the transaction, then calls `bonsai_verify` on `b"sezs-guest-consent-v1\0" || pk || nullifier || event || domain || root`. One regular key per ticket. The circuit does not recompute the hypertree root.
+`pk_lo` and `pk_hi` are the two 20-byte halves of the event Bonsai public key, each padded to 32 bytes and read as a field element. Domain stays a witness. The host recomputes `ck` from the contract domain, the public nullifier, and the event key designated at print, then calls `bonsai_verify` on `b"sezs-guest-consent-v1\0" || pk || nullifier || event || domain || root`. One regular key for the print run, if the host passes that key. The circuit does not derive a key from the spend secret, and it does not recompute the hypertree root. `usher_accepts` fails when `ck` does not open the key argument it was given. It does not look up a key stored at print.
 
 ## 5. Soundness: what is in the circuit and what is not
 
@@ -104,5 +104,5 @@ not measured separately.
 | Epoch placement | event runtime first; edge and fractal aggregation designed, not built |
 | Rotation step (`sezs_rotate_v1` relation) | not written |
 | Depths 16 and 20 | the proof stays depth 10 (production). Native Poseidon trees at 2^16 and 2^20 are a bench extra, not a wider circuit |
-| Phone/wasm timings | not run |
+| Phone/wasm timings | not run for this crate. Node wasm of `sezs_consume_v2` is in `circuits/docs/ragu-bad-ticket.md`. That run is not a Ragu proof and not a phone |
 | E2E scenario (`SEZS_E2E_CIRCUIT=1`) | driver proves a 3-guest epoch; on-chain tag 1 and tag 2 each verified at 890456 SDK gas (env `20261207113341-4548cc`) |

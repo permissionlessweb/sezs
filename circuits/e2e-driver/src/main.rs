@@ -15,7 +15,7 @@ use chain::Terpd;
 use ff::Field;
 use pasta_curves::pallas;
 use serde_json::{json, Value};
-use sezs_circuit_consent_bonsai::{self, TicketKey};
+use sezs_circuit_consent_bonsai::{self, EventKey};
 use sezs_circuit_ligerito_tree::{
     build, commitment as b3_commitment, consent_key as b3_consent, derive, digest_bytes,
     event_word, on_chain_ticket, prove, sku_word, verifier_shape, verify, word_bytes, word_of,
@@ -419,14 +419,14 @@ fn track_a(
         let event_bytes = fp_to_le(&event);
         let domain_bytes = fp_to_le(&domain);
         let mut signed = 0usize;
+        let key = event_consent_key();
+        let event_pk = key.public_key();
         for h in holders {
             let path = tree.path(h.index)?;
-            let secret_bytes = fp_to_le(&h.secret);
-            let key = TicketKey::from_ticket_secret(&secret_bytes);
             let n = nullifier(h.secret, event);
             let n_bytes = fp_to_le(&n);
             let msg = sezs_circuit_consent_bonsai::message(
-                &key.public_key(),
+                &event_pk,
                 &n_bytes,
                 &event_bytes,
                 &domain_bytes,
@@ -444,11 +444,11 @@ fn track_a(
                 domain: fp_from_pallas(&domain),
                 siblings: core::array::from_fn(|i| fp_from_pallas(&path.siblings[i])),
                 bits: path.bits,
-                bonsai_pk: key.public_key(),
+                bonsai_pk: event_pk,
             });
             nullifiers.push(n);
         }
-        let acc = accumulate_guests(event, tree.root(), witnesses, nullifiers)?;
+        let acc = accumulate_guests(event, tree.root(), domain, &event_pk, witnesses, nullifiers)?;
         if !acc.verified || !acc.header_ok {
             return Err(format!(
                 "epoch verify={} header={}",
@@ -537,19 +537,13 @@ fn track_b(
         let sku_w = sku_word(sku);
         let mut tree = Blake3Tree::<B3_DEPTH>::new();
         let mut openings = Vec::new();
-        let mut proved_key = None;
+        let key = event_consent_key();
+        let event_pk = key.public_key();
         for (i, h) in holders.iter().enumerate() {
             let secret_bytes = fp_to_le(&h.secret);
             let secret = digest_of(&secret_bytes);
             let index = tree.append(b3_commitment(&secret, &sku_w, &event));
-            let pk = if i == 0 {
-                let key = TicketKey::from_ticket_secret(&secret_bytes);
-                let pk = key.public_key();
-                proved_key = Some(key);
-                pk
-            } else {
-                [0u8; 40]
-            };
+            let pk = if i == 0 { event_pk } else { [0u8; 40] };
             openings.push((secret, index, pk));
         }
         let (secret, index, bonsai_pk) = openings[0];
@@ -584,7 +578,6 @@ fn track_b(
         if st.consent_key != b3_consent(&st.nullifier, &bonsai_pk) {
             return Err("consent binding does not match the Bonsai public key".into());
         }
-        let key = proved_key.ok_or("missing Bonsai key")?;
         let msg = sezs_circuit_consent_bonsai::message(
             &bonsai_pk,
             &digest_bytes(&st.nullifier),
@@ -639,6 +632,11 @@ fn track_b(
         }))
     })();
     built.unwrap_or_else(|e| json!({"status": "fail", "error": e}))
+}
+
+fn event_consent_key() -> EventKey {
+    // Lab seeds for one event. They are not a ticket spend secret.
+    EventKey::from_seeds([9u8; 20], [8u8; 20], [7u8; 20])
 }
 
 fn consent_record(signed: usize) -> Value {
