@@ -19,13 +19,25 @@ fn main() -> ExitCode {
 
 fn dispatch() -> Result<(), String> {
     let mut args = env::args().skip(1);
-    let cmd = args.next().ok_or("usage: bonsai-e2e run|keygen|sign|verify")?;
+    let cmd = args.next().ok_or("usage: bonsai-e2e run|bpq|keygen|sign|verify")?;
     match cmd.as_str() {
         "run" => {
             let manifest = need(&mut args, "--manifest")?;
             let artifacts = need(&mut args, "--artifacts")?;
             let terpd = need(&mut args, "--terpd")?;
             bonsai_e2e::run(PathBuf::from(manifest).as_path(), PathBuf::from(artifacts).as_path(), &terpd)
+        }
+        "bpq" => {
+            let manifest = need(&mut args, "--manifest")?;
+            let artifacts = need(&mut args, "--artifacts")?;
+            let terpd = need(&mut args, "--terpd")?;
+            let ed448 = need(&mut args, "--ed448-wasm")?;
+            bonsai_e2e::run_bpq(
+                PathBuf::from(manifest).as_path(),
+                PathBuf::from(artifacts).as_path(),
+                &terpd,
+                PathBuf::from(ed448).as_path(),
+            )
         }
         "keygen" => {
             let dir = PathBuf::from(need(&mut args, "--dir")?);
