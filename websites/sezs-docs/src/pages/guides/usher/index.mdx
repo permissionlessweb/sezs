@@ -1,0 +1,28 @@
+---
+title: Event ushers
+description: Door staff guides — check-in, the Zigner usher app, the outpost, and consuming tickets.
+---
+
+import { Shot } from '../../../components/Shot'
+
+# Event ushers
+
+Ushers authorise attendance at the door. An usher is a member of the session's usher group on chain. Ushers can admit a ticket that was paid for; they cannot issue a ticket, forge one, or change who else is an usher. Session coordinators decide who is in the usher group ([SEZS-0003](/specs/sezs-0003-session-coordinator)).
+
+<Shot id="usher/door" caption="The Door page: a paid ticket, check-in, and door pay." />
+
+## Before the night
+
+- Your Terp address is in the usher group for the session. Ask a session coordinator to add it; they sign that change from their own wallet.
+- [Zafu](/wallets/zafu) is installed on the device you will use at the door. It signs each admission.
+- If your session uses phones at the door, install the [Zigner usher app](/guides/usher/zigner-usher) and have a coordinator grant your device.
+
+## At the door
+
+- [Door check-in](/guides/usher/door-check-in) — scan a guest's ticket on the Check-in page, build the proof, and authorise the consume.
+- [Zigner usher app](/guides/usher/zigner-usher) — admit guests from a phone that pairs with the door over Bluetooth.
+- [Bluetooth outpost](/guides/usher/outpost) — the door-side process the usher phones talk to, which can run without an internet connection.
+- [Consuming tickets](/guides/usher/consuming-tickets) — what a consume checks, what the door note means, and why a ticket only works once.
+- [Usher channel](/guides/usher/usher-channel) — a sealed staff room for door messages.
+
+What the guest does is in [Check in at the door](/guides/general/check-in).

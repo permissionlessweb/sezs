@@ -1,0 +1,72 @@
+---
+title: Artist package
+description: A set on the lineup, the artist desk, the virtual gallery, and payroll after the night.
+---
+
+import { Open } from '../../components/Open'
+import { Shot } from '../../components/Shot'
+import { Split } from '../../components/Split'
+
+# Artist package
+
+Artists play a set, show work, or both. Payment for a set comes from ticket inflow under a threshold signature, and gallery sales are designed to split automatically once escrow exists.
+
+## You get
+
+- **A set on the lineup.** Your name and set time on a stage, in the music lane of the lineup.
+- **The artist desk.** A signed-in page where you pick your billed name and see your queue.
+- **A room in the virtual gallery.** A public showcase of your work, with invite links for collections ([SEZS-0006](/specs/sezs-0006-virtual-gallery)).
+- **Payroll for the set.** Paid from confirmed ticket inflow by a 2-of-3 FROST set: 20% up front once paid ticket inflow exists, and 80% after the session ([SEZS-0022](/specs/sezs-0022-frost-payroll)).
+
+<Shot id="packages/lineup" caption="The lineup page reads the night, artists, and vendors from the session record." />
+
+## Payroll timing
+
+<Split
+  title="Set payment"
+  center="20 / 80"
+  parts={[
+    { label: 'Up front', value: 20, note: 'After paid ticket inflow exists. No job is created before that.' },
+    { label: 'After the session', value: 80 },
+  ]}
+  source="SEZS-0022 FROST payroll."
+/>
+
+The payroll path pays to a transparent ZEC address on purpose, so a grant report can show who was paid. Each spend carries the current holder roster in its memo.
+
+## Gallery sales
+
+The gallery is a showcase today. Buying from it is off until an escrow contract exists. When it does, a sale is designed to split like this; coordinators can change the values for each session.
+
+<Split
+  title="Gallery sale (defaults)"
+  center="per sale"
+  parts={[
+    { label: 'Artist', value: 77.8 },
+    { label: 'Charity picked by the buyer', value: 11.1 },
+    { label: 'Charity picked by the artist', value: 11.1 },
+  ]}
+  source="Display parameters until escrow enforces them (SEZS-0006)."
+/>
+
+Artist raffles and private auctions for gallery work are drafts in [SEZS-0007](/specs/sezs-0007-private-auction). Raffles reuse an existing raffle contract and the same public randomness as attendee raffles; there is no auction contract yet.
+
+## You give
+
+- Your set, your work, or both.
+- Your payout addresses, registered with a one-time key.
+
+## How it runs
+
+1. **Get a one-time key** from a session coordinator.
+2. **Register** your name and payout addresses. See [Submit payment addresses](/guides/artists/submitting-wallet-addresses).
+3. **Sign in and open the artist desk** on the night.
+4. **Show work** in the gallery when the session opens it. See [Post art in the gallery](/guides/artists/posting-art).
+
+<Open>
+The registration form asks for shielded ZEC and UM payout addresses, while the payroll path in SEZS-0022 pays to a transparent ZEC address. Which address a set payment uses needs to be settled in one place.
+</Open>
+
+<Open label="Not set yet">
+Set fees, the artist role amount, and any guarantee are not decided.
+</Open>

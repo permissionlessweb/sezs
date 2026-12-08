@@ -1,0 +1,20 @@
+---
+title: Ephemeral keys
+description: Keys made in the browser for one job, then erased.
+---
+
+# Ephemeral keys
+
+Some keys exist only for one job. They are made in memory, used, and dropped. You never type them and the event never stores them.
+
+## The setup key for a browser-key account
+
+When you create a [passkey and browser key](/wallets/browser-key) account, the page makes a fresh setup key in memory. Its address is the account being registered. It signs one transaction that adds your passkey and browser key as the account's signers. When Terp shows them on the account, the setup key is erased from the tab. It is never written to storage.
+
+## The secret behind a ticket
+
+You can buy a ticket without signing in. The page makes a fresh ticket secret on your device and puts only a commitment to it in the payment memo. The secret is yours: keep the backup the page offers. If you lose it and have no backup, nobody can rebuild it. See [Buy a ticket](/guides/general/purchasing-a-ticket) and [SEZS-0010](/specs/sezs-0010-ticketing-process).
+
+## Door device grants
+
+An usher device at the door uses a device key under a grant that a session coordinator signs, with an expiry. Revoked and expired grants are deleted, not kept. See [Zigner usher app](/guides/usher/zigner-usher) and [SEZS-0020](/specs/sezs-0020-zigner-usher-bluetooth).

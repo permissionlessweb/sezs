@@ -1,0 +1,152 @@
+# Which guide steps get a still, and how `just guides` takes it.
+#
+# Keys under `guides:` are narration guide ids and step ids from
+# docs/guides/narration/<guide>.yaml. Keys under `surfaces:` are extra stills
+# used on Wallets and Packages pages.
+#
+# A step is captured from the production app build, signed out, in a fresh
+# browser profile. Steps that need a wallet, a camera, a passkey prompt, or a
+# signed-in role are `manual:` with the reason; they keep their text and get no
+# still until a capture path exists that uses only production flows.
+#
+# Step fields: route, wait_text, actions (click_text | click | scroll_to |
+# wait_text, settle_ms), viewport (mobile | desktop), alt.
+
+app:
+  base_path: /alpha/sezs
+  port: 3079
+  cdp_port: 9252
+
+# A still is not saved when the page text matches one of these. Add
+# machine-specific patterns locally with SEZS_GUIDES_FORBID (comma-separated).
+forbid:
+  - '127\.0\.0\.1'
+  - 'localhost'
+  - '/Users/'
+  - '/home/'
+  - '\blab\b'
+  - 'regtest'
+  - 'sezs-local'
+  - 'recovery phrase:'
+  - 'sezsreg_'
+
+guides:
+  install:
+    install-04:
+      route: /keys/
+      wait_text: Ways to sign in
+      actions:
+        - scroll_to: Ways to sign in
+      alt: The Keys page, at the section that lists the ways to sign in.
+    install-05:
+      route: /keys/
+      wait_text: Sign in
+      actions:
+        - click_text: Sign in
+          wait_text: Zafu passkey
+      alt: The sign-in window with Zafu, passkey, and browser-key options.
+
+  registration-and-purchase:
+    purchase-02:
+      route: /tickets/
+      wait_text: Choose a payment method
+      alt: The Tickets page with the event and its ticket tiers.
+    purchase-03: { manual: needs a payment method and quantity chosen against a live tier }
+    purchase-04: { manual: checkout heading appears only after a tier is chosen }
+    purchase-05: { manual: needs Zafu to open the payment request }
+    purchase-06: { manual: happens in the wallet, outside the app }
+    purchase-07: { manual: needs a paid invoice }
+    purchase-08: { manual: needs a paid ticket in this browser }
+    purchase-09:
+      route: /register/
+      wait_text: One-time registration key
+      alt: The Register to take part form.
+    purchase-10:
+      route: /register/
+      wait_text: One-time registration key
+      actions:
+        - scroll_to: ZEC unified or shielded address
+      alt: The payout address fields on the registration form.
+
+  payout-wallet:
+    payout-02: { manual: needs a signed-in session coordinator on Admin }
+    payout-03:
+      route: /register/
+      wait_text: One-time registration key
+      alt: The Register to take part form, with the one-time key field first.
+    payout-04:
+      route: /register/
+      wait_text: One-time registration key
+      actions:
+        - scroll_to: ZEC unified or shielded address
+      alt: ZEC and UM payout address fields, with the Zigner QR scan option.
+
+  ticket-transfer:
+    transfer-02: { manual: needs a ticket held in this browser }
+    transfer-03: { manual: needs a passkey prompt }
+    transfer-04: { manual: needs a sealed ticket and a friend's ZID }
+
+  usher-check-in:
+    checkin-02: { manual: needs a paid ticket in this browser }
+    checkin-03:
+      route: /check-in/
+      wait_text: Your ticket
+      actions:
+        - scroll_to: Your ticket
+      alt: The Check-in page as it opens on a phone.
+    checkin-04: { manual: needs a signed-in usher and a camera }
+    checkin-05: { manual: needs a scanned ticket }
+    checkin-06: { manual: needs Zafu on the usher device }
+    checkin-07: { manual: needs a consume result from the session contract }
+    checkin-08: { manual: follows a completed admission }
+
+  usher-zirc-chat:
+    zirc-02: { manual: needs a signed-in usher on Admin }
+    zirc-03: { manual: needs Zafu ZID }
+    zirc-04: { manual: needs a registered usher seat }
+    zirc-05: { manual: needs an open sealed room }
+
+  admin-multisig-payments:
+    admin-02: { manual: needs a FROST holder session on Admin }
+    admin-03: { manual: needs a FROST holder session on Admin }
+    admin-04: { manual: needs a 2-of-3 signing round }
+
+surfaces:
+  wallets:
+    sign-in:
+      route: /
+      wait_text: Sign in
+      actions:
+        - click_text: Sign in
+          wait_text: Zafu passkey
+      alt: The sign-in window lists Zafu, Zafu passkey, and This browser.
+  usher:
+    door:
+      route: /door/
+      wait_text: At the door
+      actions:
+        - scroll_to: At the door
+      alt: The Door page, showing paid ticket, check in, and door pay.
+  packages:
+    sponsors:
+      route: /sponsors/
+      wait_text: Around the light
+      actions:
+        - scroll_to: Sponsors and collaborators
+      alt: The Sponsors page for the current session.
+    gallery:
+      route: /gallery/
+      wait_text: Rooms
+      actions:
+        - scroll_to: Rooms
+      alt: The virtual gallery showcase.
+    lineup:
+      route: /lineup/
+      wait_text: The night
+      actions:
+        - scroll_to: The night
+      alt: The lineup, with music, service, and floor lanes.
+    desk:
+      route: /desk/
+      wait_text: Artist desk
+      alt: The artist desk before sign-in.

@@ -1,0 +1,14 @@
+---
+title: Send a ticket to a friend
+description: Seal a copy of your ticket to a friend's ZID.
+---
+
+import { GuideSteps } from '../../../components/GuideSteps'
+
+# Send a ticket to a friend
+
+You can send a sealed copy of a ticket you hold in this browser to a friend. The copy is sealed to your friend's ZID, so only their wallet can open it. Your original ticket still works on this device.
+
+<GuideSteps guide="ticket-transfer" />
+
+Only one copy can be admitted. The door spends the ticket's nullifier on the first successful scan, and every later scan of any copy is refused ([SEZS-0003](/specs/sezs-0003-session-coordinator)). Agree with your friend who will use it.

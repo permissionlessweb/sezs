@@ -5,19 +5,26 @@ Numbered SEZS specifications (ZIP-style preambles) are the source of truth.
 This script writes the specs index, one page per specification, and the
 sidebar entries. Do not edit the generated copies.
 
-Adjacent in-repo notes that are not numbered specifications (gallery, admin
-capabilities, proof benchmarks) are copied from their paths in this
-repository so a clean clone still builds. Machine-local trees such as
-~/abstract/sezs-app are not consulted.
+Adjacent in-repo notes that are not numbered specifications (proof
+benchmarks) are copied from their paths in this repository so a clean clone
+still builds. Older note routes absorbed by numbered specifications keep a
+short page that links to them.
+
+Guide steps and their captured stills are synced by guides_sync.py (see
+`just guides`).
 """
 from __future__ import annotations
 
 import json
 import re
 import shutil
+import sys
 from pathlib import Path
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from guides_sync import write_guides  # noqa: E402
 
 SITE = Path(__file__).resolve().parent.parent
 REPO = SITE.parent.parent
@@ -112,7 +119,7 @@ ABSTRACT_RE = re.compile(r"^## Abstract\s*\n\n(.+?)(?:\n\n|\n## )", re.S)
 BANNER = ""
 
 # In-repo notes that are not numbered specifications. Copied so unique
-# material (measured gas, gallery showcase, admin UI) still has a page.
+# material (measured gas) still has a page.
 # Event and ticketing SPEC.md files are stubs pointing at ZIP specs and
 # are not copied.
 NOTES: list[tuple[str, Path, str, str, str]] = [
@@ -122,20 +129,6 @@ NOTES: list[tuple[str, Path, str, str, str]] = [
         "contracts/cw-event-manifold/docs/BENCHMARK.md",
         "Proof benchmarks",
         "Measured gas and prove times on a private development chain.",
-    ),
-    (
-        "specs/gallery/index.mdx",
-        REPO / "apps/sezs/src/gallery/docs/SPEC.md",
-        "apps/sezs/src/gallery/docs/SPEC.md",
-        "Digital gallery",
-        "Showcase and collection viewer; planned escrow is marked as such.",
-    ),
-    (
-        "specs/admin/index.mdx",
-        REPO / "apps/sezs/src/frost/docs/SPEC.md",
-        "apps/sezs/src/frost/docs/SPEC.md",
-        "Admin capabilities",
-        "cw420 usher hierarchy and the FROST admin UI.",
     ),
 ]
 
@@ -150,6 +143,16 @@ ABSORBED: list[tuple[str, str, list[str]]] = [
         "specs/ticketing/index.mdx",
         "Ticketing",
         ["sezs-0001-ticketing-circuit", "sezs-0010-ticketing-process"],
+    ),
+    (
+        "specs/gallery/index.mdx",
+        "Digital gallery",
+        ["sezs-0006-virtual-gallery", "sezs-0007-private-auction"],
+    ),
+    (
+        "specs/admin/index.mdx",
+        "Admin capabilities",
+        ["sezs-0003-session-coordinator", "sezs-0022-frost-payroll"],
     ),
 ]
 
@@ -188,6 +191,9 @@ def mdx_safe(text: str) -> str:
     return mdx_escape_braces(text)
 
 
+SOURCE_TREE = "https://github.com/permissionlessweb/sezs/blob/main/docs/specs/"
+
+
 def rewrite_spec_links(text: str) -> str:
     def repl(m: re.Match[str]) -> str:
         label, target = m.group(1), m.group(2)
@@ -196,7 +202,16 @@ def rewrite_spec_links(text: str) -> str:
             return f"[{label}](/specs/{name[:-3]})"
         return m.group(0)
 
-    return re.sub(r"\[([^\]]+)\]\(([^)]+\.md)\)", repl, text)
+    def to_source(m: re.Match[str]) -> str:
+        label, target = m.group(1), m.group(2)
+        if re.match(r"^(?:[a-z]+:|/|#)", target) or target.startswith("sezs-"):
+            return m.group(0)
+        clean = target[2:] if target.startswith("./") else target
+        return f"[{label}]({SOURCE_TREE}{clean})"
+
+    text = re.sub(r"\[([^\]]+)\]\(([^)]+\.md)\)", repl, text)
+    # Other relative links (README.md, quint models, diagrams) point at the source tree.
+    return re.sub(r"\[([^\]]+)\]\(((?:\./)?(?:README\.md|quint/[^)]+|diagrams/[^)]+))\)", to_source, text)
 
 
 def parse_preamble(text: str) -> dict[str, str]:
@@ -293,8 +308,6 @@ def write_index(specs: list[dict]) -> None:
         )
     note_cards = [
         '  <Card title="Proof benchmarks" description="Measured gas and prove times on a private development chain." to="/specs/event/benchmark" />',
-        '  <Card title="Digital gallery" description="Showcase and collection viewer; planned escrow is marked as such." to="/specs/gallery" />',
-        '  <Card title="Admin capabilities" description="cw420 usher hierarchy and the FROST admin UI." to="/specs/admin" />',
     ]
     text = (
         frontmatter(
@@ -316,9 +329,9 @@ def write_index(specs: list[dict]) -> None:
         + "\n\n"
         + "Formal models live in `docs/specs/quint/`.\n\n"
         + "## Adjacent notes\n\n"
-        + "`LINEUP-LANES.md` and `GUIDES-AND-DEMO-ENGINE.md` in `docs/specs/` are "
-        + "not protocol specifications. The pages below are still copied from "
-        + "in-repo notes that have not been numbered yet.\n\n"
+        + "`LINEUP-LANES.md` in `docs/specs/` is not a protocol specification. "
+        + "The page below is still copied from an in-repo note that has not been "
+        + "numbered yet.\n\n"
         + "<Cards>\n"
         + "\n".join(note_cards)
         + "\n</Cards>\n"
@@ -349,8 +362,7 @@ def write_absorbed(specs: list[dict]) -> None:
         body = (
             frontmatter(title, f"See the numbered specifications for {title.lower()}.")
             + f"# {title}\n\n"
-            + "This page previously copied a source-adjacent `SPEC.md`. "
-            + "That note was absorbed into the numbered specifications:\n\n"
+            + "This topic is covered by the numbered specifications:\n\n"
             + "\n".join(links)
             + "\n"
         )
@@ -582,8 +594,6 @@ def write_sidebar(specs: list[dict]) -> None:
             f'    {{ text: "{s["zip"]} · {s["title"]}", link: "/specs/{s["stem"]}" }}'
         )
     items.append('    { text: "Proof benchmarks", link: "/specs/event/benchmark" }')
-    items.append('    { text: "Digital gallery", link: "/specs/gallery" }')
-    items.append('    { text: "Admin capabilities", link: "/specs/admin" }')
     text = (
         "// Generated by scripts/sync-from-source.py. Do not edit.\n"
         "export const specSidebarItems = [\n"
@@ -618,6 +628,7 @@ def main() -> None:
     guides = load_guides()
     entries = write_walkthrough_pages(guides)
     write_walkthrough_sidebar(entries)
+    write_guides()
     print(f"sync-from-source: {len(specs)} specifications, {len(guides)} walkthroughs")
 
 

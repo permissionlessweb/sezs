@@ -1,0 +1,43 @@
+---
+title: Wallets
+description: Which wallet or key does what at a Speak-Ez Sessions night.
+---
+
+import { Shot } from '../../components/Shot'
+
+# Wallets
+
+Speak-Ez Sessions does not ask for an account or a profile. Different keys do different jobs: one signs you in, one pays, one admits a guest at the door. Signing in never charges you, and it is never a ticket.
+
+<Shot id="wallets/sign-in" caption="The sign-in window on the event site." />
+
+## Sign in
+
+- [Zafu](/wallets/zafu) — log in with a site-scoped Zafu identity (ZID). The preferred option.
+- [Passkey](/wallets/passkey) — a passkey session on this device, verified with a one-time challenge.
+- [Passkey and browser key](/wallets/browser-key) — a passkey that locks a key kept in this browser. Needs an authenticator that supports WebAuthn PRF.
+
+## Pay
+
+- [Zafu](/wallets/zafu) pays shielded ZEC and shielded Penumbra (UM) ticket invoices.
+- A ZIP-321 wallet such as Zashi or Ywallet can open the same ZEC invoice. See [Install a wallet](/wallets/install).
+
+## Keep keys offline
+
+- [Zigner](/wallets/zigner) keeps keys on an offline phone. Artists and vendors can scan a payout address from it, and ushers can run the Zigner usher app at the door.
+
+## Short-lived keys
+
+- [Ephemeral keys](/wallets/ephemeral-keys) are made in the browser for one job and then erased: the setup key for a browser-key account, and the secret behind a ticket you buy without signing in.
+
+## Not used here
+
+- [Keplr](/wallets/keplr) is not a sign-in option on the event site.
+
+## What sign-in is not
+
+- Signing in is not a ticket, and it does not mark you paid.
+- A payment address or request on screen is not a payment.
+- The door admits a ticket, not a wallet session. See [Check in at the door](/guides/general/check-in).
+
+Roles, sessions, and who can authorise attendance are defined in [SEZS-0003](/specs/sezs-0003-session-coordinator). Ticket payment and staff sign-in are specified in [SEZS-0010](/specs/sezs-0010-ticketing-process).

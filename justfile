@@ -27,6 +27,8 @@ help:
     @echo "  just build-contracts    cargo test/check of contracts/"
     @echo "  just optimize           terp-optimizer (Docker) + checksums"
     @echo "  just check              typecheck + lint + unit tests + cargo check"
+    @echo "  just docs               sync specs and guides, build the docs site"
+    @echo "  just guides             capture guide stills from the production app export"
     @echo "  just deps-validate | deps-branch-check | deps-patch-git"
     @echo ""
     @echo "Optional local-dev (loopback; not required for a clean build):"
@@ -183,6 +185,12 @@ docs-check:
 # Serve the built docs at the production path (/alpha/sezs/docs/...).
 docs-preview:
     python3 "{{root}}/scripts/guides/preview-docs.py"
+
+# Capture guide stills from the production app export (apps/sezs/out, or
+# SEZS_GUIDES_APP_OUT) on 127.0.0.1, then sync them into the docs site.
+# See docs/tooling/guide-pipeline.md.
+guides:
+    python3 "{{root}}/websites/sezs-docs/scripts/guides/run.py"
 
 # ---------------------------------------------------------------------------
 # Circuits (optional; needs the zakura git pins and Rust)

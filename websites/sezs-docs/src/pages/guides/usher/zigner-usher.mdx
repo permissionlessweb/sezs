@@ -1,0 +1,38 @@
+---
+title: Zigner usher app
+description: Admit guests from a phone that pairs with the door outpost over Bluetooth.
+---
+
+import { Open } from '../../../components/Open'
+
+# Zigner usher app
+
+The Zigner usher app lets you work the door from a phone instead of the web app. The phone scans the guest's ticket with its camera and passes it to the door [outpost](/guides/usher/outpost) over Bluetooth Low Energy. The outpost checks your device and your usher role, and forwards the consume that you sign.
+
+The app is a build of Zigner from [permissionlessweb/zigner, branch `sezs/usher-ble`](https://github.com/permissionlessweb/zigner/tree/sezs/usher-ble), pinned at commit `bf41e6162d09394a5e0ad567f982f5335f762f16`. It is built on Zigner v0.15.0. The branch adds:
+
+- SEZS device keys derived from the Zigner key set,
+- an usher tab on the home screen,
+- Bluetooth pairing on a TICKET characteristic, carrying device-signed frames,
+- and a door camera that scans tickets for admission.
+
+## How a door shift works
+
+1. **Your device gets a grant.** A session coordinator signs a device grant for your phone's device key, for this session, with an expiry (`SEZS-DEVICE-GRANT-V1`).
+2. **You register the device to your usher address.** The phone signs a registration that ties the device to your `terp1` usher address for this session (`SEZS-USHER-REG-V1`).
+3. **You pair with the outpost.** Open the usher tab and pair over Bluetooth.
+4. **You scan the ticket.** The door camera reads the guest's QR and sends it as a ticket frame (`SEZS-TICKET-FRAME-V1`).
+5. **The outpost checks, in order:** the grant is valid, unexpired, and not revoked; the frame is signed by the granted device key; your address is in the usher group on chain; and the session, guest-list root, and nullifier match.
+6. **You sign the consume.** The admission is a consume transaction signed by you as the usher. A backend key cannot admit on the live path.
+
+A grant ends at its expiry, and a session coordinator can revoke it earlier. Revoked grants are deleted, not kept for history.
+
+## Privacy
+
+Bluetooth shows that a phone and an outpost were near each other. The only ticket data on the radio is the opening that the guest chose to show at the door, and the outpost drops it once the consume attempt is finished.
+
+<Open label="To confirm">
+How ushers get the app build for a session — a signed release, or a build handed out by the session coordinators — is not decided yet.
+</Open>
+
+The wire protocol is [SEZS-0020](/specs/sezs-0020-zigner-usher-bluetooth). The outpost side is [SEZS-0021](/specs/sezs-0021-bluetooth-outpost).

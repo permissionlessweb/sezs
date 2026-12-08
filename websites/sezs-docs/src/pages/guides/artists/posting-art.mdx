@@ -7,7 +7,7 @@ description: The showcase that is live, and sales that are still planned
 
 The live Speak-Ez Sessions gallery is a showcase and collection viewer. Buying from the page is off. A listing marked for sale is rejected until an escrow contract exists.
 
-See the [gallery spec](/specs/gallery) for what is built and what is still planned. The public event site is [permissionless.money/alpha/sezs](https://permissionless.money/alpha/sezs/).
+See the [virtual gallery specification](/specs/sezs-0006-virtual-gallery) for what is built and what is still planned. The public event site is [permissionless.money/alpha/sezs](https://permissionless.money/alpha/sezs/).
 
 ## Register first
 
@@ -20,13 +20,13 @@ To take part, complete the registration form at [permissionless.money/alpha/sezs
 
 ## Splits
 
-The share that goes to charity and the share that goes to the artist are **modifiable parameters**, set per session by the event coordinators. The values currently in the code (11.1 percent, 11.1 percent, and 77.8 percent) are the defaults for those parameters — an example, not a fixed rule. Until escrow exists, they are display parameters only.
+The charity shares and the artist's share are parameters that session coordinators set for each session. The default values are shown in the [Artist package](/packages/artist). Until escrow exists, they are display parameters only.
 
 ## What is not available yet
 
 - The artist registration form and one-time commitment key are in place. A signed payout batch records the intended release; it does not itself move funds.
 - On-chain checkout and escrow (`sezs-art-escrow`) are designed and not deployed.
 - Donation routing through a FROST-controlled address is planned, not live.
-- A private auction is a design discussion only. There is no auction contract in this source tree.
+- Private auctions and artist raffles are drafts in [SEZS-0007](/specs/sezs-0007-private-auction). There is no auction contract yet.
 
 When those pieces ship, this guide should be updated next to the new behaviour. Until then, do not treat the showcase as a till.

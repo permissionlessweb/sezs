@@ -3,6 +3,8 @@ title: Buy a ticket
 description: Invoice, memo, backup, and the door — plus when a refund applies
 ---
 
+import { GuideSteps } from '../../../components/GuideSteps'
+
 # Buy a ticket
 
 Read the [disclaimers](/disclaimers) before you pay. Ticket sales are final, unless the venue is at capacity when you arrive at the door, in which case you receive a full refund. This software has not been audited.
@@ -19,7 +21,11 @@ On the event page, choose a tier. The page derives a ticket secret on your devic
 
 Send the payment with that memo attached exactly. If the memo is missing or changed, the organizers may not be able to match the payment to your commitment.
 
-The backend can see the memo. It does not learn the secret, and it must not be given the secret. That rule is part of the [ticketing spec](/specs/ticketing).
+The backend can see the memo. It does not learn the secret, and it must not be given the secret. That rule is part of the [ticketing process](/specs/sezs-0010-ticketing-process).
+
+## Step by step
+
+<GuideSteps guide="registration-and-purchase" from="purchase-02" to="purchase-08" />
 
 ## Back up the ticket
 

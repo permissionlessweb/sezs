@@ -1,0 +1,34 @@
+---
+title: Packages
+description: How sponsors, vendors, artists, and venues take part in a Speak-Ez Sessions night.
+---
+
+import { Open } from '../../components/Open'
+
+# Packages
+
+A Speak-Ez Sessions night is a session record on chain: the lineup, the sponsors, the ticket tiers, the venue, and who may admit guests. Every package below is a way onto that record, with payments and payouts that run through the same product as the tickets.
+
+- [Sponsorship](/packages/sponsorship) — a place on the session record, a raffle prize for attendees, and a discovery call to start.
+- [Vendor](/packages/vendor) — a listing on the lineup, a service slot, and payouts to your own wallet.
+- [Artist](/packages/artist) — a set on the lineup, the artist desk, the virtual gallery, and payroll after the night.
+- [Event venue](/packages/venue) — a venue share, a location revealed only to ticket holders, and a door that works without internet.
+
+## How money moves
+
+**In.** Guests pay ticket invoices on shielded rails. A ticket invoice is a payment request with a memo that carries only a commitment to the guest's ticket, so the event never learns the ticket secret ([SEZS-0010](/specs/sezs-0010-ticketing-process)).
+
+- Shielded ZEC — ZIP-321 request, opened in Zafu, Zashi, or Ywallet.
+- Shielded Penumbra (UM) — opened in Zafu.
+- ETH and Base — listed in checkout, not open yet.
+- Door pay — cash at the door, at a premium, when a session offers it.
+
+**Out.** Payouts are batches that a 2-of-3 FROST signing set approves together. No single person can release them ([SEZS-0022](/specs/sezs-0022-frost-payroll)). Every batch records the session split, so the shares are auditable.
+
+## Join
+
+Artists, vendors, and staff register with a one-time key that a session coordinator issues ([Submit payment addresses](/guides/artists/submitting-wallet-addresses)). Sponsors start with a 20-minute discovery call booked on the public calendar.
+
+<Open label="Not set yet">
+Prices and tiers for every package are open. None are published on this site until the organisers decide them.
+</Open>

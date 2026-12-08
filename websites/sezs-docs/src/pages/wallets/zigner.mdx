@@ -1,0 +1,20 @@
+---
+title: Zigner
+description: Keys on an offline phone, and the Zigner usher app for the door.
+---
+
+# Zigner
+
+[Zigner](https://github.com/rotkonetworks/zigner) keeps keys on a phone that stays offline and talks to other devices by QR code. Speak-Ez Sessions uses it in two places.
+
+## Share a payout address
+
+On the [registration form](/guides/artists/submitting-wallet-addresses), choose **Scan a Zigner QR** to read a shielded ZEC or UM address from Zigner instead of typing it. The form only reads the address; it never asks for a key.
+
+## Admit guests as an usher
+
+The Zigner usher app is a build of Zigner for door staff. It derives SEZS device keys from the Zigner key set, adds an usher tab to the home screen, pairs with the door outpost over Bluetooth, and scans tickets with the phone camera.
+
+The app is built from [permissionlessweb/zigner on the `sezs/usher-ble` branch](https://github.com/permissionlessweb/zigner/tree/sezs/usher-ble), pinned at commit `bf41e616`. That branch is built on Zigner v0.15.0, and its design notes are in `docs/sezs-usher-ble-camera.md` in that repository.
+
+See [Zigner usher app](/guides/usher/zigner-usher) for the door flow, and [SEZS-0020](/specs/sezs-0020-zigner-usher-bluetooth) for the protocol.
