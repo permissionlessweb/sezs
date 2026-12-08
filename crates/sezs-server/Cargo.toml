@@ -46,6 +46,7 @@ lettre = { version = "0.11", default-features = false, features = ["smtp-transpo
 axum = { version = "0.7", default-features = false, features = ["http1", "json", "tokio"] }
 tower = "0.4"
 sezs-ticket-v2 = { version = "0.1.0", path = "../../circuits/sezs-ticket-v2/circuit", default-features = false }
+sezs-circuit-consent-bonsai = { path = "../../circuits/consent-bonsai" }
 hash-market = { version = "0.1.0", git = "https://github.com/permissionlessweb/terp-rs", rev = "b782ea404049d87fabd4f72510136fd1a16198b4", default-features = false, features = ["sezs"] }
 sezs-frost-payroll = { version = "0.1.0", path = "../sezs-frost-payroll" }
 
