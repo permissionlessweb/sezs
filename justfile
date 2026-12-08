@@ -341,7 +341,7 @@ e2e-down:
 
 # Release bins, contract wasm, and circuit artifacts.
 # e2e-env reads build/out/pipeline.env and does not pick ad-hoc paths.
-# sezs-ict-chain stays outside this recipe until ICT_RS_SRC is pinned.
+# sezs-ict-chain stays outside this recipe. e2e compiles ICT_RS_REV.
 pipeline:
     bash "{{root}}/scripts/build/pipeline.sh"
 

@@ -176,11 +176,9 @@ PY
   log "mail: usher MTA $(jget "$ROOT/mail.json" smtpUrl) -> guest MX $(jget "$ROOT/mail.json" guestMx.hostname) (*.$(jget "$ROOT/mail.json" guestDomain))"
 
   # 2. Chain via ict-rs (Docker), funded at genesis; bridge-checked through ict-rs-cw-orch.
-  local ICT_BIN="${SEZS_ICT_CHAIN_BIN:-}"
-  if [ -z "$ICT_BIN" ]; then
-    ICT_BIN=$(bash "$repo/scripts/e2e/ict-chain-build.sh" 2>"$ROOT/logs/ict-chain-build.log" | tail -1) \
-      || die "ict-chain build failed (logs/ict-chain-build.log)"
-  fi
+  local ICT_BIN
+  ICT_BIN=$(bash "$repo/scripts/e2e/ict-chain-build.sh" 2>"$ROOT/logs/ict-chain-build.log") \
+    || die "ict-chain build failed (logs/ict-chain-build.log)"
   [ -x "$ICT_BIN" ] || die "no sezs-ict-chain binary at $ICT_BIN"
   local t_chain; t_chain=$(now)
   TERP_IMAGE_REPO="$TERP_IMAGE_REPO" TERP_IMAGE_VERSION="$TERP_IMAGE_VERSION" \

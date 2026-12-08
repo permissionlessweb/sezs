@@ -10,17 +10,22 @@
 # manifest lives outside the repo (SEZS_E2E_CACHE), and the build shares the
 # ict-rs checkout's target dir so a warm ict-rs build is reused.
 #
-#   ICT_RS_SRC       ict-rs workspace (required; no default checkout)
+#   ICT_RS_SRC       clean checkout of ICT_RS_REV (required; no default path)
 #   SEZS_E2E_CACHE   generated manifest dir (default ~/.cache/sezs-e2e)
 #   ICT_CHAIN_TARGET target dir (default $ICT_RS_SRC/target)
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-# No default checkout. ~/abstract/terp-core is release/v6.5.0 and its
-# nested ict-rs is not the pq image. Set ICT_RS_SRC to the pinned tree.
+# shellcheck disable=SC1091
+source "$root/build/pins"
+rev="${ICT_RS_REV:-}"
+if [ -z "$rev" ]; then
+  echo "ict-chain-build: build/pins has no ICT_RS_REV" >&2
+  exit 1
+fi
 ict="${ICT_RS_SRC:-}"
 if [ -z "$ict" ]; then
-  echo "ict-chain-build: set ICT_RS_SRC. There is no pinned ict-rs checkout yet." >&2
+  echo "ict-chain-build: set ICT_RS_SRC to a clean checkout of $rev" >&2
   exit 1
 fi
 cache="${SEZS_E2E_CACHE:-$HOME/.cache/sezs-e2e}/ict-chain"
@@ -28,8 +33,18 @@ target="${ICT_CHAIN_TARGET:-$ict/target}"
 
 [ -f "$ict/Cargo.toml" ] && [ -d "$ict/ict-rs-cw-orch" ] || {
   echo "ict-chain-build: no ict-rs workspace at $ict (set ICT_RS_SRC)" >&2; exit 1; }
-if [ -n "$(git -C "$ict" status --porcelain -uall)" ]; then
-  echo "ict-chain-build: $ict has tracked changes. Not compiling them." >&2
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+got=$(git -C "$ict" --work-tree="$ict" rev-parse HEAD)
+if [ "$got" != "$rev" ]; then
+  echo "ict-chain-build: $ict HEAD is $got, pin is $rev" >&2
+  exit 1
+fi
+if [ -n "$(git -C "$ict" --work-tree="$ict" status --porcelain -uall)" ]; then
+  echo "ict-chain-build: $ict is dirty. Not compiling it." >&2
+  exit 1
+fi
+if git -C "$ict" --work-tree="$ict" ls-files -v | grep -q '^[a-zS]'; then
+  echo "ict-chain-build: $ict has assume-unchanged or skip-worktree files. Not compiling it." >&2
   exit 1
 fi
 ict=$(cd "$ict" && pwd)

@@ -10,7 +10,7 @@ Bins: `sezs-server`, `sezs-orch-deploy`, `sezs-zec-watcher` and `sezs-zec-regtes
 
 Wasm: `cw_event_manifold.wasm`, `pq_host_meter.wasm`.
 
-Not copied: `sezs-event-runtime`, `sezs-outpost`, `sezs-frost-payroll`, `sezs-orch-roles`, `sezs-orch-curate`, `sezs-orch-kms-approve`, `sezs-ict-chain`. The chain driver stays out until `ICT_RS_SRC` is pinned. That pin is still open.
+Not copied: `sezs-event-runtime`, `sezs-outpost`, `sezs-frost-payroll`, `sezs-orch-roles`, `sezs-orch-curate`, `sezs-orch-kms-approve`, `sezs-ict-chain`. The chain driver stays out of `just pipeline`. e2e compiles `ICT_RS_REV`.
 
 ## Services
 

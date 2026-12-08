@@ -26,6 +26,9 @@
     "overrides": {
       "@types/react": "^18.2.0",
       "@types/react-dom": "^18.2.0"
+    },
+    "patchedDependencies": {
+      "vocs@2.8.5": "websites/sezs-docs/patches/vocs@2.8.5.patch"
     }
   }
 }

@@ -1,5 +1,6 @@
 //! A real compressed guest and a real compressed epoch, checked by the Ragu host.
 //! The host does not decompress. A flipped proof and a mismatched header tag fail.
+#![cfg(feature = "cosmwasm-crypto")]
 
 use cosmwasm_crypto::{encode_ragu_envelope, ragu_verify, RAGU_TAG_EPOCH, RAGU_TAG_GUEST};
 use sezs_circuit_tachyon_pcd::app;

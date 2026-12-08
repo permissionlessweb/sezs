@@ -28,7 +28,7 @@ You need these first:
   This builds `sezs-zec-watcher` and `sezs-zec-regtest-wallet`.
 - `zakurad` and `lightwalletd` in `~/.ict-rs/bins` (or set `ZAKURAD_BIN` / `LIGHTWALLETD_BIN`).
 - Installed `node_modules` for `apps/sezs`.
-- The chain binary (`scripts/e2e/ict-chain-build.sh`; it prints its path, export it as `SEZS_ICT_CHAIN_BIN`).
+- `ICT_RS_SRC`, a clean checkout of `ICT_RS_REV`. e2e compiles that checkout. A prebuilt chain binary is not the pin.
 
 On the first run the env builds the browser ticket wasm from `circuits/sezs-ticket-v2`, which takes about 50 s.
 
@@ -135,7 +135,7 @@ port listeners, and sends SIGTERM to the chain binary. It then removes every con
 
 ## Knobs
 
-- Chain and contracts: `SEZS_ICT_CHAIN_BIN`, `SEZS_CONTRACT_ARTIFACTS` (dir with `cw_event_manifold.wasm`), `SEZS_CW_AVE_ARTIFACTS`, `SEZS_E2E_CIRCUIT=1`
+- Chain and contracts: `ICT_RS_SRC` (clean checkout of `ICT_RS_REV`), `SEZS_CONTRACT_ARTIFACTS` (dir with `cw_event_manifold.wasm`), `SEZS_CW_AVE_ARTIFACTS`, `SEZS_E2E_CIRCUIT=1`
 - Docs and event: `SEZS_E2E_DOCS_OUT`, `SEZS_E2E_EVENT_ID`
 - Env home: `SEZS_E2E_HOME`, `SEZS_E2E_KEEP_ARTIFACTS`
 - Zcash: `SEZS_ZEC_BIN_DIR`, `ZAKURAD_BIN`, `LIGHTWALLETD_BIN`, `SEZS_E2E_ZEC_BLOCK_SECS` (2), `SEZS_E2E_ZEC_MIN_CONF` (2), `SEZS_E2E_WATCHER_POLL_SECS` (2), `SEZS_E2E_ZEC_PRICE` (`fixed:40`)

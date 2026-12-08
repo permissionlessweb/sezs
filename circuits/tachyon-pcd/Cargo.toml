@@ -10,6 +10,9 @@ license.workspace = true
 default = []
 # Ragu's uncompressed verifier is a test oracle upstream; only tests use it.
 test-oracle = ["ragu/test-utils"]
+# The host test names this feature. It is not a dependency: the crypto crate
+# path-depends on one checkout, and a second checkout cannot share that edge.
+cosmwasm-crypto = []
 
 [dependencies]
 # tachyon-zcash/ragu main as of 2026-12-02. Ragu is "under heavy development
@@ -26,8 +29,6 @@ sezs-circuits-bench-report = { workspace = true }
 
 [dev-dependencies]
 criterion = { workspace = true }
-# Local host branch. Compressed verify only. Layout: sibling worktree.
-cosmwasm-crypto = { path = "../../../terp-core-ragu-host/crates/cosmwasm/packages/crypto", features = ["ragu"] }
 
 [[bin]]
 name = "tachyon-pcd-report"
