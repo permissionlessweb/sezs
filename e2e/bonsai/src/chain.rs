@@ -167,7 +167,54 @@ impl Chain {
         memo: &str,
         extension: Option<Any>,
     ) -> Result<(tx::Body, tx::AuthInfo), String> {
-        let mut body = tx::Body::new(vec![msg], memo, 0u32);
+        self.bodies(account, vec![msg], gas, memo, extension)
+    }
+
+    pub(crate) fn direct_doc(
+        &self,
+        account: &Account,
+        msgs: Vec<Any>,
+        gas: u64,
+        memo: &str,
+        extension: Option<Any>,
+    ) -> Result<SignDoc, String> {
+        let (body, auth) = self.bodies(account, msgs, gas, memo, extension)?;
+        let chain_id = self.chain_id.parse().map_err(|e| format!("chain id: {e}"))?;
+        SignDoc::new(&body, &auth, &chain_id, account.number).map_err(|e| e.to_string())
+    }
+
+    /// Broadcast `signature` over `doc`. A delivered success advances the local sequence.
+    pub(crate) fn broadcast_doc(
+        &self,
+        account: &mut Account,
+        doc: &SignDoc,
+        signature: Vec<u8>,
+    ) -> Result<TxOutcome, String> {
+        let bytes = finish_raw(doc, signature)?;
+        self.broadcast_bytes(account, bytes)
+    }
+
+    pub(crate) fn broadcast_bytes(
+        &self,
+        account: &mut Account,
+        tx_bytes: Vec<u8>,
+    ) -> Result<TxOutcome, String> {
+        let outcome = self.broadcast(&tx_bytes)?;
+        if outcome.code == 0 {
+            account.sequence += 1;
+        }
+        Ok(outcome)
+    }
+
+    fn bodies(
+        &self,
+        account: &Account,
+        msgs: Vec<Any>,
+        gas: u64,
+        memo: &str,
+        extension: Option<Any>,
+    ) -> Result<(tx::Body, tx::AuthInfo), String> {
+        let mut body = tx::Body::new(msgs, memo, 0u32);
         if let Some(ext) = extension {
             body.non_critical_extension_options.push(ext);
         }
@@ -397,7 +444,7 @@ fn json_u64(value: &Value) -> Result<u64, String> {
     Err("missing u64".into())
 }
 
-fn http_get(url: &str) -> Result<String, String> {
+pub(crate) fn http_get(url: &str) -> Result<String, String> {
     ureq::get(url)
         .call()
         .map_err(|e| format!("GET {url}: {e}"))?
@@ -405,7 +452,7 @@ fn http_get(url: &str) -> Result<String, String> {
         .map_err(|e| e.to_string())
 }
 
-fn write_varint(out: &mut Vec<u8>, mut n: u64) {
+pub(crate) fn write_varint(out: &mut Vec<u8>, mut n: u64) {
     loop {
         let mut b = (n & 0x7f) as u8;
         n >>= 7;
@@ -419,7 +466,7 @@ fn write_varint(out: &mut Vec<u8>, mut n: u64) {
     }
 }
 
-fn write_ld(out: &mut Vec<u8>, field: u32, bytes: &[u8]) {
+pub(crate) fn write_ld(out: &mut Vec<u8>, field: u32, bytes: &[u8]) {
     write_varint(out, u64::from((field << 3) | 2));
     write_varint(out, bytes.len() as u64);
     out.extend_from_slice(bytes);

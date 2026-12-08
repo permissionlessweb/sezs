@@ -5,9 +5,11 @@
 //! lower ceiling and cannot set a higher one. ZPQ-SHA2-160 is research code.
 //! Do not protect anything of value with it.
 
+mod bpq;
 mod chain;
 mod scenario;
 
+pub use bpq::run as run_bpq;
 pub use scenario::run;
 
 use std::fs::{self, File, OpenOptions};
