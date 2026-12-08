@@ -74,6 +74,9 @@ pub struct Invite {
     pub created_at: i64,
     #[serde(default)]
     pub consumed_at: Option<i64>,
+    /// Event this one-time key is for. Empty on invites created before t30u.
+    #[serde(default)]
+    pub event_id: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -87,7 +90,11 @@ pub struct Participant {
     #[serde(default)]
     pub display_name: String,
     pub status: String,
+    /// Shielded or unified ZEC. Auction payouts, refunds, and non-deposit payroll.
     pub zec: String,
+    /// Transparent t-address. Participation deposits and similar.
+    #[serde(default)]
+    pub zec_transparent: String,
     pub um: String,
     #[serde(default)]
     pub amount: String,
@@ -265,6 +272,7 @@ pub fn public_invite(inv: &Invite) -> Value {
         "status": inv.status,
         "consumedAt": inv.consumed_at,
         "createdAt": inv.created_at,
+        "eventId": inv.event_id,
     })
 }
 
@@ -277,6 +285,12 @@ pub fn public_participant(p: &Participant) -> Value {
         "displayName": p.display_name,
         "status": p.status,
         "zec": truncate_addr(&p.zec),
+        "zecTransparent": truncate_addr(&p.zec_transparent),
+        "rails": {
+            "participationDeposit": "transparent",
+            "payout": "shielded",
+            "auctionRefund": "shielded",
+        },
         "um": truncate_addr(&p.um),
         "amount": p.amount,
         "registeredAt": p.registered_at,
@@ -319,7 +333,7 @@ pub fn list_public(state: &PayrollState) -> Value {
     })
 }
 
-pub fn create_invite(state: &mut PayrollState, role: &str, label: &str) -> Value {
+pub fn create_invite(state: &mut PayrollState, role: &str, label: &str, event_id: &str) -> Value {
     if !ROLES.contains(&role) {
         return serde_json::json!({"ok": false, "error": "bad_role"});
     }
@@ -332,6 +346,7 @@ pub fn create_invite(state: &mut PayrollState, role: &str, label: &str) -> Value
         status: "invited".into(),
         created_at: now_ms(),
         consumed_at: None,
+        event_id: event_id.trim().chars().take(128).collect(),
     };
     let pub_inv = public_invite(&invite);
     state.invites.push(invite);
@@ -452,6 +467,50 @@ fn re_transparent_t(lower: &str) -> bool {
     t_form.is_match(lower) && !lower.starts_with("tex1")
 }
 
+/// Transparent ZEC (`t1`, `t3`, `tm`). Not a TEX address (`tex1`).
+pub fn looks_transparent_taddr(s: &str) -> bool {
+    let v = s.trim();
+    if v.len() < 26 || v.len() > 128 {
+        return false;
+    }
+    let lower = v.to_ascii_lowercase();
+    if !(lower.starts_with("tm") || lower.starts_with("t1") || lower.starts_with("t3")) {
+        return false;
+    }
+    if lower.starts_with("tex1") {
+        return false;
+    }
+    lower.chars().all(|c| c.is_ascii_alphanumeric())
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PayPurpose {
+    ParticipationDeposit,
+    AuctionPayout,
+    AuctionRefund,
+    Other,
+}
+
+/// Participation deposits pay the transparent address. Every other rail pays shielded.
+pub fn payment_address<'a>(p: &'a Participant, purpose: PayPurpose) -> Result<&'a str, &'static str> {
+    match purpose {
+        PayPurpose::ParticipationDeposit => {
+            if looks_transparent_taddr(&p.zec_transparent) {
+                Ok(p.zec_transparent.as_str())
+            } else {
+                Err("transparent_required")
+            }
+        }
+        PayPurpose::AuctionPayout | PayPurpose::AuctionRefund | PayPurpose::Other => {
+            if looks_shielded_zec(&p.zec) {
+                Ok(p.zec.as_str())
+            } else {
+                Err("shielded_required")
+            }
+        }
+    }
+}
+
 fn regex_is(lower: &str) -> bool {
     let a = regex::Regex::new(r"^(u|uregtest|utest|zs|zregtestsapling|u1)[a-z0-9]+$").unwrap();
     let b = regex::Regex::new(r"^(u1|uregtest1|utest1|zs1)").unwrap();
@@ -495,6 +554,15 @@ pub fn register_with_key(state: &mut PayrollState, body: &Value) -> Value {
     if !looks_shielded_zec(&zec) {
         return serde_json::json!({"ok": false, "error": "bad_zec"});
     }
+    let zec_transparent = body
+        .get("zecTransparent")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    if !looks_transparent_taddr(&zec_transparent) {
+        return serde_json::json!({"ok": false, "error": "bad_transparent"});
+    }
     if !looks_um_bech32(&um) {
         return serde_json::json!({"ok": false, "error": "bad_um"});
     }
@@ -520,6 +588,7 @@ pub fn register_with_key(state: &mut PayrollState, body: &Value) -> Value {
         display_name,
         status: "registered".into(),
         zec,
+        zec_transparent,
         um,
         amount: String::new(),
         registered_at: now_ms(),

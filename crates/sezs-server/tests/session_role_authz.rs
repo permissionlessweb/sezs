@@ -11,6 +11,7 @@ use sezs_server::ticketing::v2::test_commitment;
 use tempfile::TempDir;
 
 const ZEC: &str = "u1testzecaddrxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx";
+const TADDR: &str = "tmtesttransparentaddr000000000001";
 const UM: &str = "penumbra1qurswpc8qurswpc8qurswpc8qurswpc8qurswpc8qurswpc8qursceg62w";
 
 /// Every Admin › Participants call the web client makes, with a body that
@@ -73,7 +74,10 @@ async fn call(
     }
     let res = req.send().await.unwrap();
     let status = res.status().as_u16();
-    (status, res.json().await.unwrap_or(Value::Null))
+    let text = res.text().await.unwrap_or_default();
+    let body = serde_json::from_str::<Value>(&text)
+        .unwrap_or_else(|_| json!({"_unparsed": text}));
+    (status, body)
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -139,12 +143,13 @@ async fn coordinator_session_runs_the_participants_flow() {
         &base,
         "POST",
         "/sezs/payroll/register",
-        &json!({"registrationKey": key, "displayName": "Asha", "zec": ZEC, "um": UM}),
+        &json!({"registrationKey": key, "displayName": "Asha", "zec": ZEC, "zecTransparent": TADDR, "um": UM}),
         None,
         None,
     )
     .await;
     assert_eq!(s, 200, "{rv}");
+    assert_eq!(rv["ok"], true, "{rv}");
     let pid = rv["participant"]["id"].as_str().unwrap().to_string();
 
     let (_, av) = call(

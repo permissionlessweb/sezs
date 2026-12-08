@@ -1,6 +1,7 @@
 //! SEZS backend server library.
 
 pub mod app;
+pub mod auction;
 pub mod email;
 pub mod payroll;
 pub mod secret_fields;

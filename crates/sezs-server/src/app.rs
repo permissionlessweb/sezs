@@ -1,5 +1,6 @@
 //! SezsService implementation: session + ticketing on one router.
 
+use crate::auction::{AuctionService, AuctionServiceConfig};
 use crate::email::{create_email_provider_from_env, EmailAuth, EmailAuthConfig};
 use crate::payroll::{PayrollService, PayrollServiceConfig};
 use crate::secret_fields::refuse_secret_fields;
@@ -36,6 +37,7 @@ pub struct SezsApp {
     door: Arc<Door>,
     email: Option<Arc<EmailAuth>>,
     payroll: Option<Arc<PayrollService>>,
+    auction: Option<Arc<AuctionService>>,
     watcher: Option<Arc<WatcherToken>>,
 }
 
@@ -88,6 +90,7 @@ impl SezsApp {
             door: Arc::new(Door::new()),
             email: email_from_env(&state_dir)?,
             payroll: Some(Arc::new(payroll_from_env(&state_dir)?)),
+            auction: Some(Arc::new(auction_from_env(&state_dir)?)),
             watcher: WatcherToken::from_env()?.map(Arc::new),
         })
     }
@@ -104,6 +107,7 @@ impl SezsApp {
             door: Arc::new(Door::new()),
             email: None,
             payroll: None,
+            auction: None,
             watcher: None,
         }
     }
@@ -124,6 +128,11 @@ impl SezsApp {
 
     pub fn with_payroll(mut self, payroll: PayrollService) -> Self {
         self.payroll = Some(Arc::new(payroll));
+        self
+    }
+
+    pub fn with_auction(mut self, auction: AuctionService) -> Self {
+        self.auction = Some(Arc::new(auction));
         self
     }
 
@@ -196,6 +205,10 @@ impl SezsService for SezsApp {
             .route("/payroll/batches", post(payroll_dispatch))
             .route("/payroll/batches/frost", post(payroll_dispatch))
             .route("/payroll/batches/execute", post(payroll_dispatch))
+            // matchit 0.7 (axum 0.7) parameters are `:name`, not `{name}`.
+            .route("/auctions", get(auction_dispatch).post(auction_dispatch))
+            .route("/auctions/:id", get(auction_dispatch))
+            .route("/auctions/:id/:action", post(auction_dispatch))
             .with_state(state)
     }
 }
@@ -206,6 +219,7 @@ struct Handles {
     door: Arc<Door>,
     email: Option<Arc<EmailAuth>>,
     payroll: Option<Arc<PayrollService>>,
+    auction: Option<Arc<AuctionService>>,
     watcher: Option<Arc<WatcherToken>>,
 }
 
@@ -217,6 +231,7 @@ impl SezsApp {
             door: self.door.clone(),
             email: self.email.clone(),
             payroll: self.payroll.clone(),
+            auction: self.auction.clone(),
             watcher: self.watcher.clone(),
         }
     }
@@ -652,6 +667,52 @@ async fn read_json(req: Request) -> Result<Value, Response> {
             vec![],
         )
     })
+}
+
+fn auction_from_env(state_dir: &std::path::Path) -> anyhow::Result<AuctionService> {
+    let mut cfg = AuctionServiceConfig::default();
+    cfg.path = std::env::var("SEZS_AUCTION_PATH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| state_dir.join("auctions.json"));
+    cfg.dev_coordinator = matches!(
+        std::env::var("SEZS_PAYROLL_DEV_COORDINATOR")
+            .ok()
+            .as_deref(),
+        Some("1") | Some("true") | Some("yes")
+    );
+    AuctionService::new(cfg).map_err(|e| anyhow::anyhow!(e))
+}
+
+async fn auction_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Response {
+    let Some(auction) = h.auction.as_ref() else {
+        return json_response(
+            404,
+            serde_json::json!({"ok": false, "error": "not_found"}),
+            vec![],
+        );
+    };
+    let method = req.method().as_str().to_string();
+    let path = req.uri().path().to_string();
+    let query = req.uri().query().unwrap_or("").to_string();
+    let headers = headers_of(req.headers());
+    let mut body = serde_json::json!({});
+    if method == "POST" {
+        match read_json(req).await {
+            Ok(v) => body = v,
+            Err(resp) => return resp,
+        }
+        if let Some(refused) = refuse_secret_fields(&body) {
+            return json_response(400, refused, vec![]);
+        }
+    }
+    let full = if path.starts_with("/sezs/") {
+        path
+    } else {
+        format!("/sezs{path}")
+    };
+    let auth = h.session.authority(&headers, &query_contract(&query)).await;
+    let result = auction.handle(&method, &full, &auth, &body);
+    json_response(result.status, result.body, vec![])
 }
 
 fn payroll_from_env(state_dir: &std::path::Path) -> anyhow::Result<PayrollService> {

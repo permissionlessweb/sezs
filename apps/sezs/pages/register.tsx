@@ -5,7 +5,7 @@ import { apiUrl } from '../src/api/base'
 import { Frame } from '../src/ui/Frame'
 import { Movement } from '../src/ui/primitives'
 import { addressFromQrText, getConnectedAddresses, randomizeConnectedAddresses } from '../src/frost/zafu-addresses.mjs'
-import { looksShieldedZec, looksUmBech32 } from '../src/pay/bech32.mjs'
+import { looksShieldedZec, looksTransparentTaddr, looksUmBech32 } from '../src/pay/bech32.mjs'
 
 const RegisterPage = () => {
   const router = useRouter()
@@ -13,6 +13,7 @@ const RegisterPage = () => {
   const [keyValue, setKeyValue] = useState(initialKey)
   const [displayName, setDisplayName] = useState('')
   const [zec, setZec] = useState('')
+  const [zecTransparent, setZecTransparent] = useState('')
   const [um, setUm] = useState('')
   const [note, setNote] = useState('Enter the one-time key you were given, plus the addresses you want to be paid at.')
   const [busy, setBusy] = useState(false)
@@ -38,6 +39,7 @@ const RegisterPage = () => {
 
   const umOk = useMemo(() => !um || looksUmBech32(um), [um])
   const zecOk = useMemo(() => !zec || looksShieldedZec(zec), [zec])
+  const tOk = useMemo(() => !zecTransparent || looksTransparentTaddr(zecTransparent), [zecTransparent])
 
   const onRandomize = async () => {
     const next = await randomizeConnectedAddresses()
@@ -92,13 +94,14 @@ const RegisterPage = () => {
       const res = await fetch(apiUrl('/sezs/payroll/register'), {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ registrationKey: keyValue, displayName, zec, um }),
+        body: JSON.stringify({ registrationKey: keyValue, displayName, zec, zecTransparent, um }),
       })
       const data = await res.json()
       if (!data.ok) {
         const errors: Record<string, string> = {
           key_consumed: 'That key was already used. Ask the coordinator for a new one.',
           bad_zec: 'Enter a shielded or unified ZEC address.',
+          bad_transparent: 'Enter a transparent ZEC address (t1, t3, or tm) for the participation deposit.',
           bad_um: 'Enter a UM address as a valid penumbra1… bech32 string.',
           unknown_key: 'That key is not recognised.',
           bad_key: 'That key looks wrong. Check the link or QR you were sent.',
@@ -135,6 +138,11 @@ const RegisterPage = () => {
             <input className="field" data-sezs="register-zec" value={zec} onChange={(e) => setZec(e.target.value)} spellCheck={false} name="zec" aria-invalid={zec && !zecOk ? true : undefined} />
           </label>
           <label className="stack">
+            Transparent ZEC address (participation deposit)
+            <input className="field" data-sezs="register-zec-transparent" value={zecTransparent} onChange={(e) => setZecTransparent(e.target.value)} spellCheck={false} name="zecTransparent" aria-invalid={zecTransparent && !tOk ? true : undefined} />
+          </label>
+          {zecTransparent && !tOk ? <p className="honest">That transparent address must be a t1, t3, or tm address.</p> : null}
+          <label className="stack">
             UM address (penumbra1…)
             <input className="field" data-sezs="register-um" value={um} onChange={(e) => setUm(e.target.value)} spellCheck={false} name="um" aria-invalid={um && !umOk ? true : undefined} />
           </label>
@@ -156,7 +164,7 @@ const RegisterPage = () => {
               onChange={(e) => void onScanFile(e)}
             />
           </div>
-          <button className="pix-btn" type="submit" data-sezs="register-submit" disabled={busy || !keyValue || !zec || !um || !umOk || !zecOk}>Register</button>
+          <button className="pix-btn" type="submit" data-sezs="register-submit" disabled={busy || !keyValue || !zec || !zecTransparent || !um || !umOk || !zecOk || !tOk}>Register</button>
           <p className="honest">{note}</p>
         </form>
       </Movement>

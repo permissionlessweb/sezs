@@ -167,7 +167,8 @@ impl PayrollService {
             ("POST", "/sezs/payroll/invites") => self.gated(auth, |state| {
                 let role = body.get("role").and_then(|v| v.as_str()).unwrap_or("");
                 let label = body.get("label").and_then(|v| v.as_str()).unwrap_or("");
-                let r = create_invite(state, role, label);
+                let event_id = body.get("eventId").and_then(|v| v.as_str()).unwrap_or("");
+                let r = create_invite(state, role, label, event_id);
                 if r.get("ok") == Some(&Value::Bool(true)) {
                     if let Err(e) = self.persist(state) {
                         return json!({"ok": false, "error": e});

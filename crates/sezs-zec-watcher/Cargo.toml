@@ -52,4 +52,5 @@ secrecy = { version = "0.8", optional = true }
 zip32 = { version = "0.3", optional = true }
 
 [dev-dependencies]
+sha2 = "0.10"
 tempfile = "3"
