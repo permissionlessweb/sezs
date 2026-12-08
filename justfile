@@ -33,6 +33,7 @@ help:
     @echo "  just env-up env-down env-fund env-seed env-health"
     @echo "  just deploy-local event-roles event-curate e2e"
     @echo "  just circuits           rebuild ticket circuit artifacts"
+    @echo "  just pipeline           bins, wasm, and circuits for e2e"
     @echo "  just deps-patch-local   requires SEZS_CRATES_ROOT; do not commit"
 
 # ---------------------------------------------------------------------------
@@ -301,6 +302,12 @@ e2e-record *scenarios:
 
 e2e-down:
     bash "{{root}}/scripts/e2e/env.sh" down
+
+# Release bins, contract wasm, and circuit artifacts.
+# e2e-env reads build/out/pipeline.env and does not pick ad-hoc paths.
+# sezs-ict-chain stays outside this recipe until ICT_RS_SRC is pinned.
+pipeline:
+    bash "{{root}}/scripts/build/pipeline.sh"
 
 e2e-env:
     bash "{{root}}/scripts/e2e/env.sh" all

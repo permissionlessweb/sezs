@@ -10,18 +10,28 @@
 # manifest lives outside the repo (SEZS_E2E_CACHE), and the build shares the
 # ict-rs checkout's target dir so a warm ict-rs build is reused.
 #
-#   ICT_RS_SRC       ict-rs workspace (default ~/abstract/terp-core/crates/ict-rs)
+#   ICT_RS_SRC       ict-rs workspace (required; no default checkout)
 #   SEZS_E2E_CACHE   generated manifest dir (default ~/.cache/sezs-e2e)
 #   ICT_CHAIN_TARGET target dir (default $ICT_RS_SRC/target)
 set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-ict="${ICT_RS_SRC:-$HOME/abstract/terp-core/crates/ict-rs}"
+# No default checkout. ~/abstract/terp-core is release/v6.5.0 and its
+# nested ict-rs is not the pq image. Set ICT_RS_SRC to the pinned tree.
+ict="${ICT_RS_SRC:-}"
+if [ -z "$ict" ]; then
+  echo "ict-chain-build: set ICT_RS_SRC. There is no pinned ict-rs checkout yet." >&2
+  exit 1
+fi
 cache="${SEZS_E2E_CACHE:-$HOME/.cache/sezs-e2e}/ict-chain"
 target="${ICT_CHAIN_TARGET:-$ict/target}"
 
 [ -f "$ict/Cargo.toml" ] && [ -d "$ict/ict-rs-cw-orch" ] || {
   echo "ict-chain-build: no ict-rs workspace at $ict (set ICT_RS_SRC)" >&2; exit 1; }
+if [ -n "$(git -C "$ict" status --porcelain --untracked-files=no)" ]; then
+  echo "ict-chain-build: $ict has tracked changes. Not compiling them." >&2
+  exit 1
+fi
 ict=$(cd "$ict" && pwd)
 mkdir -p "$cache"
 

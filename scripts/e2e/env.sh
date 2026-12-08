@@ -86,10 +86,27 @@ record_pid() { echo "$1 $2 ${3:-}" >>"$ROOT/run/pids"; }
 
 terpd_bin() {
   local c
-  for c in "${SEZS_V2_TERPD:-}" "${TERPD:-}" "$HOME/abstract/terp-core/build/terpd" "$(command -v terpd 2>/dev/null || true)"; do
+  for c in "${SEZS_V2_TERPD:-}" "${TERPD:-}" "$(command -v terpd 2>/dev/null || true)"; do
     [ -n "$c" ] && [ -x "$c" ] && { printf '%s\n' "$c"; return 0; }
   done
   return 1
+}
+
+# ---------------------------------------------------------------------------
+load_pipeline() {
+  local envf="$repo/build/out/pipeline.env"
+  [ -f "$envf" ] || die "no $envf. Run just pipeline. e2e does not invent artifact paths."
+  # shellcheck disable=SC1090
+  source "$envf"
+  local image="${TERP_IMAGE_REPO:?}:${TERP_IMAGE_VERSION:?}"
+  local got
+  got=$(docker image inspect --format '{{.Id}}' "$image")
+  [ "$got" = "${TERP_IMAGE_DIGEST:?}" ] || die "$image id $got != pin $TERP_IMAGE_DIGEST"
+  [ -x "${SEZS_SERVER_BIN:?}" ] || die "pipeline sezs-server missing: $SEZS_SERVER_BIN"
+  [ -x "${SEZS_ORCH_DEPLOY_BIN:?}" ] || die "pipeline sezs-orch-deploy missing: $SEZS_ORCH_DEPLOY_BIN"
+  [ -f "${SEZS_CONTRACT_ARTIFACTS:?}/cw_event_manifold.wasm" ] || die "pipeline wasm missing"
+  [ -x "${SEZS_ZEC_BIN_DIR:?}/sezs-zec-watcher" ] || die "pipeline watcher missing"
+  [ -x "${SEZS_ZEC_BIN_DIR}/sezs-zec-regtest-wallet" ] || die "pipeline regtest wallet missing"
 }
 
 # ---------------------------------------------------------------------------
@@ -98,6 +115,7 @@ do_up() {
   if r=$(current_root 2>/dev/null); then
     die "an env is already up at $r (run: scripts/e2e/env.sh down)"
   fi
+  load_pipeline
   local t_start; t_start=$(now)
   local id; id="$(date +%Y%m%d%H%M%S)-$(python3 -c 'import secrets; print(secrets.token_hex(3))')"
   ROOT="${TMPDIR:-/tmp}"; ROOT="${ROOT%/}/sezs-e2e-$id"
@@ -151,8 +169,7 @@ PY
   fi
   [ -x "$ICT_BIN" ] || die "no sezs-ict-chain binary at $ICT_BIN"
   local t_chain; t_chain=$(now)
-  local arch; arch=$(uname -m); [ "$arch" = x86_64 ] && arch=amd64
-  TERP_IMAGE_REPO="${TERP_IMAGE_REPO:-terp-core}" TERP_IMAGE_VERSION="${TERP_IMAGE_VERSION:-local-$arch}" \
+  TERP_IMAGE_REPO="$TERP_IMAGE_REPO" TERP_IMAGE_VERSION="$TERP_IMAGE_VERSION" \
   SEZS_E2E_ID="$id" SEZS_E2E_GENESIS_ADDRS="$addrs" SEZS_E2E_BRIDGE_MNEMONIC_FILE="$KEYS/curator.mnemonic" \
     nohup "$ICT_BIN" --out "$ROOT/chain.json" --stop-file "$ROOT/run/chain.stop" >"$ROOT/logs/chain.log" 2>&1 &
   record_pid chain $! ""

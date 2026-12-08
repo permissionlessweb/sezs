@@ -65,6 +65,9 @@ apps/sezs/logs/
 # Local rust build products
 **/target/
 
+# just pipeline outputs. The pin file is build/pins.
+build/out/
+
 # Circuit/params may be large but are source artifacts; do not ignore
 # contracts/**/artifacts/*.wasm is reproducible from source
 
