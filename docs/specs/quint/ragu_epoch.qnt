@@ -12,12 +12,15 @@
 // Byte constants are pasted from the 2026-12-05 bench file and from the
 // measured on-chain envelope (6346). 65536 is not a measured cap.
 //
-// AustinFlow (below) is the 2026-12-08 13:28 door path on one backend.
+// AustinFlow (below) is the 2026-12-08 door path on one backend.
 // `admit` checks an issued usher signature, the chain set, and the backend
 // pool, and inserts, in one action. The signature binds usher, ticket, event,
 // and body. `pool` is the durable set: `restart` does not delete it. There
-// is no wipe that forgets an admission. Actions are serial. This does not
-// prove compare-and-set, two backends, or Bonsai. Id 2 is not a real ticket.
+// is no wipe that forgets an admission. `commitEpoch` advances `root`.
+// The guest proof on this path is the depth-10 Flock circuit. Ragu and
+// Halo2 are not that path. This file does not run a verifier.
+// Actions are serial. This does not prove compare-and-set, two backends,
+// Bonsai, or zero knowledge. Id 2 is not a real ticket.
 // `EVENT_KEY` is the key print designated. `SECRET_ONLY` holds a ticket
 // secret and nothing else. Neither is an usher.
 module ragu_epoch {
@@ -174,6 +177,7 @@ module ragu_epoch {
   var doors: List[Claim]
   var issued: Set[Issued]
   var consent: Set[Consent]
+  var root: int
 
   def onChain: Set[int] = chain.union(mempool)
   def live: Set[int] = onChain.union(pool)
@@ -195,6 +199,9 @@ module ragu_epoch {
   val secretIsNotConsent: bool =
     consent.forall(c => c.signer == EVENT_KEY)
 
+  val rootTracksChain: bool =
+    (root == 0) iff (chain == Set())
+
   def take(acc: List[Claim], c: Claim): List[Claim] =
     if (length(acc.select(a => a.id == c.id)) > 0) acc
     else if (not(c.usher.in(USHERS))) acc
@@ -213,6 +220,7 @@ module ragu_epoch {
     doors' = [],
     issued' = Set(),
     consent' = Set(),
+    root' = 0,
   }
 
   action sign(usher: int, id: int, event: int, body: int): bool = all {
@@ -223,6 +231,7 @@ module ragu_epoch {
     chain' = chain,
     doors' = doors,
     consent' = consent,
+    root' = root,
   }
 
   // One step. A claim that fails the signature, the usher set, or the
@@ -237,6 +246,7 @@ module ragu_epoch {
       chain' = chain,
       issued' = issued,
       consent' = consent,
+      root' = root,
     }
   }
 
@@ -249,6 +259,7 @@ module ragu_epoch {
     doors' = doors,
     issued' = issued,
     consent' = consent,
+    root' = root,
   }
 
   action commitEpoch: bool = all {
@@ -259,6 +270,7 @@ module ragu_epoch {
     doors' = doors,
     issued' = issued,
     consent' = consent,
+    root' = root + 1,
   }
 
   // The pool is the durable set. Restart deletes nothing.
@@ -270,6 +282,7 @@ module ragu_epoch {
     doors' = doors,
     issued' = issued,
     consent' = consent,
+    root' = root,
   }
 
   action signConsent(who: int, id: int): bool = all {
@@ -281,6 +294,7 @@ module ragu_epoch {
     chain' = chain,
     doors' = doors,
     issued' = issued,
+    root' = root,
   }
 
   action stepAustin: bool =
@@ -415,4 +429,11 @@ module ragu_epoch {
   run eventKeyCanSignTest = initAustin
     .then(signConsent(EVENT_KEY, 1))
     .expect(secretIsNotConsent and size(consent) == 1)
+
+  run rootAdvancesWhenTheEpochCommitsTest = initAustin
+    .then(sign(10, 1, EVENT, 1))
+    .then(admit([{ usher: 10, id: 1, body: 1 }]))
+    .then(postEpoch)
+    .then(commitEpoch)
+    .expect(root == 1 and 1.in(chain) and rootTracksChain and signatureVerified)
 }
