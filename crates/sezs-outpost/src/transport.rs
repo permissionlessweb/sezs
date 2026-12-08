@@ -31,6 +31,8 @@ impl PublicDevice {
 
 /// Radio operations the desk can call. Test injection is not part of this
 /// trait. A GATT central and the in-memory test double both implement it.
+/// Reassembled scan batches go to [`crate::batch::Desk`] via
+/// [`crate::batch::ScanIngress`], not here.
 pub trait Transport: Send {
     fn kind(&self) -> &'static str;
     fn blocked_reason(&self) -> Option<String>;

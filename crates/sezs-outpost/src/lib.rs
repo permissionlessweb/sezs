@@ -5,6 +5,7 @@
 //! tests. A missing adapter stays `radio_blocked` and does not invent
 //! devices. Replaces `apps/sezs/dev/ble-helper`.
 
+pub mod batch;
 pub mod gatt;
 #[cfg(feature = "gatt")]
 pub mod gatt_session;
@@ -22,5 +23,9 @@ pub use messages::{
     CAP_SCAN_TICKET, CONSUME_DEVICE_DOMAIN, FRAME_DOMAIN, GRANT_DOMAIN, USHER_REG_DOMAIN,
 };
 pub use store::GrantStore;
+pub use batch::{
+    Admit, Desk, Fail, Ingress, Scan, ScanBody, ScanIngress, PROOF_BATCH_LEN, PROOF_LEN,
+    SCAN_CONTEXT, SECRET_BATCH_LEN,
+};
 pub use transport::{DoorTransport, InMemoryTestTransport, PublicDevice, Transport};
 pub use verify::{verify_device_chain, BleError, OpenRoles, RoleChecks};

@@ -1,0 +1,72 @@
+{
+  "generatedAt": "2026-12-08T07:39:34.442Z",
+  "label": "simulation",
+  "engine": {
+    "maxPayloadBytes": 115872,
+    "maxFragmentsPerTransfer": 256,
+    "interFragmentMs": 20,
+    "span": "(fragments - 1) * 20 across every piece, with no extra gap between pieces",
+    "attWrites": "ceil(payload / 20). Default ATT size. Not an engine run and not a radio run."
+  },
+  "proofBytes": 116547,
+  "proofSource": "circuits/docs/bench/ligerito-tree.json proof_bytes, depth 10",
+  "lengthsFrom": "crates/sezs-outpost batch tests SECRET_BATCH_LEN and PROOF_BATCH_LEN",
+  "radio": {
+    "measured": false,
+    "controller": "BCM_4387",
+    "state": "Off",
+    "address": null,
+    "discoverable": "Off"
+  },
+  "zpqVerify": false,
+  "mobileProvingMs": null,
+  "rows": [
+    {
+      "name": "one-secret",
+      "pieceFragments": [
+        18
+      ],
+      "label": "simulation",
+      "scans": 1,
+      "payloadBytes": 7953,
+      "pieces": 1,
+      "fragments": 18,
+      "interFragmentMs": 20,
+      "simulatedSpanMs": 340,
+      "scansPerSimMinute": 176.47058823529412,
+      "attWritesAt20": 398
+    },
+    {
+      "name": "one-proof",
+      "pieceFragments": [
+        256,
+        20
+      ],
+      "label": "simulation",
+      "scans": 1,
+      "payloadBytes": 124592,
+      "pieces": 2,
+      "fragments": 276,
+      "interFragmentMs": 20,
+      "simulatedSpanMs": 5500,
+      "scansPerSimMinute": 10.909090909090908,
+      "attWritesAt20": 6230
+    },
+    {
+      "name": "one-proof-plus-four-secrets",
+      "pieceFragments": [
+        256,
+        90
+      ],
+      "label": "simulation",
+      "scans": 5,
+      "payloadBytes": 156388,
+      "pieces": 2,
+      "fragments": 346,
+      "interFragmentMs": 20,
+      "simulatedSpanMs": 6900,
+      "scansPerSimMinute": 43.47826086956522,
+      "attWritesAt20": 7820
+    }
+  ]
+}
