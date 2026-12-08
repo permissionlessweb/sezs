@@ -676,6 +676,8 @@ html[data-blur="always"]{--depth:1;}
 
 
 /* Tight admin holders stack */
+.ops-lanes{justify-content:flex-start;}
+.payroll-table tr[data-selected='1'] td{box-shadow:inset 2px 0 0 var(--core);}
 .admin-stack{margin-top:.25rem;}
 .admin-stack .mv{padding:.8rem 0 .05rem;}
 .admin-stack .mv-title{font-size:clamp(1.15rem,2.2vw,1.5rem);margin:.08rem 0 .12rem;}

@@ -19,6 +19,7 @@ import { DoorCashAppQr } from '../src/event/DoorCashAppQr'
 import { UsherChat } from '../src/event/UsherChat'
 import { ParticipantsPanel } from '../src/frost/ParticipantsPanel'
 import { AuctionDesk } from '../src/auction/AuctionDesk'
+import { OpsBoard } from '../src/ops/OpsBoard'
 import { UsherBlePanel } from '../src/ble/UsherBlePanel'
 import { AdminGroupKey } from '../src/frost/AdminGroupKey'
 
@@ -42,14 +43,14 @@ const Admin = () => {
   const [job, setJob] = useState<InboxJob | null>(null)
   const [txid, setTxid] = useState('')
   const [busy, setBusy] = useState(false)
-  const [tab, setTab] = useState<'holders' | 'participants' | 'phones' | 'auctions'>('holders')
+  const [tab, setTab] = useState<'holders' | 'participants' | 'phones' | 'auctions' | 'ops'>('holders')
   const [inboxLive, setInboxLive] = useState<boolean | null>(null)
   const [rotateContract, setRotateContract] = useState<string | null>(null)
 
   useEffect(() => {
     if (typeof window !== 'undefined') {
       const t = new URLSearchParams(window.location.search).get('tab')
-      if (t === 'phones' || t === 'participants' || t === 'holders' || t === 'auctions') setTab(t)
+      if (t === 'phones' || t === 'participants' || t === 'holders' || t === 'auctions' || t === 'ops') setTab(t)
     }
   }, [])
 
@@ -217,7 +218,7 @@ const Admin = () => {
   }
 
   const kicker =
-    gate !== 'ok' ? 'Admin' : tab === 'phones' ? 'Phones' : tab === 'participants' ? 'Participants' : tab === 'auctions' ? 'Auctions' : 'Holders'
+    gate !== 'ok' ? 'Admin' : tab === 'phones' ? 'Phones' : tab === 'participants' ? 'Participants' : tab === 'auctions' ? 'Auctions' : tab === 'ops' ? 'Ops' : 'Holders'
 
   return (
     <Frame title="Admin · The event" shape="tetra" core={[0.5, 0.3]}>
@@ -285,6 +286,15 @@ const Admin = () => {
             >
               Auctions
             </button>
+            <button
+              className={tab === 'ops' ? 'pix-btn' : 'pix-btn ghost'}
+              type="button"
+              role="tab"
+              aria-selected={tab === 'ops'}
+              onClick={() => setTab('ops')}
+            >
+              Ops
+            </button>
           </div>
 
           {tab === 'phones' ? (
@@ -295,6 +305,8 @@ const Admin = () => {
             <ParticipantsPanel eventId={ev.data?.event.id} />
           ) : tab === 'auctions' ? (
             <AuctionDesk eventId={ev.data?.event.id} />
+          ) : tab === 'ops' ? (
+            <OpsBoard />
           ) : (
             <div className="admin-stack">
               <Movement n={1} title="Group key">
