@@ -1,0 +1,32 @@
+{
+  "schema": "sezs.stack/1",
+  "secrets": {
+    "session": {"source": "file"},
+    "ufvk": {"source": "file"},
+    "watcher-token": {"source": "ephemeral"}
+  },
+  "services": {
+    "server": {"kind": "server"},
+    "watcher": {"kind": "watcher"},
+    "outpost": {"kind": "outpost"},
+    "mail-usher": {"kind": "mail", "role": "usher"},
+    "mail-guest": {"kind": "mail", "role": "guest"},
+    "terp": {"kind": "terp"},
+    "zakurad": {"kind": "regtest", "bin": "zakurad"},
+    "lightwalletd": {"kind": "regtest", "bin": "lightwalletd"}
+  },
+  "profiles": {
+    "local": {
+      "apply": true,
+      "services": ["mail-usher", "mail-guest", "server", "watcher"]
+    },
+    "groot2": {
+      "apply": false,
+      "services": ["server", "outpost"]
+    },
+    "hosted": {
+      "apply": false,
+      "services": ["server", "watcher"]
+    }
+  }
+}

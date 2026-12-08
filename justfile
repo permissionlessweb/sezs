@@ -36,6 +36,7 @@ help:
     @echo "  just deploy-local event-roles event-curate e2e"
     @echo "  just circuits           rebuild ticket circuit artifacts"
     @echo "  just pipeline           bins, wasm, and circuits for e2e"
+    @echo "  just stack-check        check deploy/stack.json (does not start it)"
     @echo "  just circuits-bench     bench circuit variants -> circuits/docs/bench-results.md"
     @echo "  just deps-patch-local   requires SEZS_CRATES_ROOT; do not commit"
 
@@ -343,6 +344,10 @@ e2e-down:
 # sezs-ict-chain stays outside this recipe until ICT_RS_SRC is pinned.
 pipeline:
     bash "{{root}}/scripts/build/pipeline.sh"
+
+# Closed check of the one stack manifest. Does not start a container.
+stack-check:
+    python3 "{{root}}/deploy/stackcheck.py"
 
 e2e-env:
     bash "{{root}}/scripts/e2e/env.sh" all
