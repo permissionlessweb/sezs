@@ -518,6 +518,7 @@ specs-quint:
     quint test --match 'AdmitsOnce|AdmitFails|ClearsValid|RefundFails|CannotIssue|CannotForge|IssuesUsher|doorHappy|DoubleConsume' docs/specs/quint/usher_authority.qnt
     quint test --match 'AdmitsOnce|AdmitFails|ClearsValid|RefundFails|CannotIssue|CannotForge|IssuesUsher|doorHappy|DoubleConsume' docs/specs/quint/door_consume.qnt
     quint test docs/specs/quint/ragu_epoch.qnt
+    quint run docs/specs/quint/ragu_epoch.qnt --init=initAustin --step=stepAustin --invariants noDoubleAdmission noValidDropped noBadPosted --max-steps=30
     quint test docs/specs/quint/auction_lifecycle.qnt
     quint test docs/specs/quint/spend_request.qnt
     quint test docs/specs/quint/escrow_keys.qnt
