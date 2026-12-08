@@ -22,6 +22,7 @@
     "e2e:shots-v9": "node e2e/shots-v9.mjs",
     "e2e:shots-v10": "node e2e/shots-v10.mjs",
     "test:payroll": "node --test dev/splash/live-roles.test.mjs dev/splash/chain-payouts.test.mjs dev/splash/chain-watchers.test.mjs src/auth/roles.test.mjs src/pay/bech32.test.mjs src/frost/zafu-cipher.test.mjs src/frost/xeddsa.test.mjs src/frost/zafu-addresses.test.mjs",
+    "test:ops": "node --experimental-strip-types --test src/ops/board.test.ts",
     "e2e:shots-payroll": "node e2e/shots-payroll.mjs",
     "test:local-env": "node --test e2e/local-env.e2e.mjs",
     "e2e:shots-local-env": "node e2e/shots-local-env.mjs",
