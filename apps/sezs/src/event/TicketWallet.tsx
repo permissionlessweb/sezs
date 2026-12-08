@@ -7,25 +7,12 @@ import {
   writeStore,
   type TicketRecord,
 } from '../ticket'
-import { encodeGuestQr, parseGuestQr } from '../ticket/v2/guest-qr.mjs'
 import { fromHex } from '../ticket'
 import { decodeInner, encodeInner, innerPayload, publicEnvelope } from '../zafu/envelope.mjs'
 import { createLabZidProvider, labEncryptFor } from '../zafu/lab-provider.mjs'
 import { RevealTicketQr } from './RevealTicketQr'
 import { apiUrl } from '../api/base.ts'
-
-const compactQrOf = (t: TicketRecord) => {
-  try {
-    if (t.qr && parseGuestQr(t.qr).ok && String(t.qr).startsWith('sezs3')) return t.qr
-    return encodeGuestQr({ secret: fromHex(t.secretHex), sku: t.sku, eventId: t.eventId })
-  } catch {
-    return t.qr
-  }
-}
-
-const shortId = (t: TicketRecord) => (t.commitmentHex || '').slice(0, 8)
-const statusOf = (t: TicketRecord) =>
-  t.status === 'consumed' || t.status === 'transferred' || t.status === 'refunded' ? t.status : 'unused'
+import { compactQrOf, ticketShortId as shortId, ticketStatusOf as statusOf } from './ticketQr'
 
 const STATUSES = ['unused', 'consumed', 'transferred', 'refunded'] as const
 const usd = (c: number) => `$${(c / 100).toFixed(2)}`

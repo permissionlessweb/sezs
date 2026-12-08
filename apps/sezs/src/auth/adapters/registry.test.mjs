@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 
-import { adapterById, listWalletAdapters, registerWalletAdapter } from './registry.ts'
+import { GAINS, NEEDS, adapterById, listWalletAdapters, markOf, registerWalletAdapter } from './registry.ts'
 
 test('sign-in adapter registry lists built-in wallets in order and has no Keplr', () => {
   const prev = process.env.NEXT_PUBLIC_SEZS_HIDE_EMAIL
@@ -81,4 +81,27 @@ test('on mobile the passkey sign-in is offered as "Passkey"; Zafu and the browse
     ['zafu', 'zafu-passkey', 'ephemeral'],
   )
   assert.equal(desktop.find((a) => a.id === 'zafu-passkey')?.title, 'Zafu passkey')
+})
+
+test('built-in adapters carry an end-user profile for the compare view', () => {
+  const prev = process.env.NEXT_PUBLIC_SEZS_HIDE_EMAIL
+  delete process.env.NEXT_PUBLIC_SEZS_HIDE_EMAIL
+  try {
+    for (const id of ['zafu', 'zafu-passkey', 'ephemeral', 'email']) {
+      const p = adapterById(id)?.profile
+      assert.ok(p, `${id} has a profile`)
+      assert.equal(markOf(p, 'signin'), 'yes')
+      assert.ok(p.needs.length > 0)
+      assert.ok(p.kept && p.sees)
+      for (const n of p.needs) assert.ok(NEEDS.some((x) => x.id === n))
+    }
+    assert.ok(adapterById('ephemeral')?.profile?.needs.includes('prf'))
+    assert.equal(markOf(adapterById('ephemeral')?.profile, 'account'), 'yes')
+    assert.equal(markOf(adapterById('zafu-passkey')?.profile, 'account'), 'no')
+    assert.equal(markOf(undefined, 'account'), 'no')
+    assert.deepEqual(GAINS.map((g) => g.id), ['signin', 'account', 'devices'])
+  } finally {
+    if (prev === undefined) delete process.env.NEXT_PUBLIC_SEZS_HIDE_EMAIL
+    else process.env.NEXT_PUBLIC_SEZS_HIDE_EMAIL = prev
+  }
 })

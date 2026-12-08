@@ -5,6 +5,41 @@ export type AdapterId = BuiltinAdapterId | (string & {})
 
 export type WalletFact = { label: string; value: string }
 
+/** What a person gets from a sign-in option. */
+export type GainId = 'signin' | 'account' | 'devices'
+/** What a person needs to have on hand. */
+export type NeedId = 'zafu' | 'passkey' | 'prf' | 'inbox'
+/** yes, partly (depends on the wallet or passkey manager), or no. */
+export type Mark = 'yes' | 'part' | 'no'
+
+/**
+ * End-user view of an option: what you get, what you need, where the key
+ * lives, and what the event server sees. Drives the compare view; no prose.
+ */
+export type WalletProfile = {
+  gets: Partial<Record<GainId, Mark>>
+  needs: NeedId[]
+  /** Where the secret lives. Short, shown in a narrow column. */
+  kept: string
+  /** What the event server learns at sign-in. */
+  sees: string
+}
+
+export const GAINS: { id: GainId; label: string }[] = [
+  { id: 'signin', label: 'Sign in' },
+  { id: 'account', label: 'Terp account' },
+  { id: 'devices', label: 'Other devices' },
+]
+
+export const NEEDS: { id: NeedId; label: string }[] = [
+  { id: 'zafu', label: 'Zafu' },
+  { id: 'passkey', label: 'Passkey' },
+  { id: 'prf', label: 'PRF passkey' },
+  { id: 'inbox', label: 'Email inbox' },
+]
+
+export const markOf = (p: WalletProfile | undefined, id: GainId): Mark => p?.gets[id] || 'no'
+
 export type WalletAdapter = {
   id: AdapterId
   title: string
@@ -14,6 +49,8 @@ export type WalletAdapter = {
   docs: string
   official?: string
   facts: WalletFact[]
+  /** End-user profile for the info and compare views. */
+  profile?: WalletProfile
   walletKind: WalletKind
   available?: () => boolean
   /** Hide this option when WebAuthn PRF is known to be unavailable in this browser. */
@@ -42,6 +79,12 @@ const builtin = (): WalletAdapter[] => [
     walletKind: 'zid',
     // Zafu is a browser extension; mobile browsers can't run it.
     desktopOnly: true,
+    profile: {
+      gets: { signin: 'yes', account: 'part', devices: 'yes' },
+      needs: ['zafu'],
+      kept: 'Zafu',
+      sees: 'ZID public key',
+    },
     facts: [
       { label: 'What', value: 'Log in with Zafu (ZID)' },
       { label: 'Identity', value: 'site-scoped ed25519 ZID' },
@@ -58,6 +101,12 @@ const builtin = (): WalletAdapter[] => [
     walletKind: 'passkey',
     // On a phone this is simply the passkey sign-in (Face ID, fingerprint, or a passkey manager).
     mobileTitle: 'Passkey',
+    profile: {
+      gets: { signin: 'yes', account: 'no', devices: 'part' },
+      needs: ['passkey'],
+      kept: 'Passkey manager',
+      sees: 'Passkey public key',
+    },
     facts: [
       { label: 'What', value: 'Passkey session sign-in' },
       { label: 'Identity', value: 'P-256 WebAuthn passkey' },
@@ -75,6 +124,12 @@ const builtin = (): WalletAdapter[] => [
     requiresPrf: true,
     // The browser-key passkey; phones get the plain passkey sign-in instead.
     desktopOnly: true,
+    profile: {
+      gets: { signin: 'yes', account: 'yes', devices: 'no' },
+      needs: ['passkey', 'prf'],
+      kept: 'Passkey + this browser',
+      sees: 'Public keys',
+    },
     facts: [
       { label: 'What', value: 'Page-local browser key' },
       { label: 'Identity', value: 'P-256 passkey, browser key sealed with WebAuthn PRF' },
@@ -90,6 +145,12 @@ const builtin = (): WalletAdapter[] => [
     blurb: 'Mobile-friendly',
     docs: '/guides/general/wallets/',
     walletKind: 'email',
+    profile: {
+      gets: { signin: 'yes', account: 'no', devices: 'yes' },
+      needs: ['inbox'],
+      kept: 'Your inbox',
+      sees: 'Email address',
+    },
     facts: [
       { label: 'What', value: 'Email sign-in (magic link or code)' },
       { label: 'Identity', value: 'Verified mailbox, bindable to a passkey or ZID' },
