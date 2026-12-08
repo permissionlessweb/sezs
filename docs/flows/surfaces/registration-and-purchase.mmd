@@ -21,7 +21,7 @@ flowchart TB
     Checkout --> MakeReq["Select Make a ZEC request for Zafu"]:::web
     MakeReq --> ZipQr["TicketQr ZIP-321 payment request"]:::web
     ZipQr --> OpenZafu["Select Open in Zafu"]:::wallet
-    ZipQr --> ScanWallet["Scan the request in Zashi or Ywallet"]:::wallet
+    ZipQr --> ScanWallet["Scan the request in Zodl or Zkool"]:::wallet
     OpenZafu --> ConfirmPay["Confirm payment in the wallet"]:::wallet
     ScanWallet --> ConfirmPay
     ConfirmPay --> CheckPay["Select Check for payment"]:::web

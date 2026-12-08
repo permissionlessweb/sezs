@@ -118,7 +118,7 @@ steps:
   producer_note: null
 - id: install-03
   status: gap
-  narration_ste: On your phone, install a ZIP-321 wallet from its own site. Zashi or Ywallet both work.
+  narration_ste: On your phone, install a ZIP-321 wallet from its own site. Zodl or Zkool both work.
   on_screen_action: Off-site ZIP-321 wallet install (no in-app surface)
   trail_step: trails/install.trail.yaml#install-03
   expected_ui:
@@ -128,7 +128,7 @@ steps:
   video_slots:
   - id: install-03-wallet
     type: mobile-wallet-capture
-    source_app: zashi-or-ywallet
+    source_app: zodl-or-zkool
     source_device: phone
     duration_seconds: 5.0
     path: docs/guides/shots/install/install-03-wallet.png
@@ -136,7 +136,7 @@ steps:
     capture_checklist:
     - Capture the installed wallet home after setup, with balances hidden if needed.
     - Do not capture seed words or spending keys.
-    - 'Name the wallet in the filename: zashi or ywallet.'
+    - 'Name the wallet in the filename: zodl or zkool.'
   transitions: []
   estimated_speech_seconds: 6.9
   word_count: 16
@@ -144,7 +144,7 @@ steps:
     tts_path: docs/guides/narration/audio/install/tts/install-03.aiff
     human_path: docs/guides/narration/audio/install/human/install-03.wav
     take: null
-  gap: There is no in-app installer for Zashi or Ywallet. These wallets are used later to pay a ZIP-321
+  gap: There is no in-app installer for Zodl or Zkool. These wallets are used later to pay a ZIP-321
     request.
   role: step
   flow_node: ZipInstall

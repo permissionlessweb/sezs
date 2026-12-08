@@ -19,10 +19,10 @@ Install the Zafu extension from the wallet's own site. Speak-Ez Sessions doesn't
 
 ## install-03  (step)
 
-On your phone, install a ZIP-321 wallet from its own site. Zashi or Ywallet both work.
+On your phone, install a ZIP-321 wallet from its own site. Zodl or Zkool both work.
 
 *On screen:* Off-site ZIP-321 wallet install (no in-app surface)
-*Gap:* There is no in-app installer for Zashi or Ywallet. These wallets are used later to pay a ZIP-321 request.
+*Gap:* There is no in-app installer for Zodl or Zkool. These wallets are used later to pay a ZIP-321 request.
 
 ## install-04  (step)
 

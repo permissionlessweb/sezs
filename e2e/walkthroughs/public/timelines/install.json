@@ -53,7 +53,7 @@
       "startFrame": 395,
       "durationInFrames": 223,
       "title": "Initial installations",
-      "subtitle": "On your phone, install a ZIP-321 wallet from its own site. Zashi or Ywallet both work.",
+      "subtitle": "On your phone, install a ZIP-321 wallet from its own site. Zodl or Zkool both work.",
       "action": "Off-site ZIP-321 wallet install (no in-app surface)",
       "flowNode": "ZipInstall",
       "layout": "placeholder",
@@ -62,7 +62,7 @@
       "audioSrc": "audio-cache/install/install-03.wav",
       "callout": "Off-site ZIP-321 wallet install (no in-app surface)",
       "placeholderLabel": "install · install-03",
-      "gap": "There is no in-app installer for Zashi or Ywallet. These wallets are used later to pay a ZIP-321 request."
+      "gap": "There is no in-app installer for Zodl or Zkool. These wallets are used later to pay a ZIP-321 request."
     },
     {
       "id": "install-04",

@@ -40,7 +40,7 @@ The page shows a Destination and a Memo. That memo is what carries your ticket, 
 
 ## purchase-06  (step)
 
-Open the request in Zafu, or scan it with Zashi or Ywallet. Confirm the payment in that wallet.
+Open the request in Zafu, or scan it with Zodl or Zkool. Confirm the payment in that wallet.
 
 *On screen:* Open in Zafu, or scan the ZIP-321 request
 *Route:* `/tickets`

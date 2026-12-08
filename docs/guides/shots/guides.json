@@ -61,7 +61,7 @@
         "id": "install-03",
         "role": "step",
         "status": "gap",
-        "text": "We install a ZIP-321 wallet on the phone, such as Zashi or Ywallet. This app does not include a phone-wallet installer."
+        "text": "We install a ZIP-321 wallet on the phone, such as Zodl or Zkool. This app does not include a phone-wallet installer."
       },
       {
         "id": "install-04",
@@ -187,7 +187,7 @@
         "id": "purchase-06",
         "role": "step",
         "status": "complete",
-        "text": "We open the request in Zafu. We can also scan the request with a ZIP-321 wallet such as Zashi or Ywallet. We confirm the payment in that wallet."
+        "text": "We open the request in Zafu. We can also scan the request with a ZIP-321 wallet such as Zodl or Zkool. We confirm the payment in that wallet."
       },
       {
         "id": "purchase-07",
