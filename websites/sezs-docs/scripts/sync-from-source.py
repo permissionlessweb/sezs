@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -408,6 +409,45 @@ def load_guides() -> list[dict]:
     return guides
 
 
+def probe_video(path: Path) -> tuple[int, int]:
+    """Pixel size of the first video stream. (0, 0) when ffprobe cannot read it."""
+    proc = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height",
+            "-of",
+            "csv=p=0",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    parts = proc.stdout.strip().split(",") if proc.returncode == 0 else []
+    if len(parts) < 2:
+        return (0, 0)
+    try:
+        return (int(parts[0]), int(parts[1]))
+    except ValueError:
+        return (0, 0)
+
+
+def extract_poster(video: Path, dest: Path) -> bool:
+    """Write the first decoded frame so the poster and the film share one ratio."""
+    proc = subprocess.run(
+        ["ffmpeg", "-y", "-i", str(video), "-frames:v", "1", str(dest)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc.returncode == 0 and dest.is_file() and dest.stat().st_size > 0
+
+
 def stage_media(guide: dict) -> dict:
     """Copy this guide's rendered media into the site's public tree.
 
@@ -418,12 +458,17 @@ def stage_media(guide: dict) -> dict:
     gid = guide["id"]
     out = MEDIA_OUT / gid
     out.mkdir(parents=True, exist_ok=True)
-    media = {"video": None, "trail": None, "stills": {}}
+    media = {"video": None, "poster": None, "width": 0, "height": 0, "trail": None, "stills": {}}
 
     render = RENDERS / f"{gid}.mp4"
     if render.is_file() and render.stat().st_size > 0:
-        shutil.copyfile(render, out / f"{gid}.mp4")
+        staged = out / f"{gid}.mp4"
+        shutil.copyfile(render, staged)
         media["video"] = f"{MEDIA_URL}/{gid}/{gid}.mp4"
+        media["width"], media["height"] = probe_video(staged)
+        poster = out / f"{gid}-poster.png"
+        if extract_poster(staged, poster):
+            media["poster"] = f"{MEDIA_URL}/{gid}/{gid}-poster.png"
 
     trail = TRAILS / gid / "trail.yaml"
     if trail.is_file():
@@ -542,7 +587,7 @@ def write_walkthrough_pages(guides: list[dict]) -> list[tuple[str, str]]:
         if intro_text:
             body += f"{mdx_safe(intro_text)}\n\n"
         if media["video"]:
-            poster = next(
+            poster = media.get("poster") or next(
                 (
                     shot["src"]
                     for shots in media["stills"].values()
@@ -550,10 +595,16 @@ def write_walkthrough_pages(guides: list[dict]) -> list[tuple[str, str]]:
                 ),
                 None,
             )
+            width = int(media.get("width") or 0)
+            height = int(media.get("height") or 0)
+            extra = ""
+            if width and height:
+                orientation = "portrait" if height > width else "landscape"
+                extra = f' width="{width}" height="{height}" data-orientation="{orientation}"'
             poster_attr = f' poster="{poster}"' if poster else ""
             body += (
                 '<div className="sezs-guide-media">\n'
-                f'<video controls playsInline preload="metadata" src="{media["video"]}"{poster_attr}></video>\n'
+                f'<video controls playsInline preload="metadata" src="{media["video"]}"{poster_attr}{extra}></video>\n'
                 "</div>\n\n"
             )
         else:
