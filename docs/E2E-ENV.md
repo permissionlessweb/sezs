@@ -149,6 +149,20 @@ port listeners, and sends SIGTERM to the chain binary. It then removes every con
 - `test` about 37 s, including 4 more real payments. `record` (3 scenarios × 2 viewports) about 40 s.
 - First run only: the ticket wasm (about 50 s) and the Postfix image (about 10 s).
 
+## Circuit consume (`SEZS_E2E_CIRCUIT=1`, `just e2e-circuit`)
+
+`up` uploads `sezs_consume_v2` (`MsgStoreCircuit`) and sets the event zkid.
+The test suite then runs `e2e/env/circuit-scenario.mjs`, which:
+
+1. Builds Poseidon commitments from fresh secrets (kept under the env root, mode 0600, never printed).
+2. Buys those tickets with shielded regtest ZEC, the same path as `tickets-purchased`.
+3. Proves one consume with the production Halo2 circuit, publishes the guest-list root under a real 2-of-3 frost-ed25519 signature (`set_guest_root_vk` + `UpdateGuestRoot`), and submits `ConsumeTicket` as the usher. The chain's zk-wasmvm verifies the proof. Gas and the tx hashes land in `<root>/circuit-report.json`.
+4. Runs Track A (Ragu usher accumulation over the same tickets, `verify_compressed`) and Track B (Ligerito consume over a BLAKE3 tree of the same secrets, native verify).
+
+Track A and Track B have no verifier host function on this chain. The report records that as `blocked` with the reason. It does not stub a verifier or invent gas. The scenario fails if the production on-chain consume fails or either native verifier rejects.
+
+The prover binary is `circuit-e2e` from the circuits worktree (`SEZS_CIRCUITS_SRC`, default `~/abstract/_worktrees/sezs-circuits`, or `SEZS_CIRCUIT_E2E_BIN`). A missing binary is a failure. Without `SEZS_E2E_CIRCUIT=1` the scenario is not part of the suite, because circuit upload itself is off.
+
 ## Known limits / remaining work
 
 - SZ-17/SZ-02 (above): the multi-admin Zigner approval flow, a FROST inbox, and real payout and refund spends.
