@@ -1,48 +1,91 @@
 {
   "session": "sezs-deploy",
   "pane": "",
-  "finished_at": "2026-12-08T07:08:14Z",
+  "finished_at": "2026-12-08T13:50:14Z",
   "worktree": "/Users/returniflost/abstract/_worktrees/sezs-deploy",
   "branch": "feat/containerize-backends",
-  "base": "711e3f2d48bd",
-  "head": "36bceb6902b4868c092d4eccf4a7f511f5c926f2",
+  "base": "476a1e79c8735eea00069b6aec93bb5c89926912",
+  "head": "7e977fdf15df0b016b1045b1b612c0f4ef935b97",
   "pushed": false,
   "prs_opened": [],
-  "stage": "spec",
-  "status": "done",
+  "stage": "impl",
+  "status": "blocked",
   "cards": ["SZ-10"],
   "commits": [
-    "36bceb6902b4868c092d4eccf4a7f511f5c926f2"
+    "7e977fdf15df0b016b1045b1b612c0f4ef935b97"
   ],
   "tests": [
+    {
+      "cmd": "python3 deploy/stackgen.py --check",
+      "cwd": ".",
+      "exit": 0,
+      "note": "10 generated files match the manifest. A one-line compose drift exits 1."
+    },
+    {
+      "cmd": "just stack-diff",
+      "cwd": ".",
+      "exit": 0,
+      "note": "Same check. scripts/build/pipeline.sh runs it before taking /tmp/sezs-build.lock."
+    },
     {
       "cmd": "python3 deploy/stackcheck.py",
       "cwd": ".",
       "exit": 0,
-      "note": "Self-test rejects a secret value, an ephemeral UFVK, a hosted apply, a started terp, a bad pin, and a bad host-bin hash. The manifest matches build/pins pqhosts.1."
+      "note": "Union still holds. Server mounts are session and watcher-token."
     },
     {
-      "cmd": "just stack-check",
+      "cmd": "bash deploy/stackup.sh groot2",
+      "cwd": ".",
+      "exit": 1,
+      "note": "apply is false"
+    },
+    {
+      "cmd": "bash deploy/stackup.sh hosted",
+      "cwd": ".",
+      "exit": 1,
+      "note": "apply is false"
+    },
+    {
+      "cmd": "bash deploy/stackup.sh local",
+      "cwd": ".",
+      "exit": 2,
+      "note": "mail-guest and mail-usher healthy. SMTP banner on 127.0.0.1:2525 started with 220 (32 bytes). Guest unpublished. Server and watcher images not built: build/out/linux ELF missing."
+    },
+    {
+      "cmd": "kubectl kustomize deploy/k8s && /tmp/kubeconform -summary -kubernetes-version 1.31.0",
       "cwd": ".",
       "exit": 0,
-      "note": "Same output as the python check."
+      "note": "6 resources, Valid 6, Invalid 0, Errors 0, Skipped 0. kubeconform v0.6.7."
+    },
+    {
+      "cmd": "provider-services sdl-to-manifest deploy/akash/hosted.sdl.yaml -o json",
+      "cwd": ".",
+      "exit": 1,
+      "note": "invalid manifest: zero global services. No expose was added. Not submitted."
     }
   ],
-  "e2e": {},
+  "e2e": {
+    "cmd": "SEZS_E2E_STACK=1 just e2e-env",
+    "note": "not run. build/out/pipeline.env is absent and build/out/linux has no arm64 ELF. just pipeline on this host emits Mach-O. The hook is scripts/e2e/env-stack.sh."
+  },
   "bench": {},
   "refused": [
     "no deploy",
     "no registry push",
+    "no provider-services tx and no send-manifest",
+    "kubectl apply was not pointed at a real cluster",
     "terp-core was not rebuilt",
     "groot2 and hosted were not started",
-    "event-runtime was not added as a service",
     "nginx was not pinned",
-    "zakurad and lightwalletd were not started"
+    "zakurad and lightwalletd were not started",
+    "no viewing key was minted"
   ],
   "open_questions": [
-    "sezs-outpost ships in backend.sh but is not a just pipeline bin",
+    "just pipeline does not emit linux arm64 ELFs at build/out/linux",
+    "sezs-outpost is still not a just pipeline bin",
     "hosted images have no registry digest",
-    "ICT_RS_SRC is still unpinned"
+    "ICT_RS_SRC is still unpinned",
+    "Akash rejects an SDL with no global expose"
   ],
-  "notes": "Deliverable 1 and the manifest schema are on 36bceb6. The generator, Dockerfiles, stack-up, and e2e against compose are not started. Plan comment is on t_ee82be93. The card stays unassigned. Nothing was pushed."
+  "notes": "Fast-forwarded onto 476a1e7, then 7e977fd. Wirth 01a255e3-ed36-7893-8e47-d5770990a7d6 and DJB 01a255e3-ed39-7c42-8171-4ce90914e9bc. Global expose removed. Bridge forward is gated. e2e against the stack did not run. request-review was not sent. The card stays unassigned. Nothing was pushed."
 }
