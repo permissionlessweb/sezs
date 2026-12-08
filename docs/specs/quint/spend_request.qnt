@@ -7,8 +7,9 @@
 //
 // Artist payment and a counted-loser refund call the auction actions. They
 // are different requests. Vendor payment never calls them. The admin 2-of-3
-// is this inbox, not the bid escrow. The escrow is the 2-of-2 in
-// escrow_keys.qnt. An uncounted refund is `refundUncounted` on the auction
+// is this inbox, not the bid escrow. The escrow is the 2-of-3 in
+// escrow_keys.qnt: the bidder holds two shares. `authorize` is the bidder's
+// book flag and is not an admin signature. An uncounted refund is `refundUncounted` on the auction
 // and is not an inbox kind.
 // Quint 0.32 executes a `run` only when its name ends in `Test`.
 module spend_request {
@@ -141,10 +142,21 @@ module spend_request {
     vendorListed' = false,
   }
 
+  // Proposing does not require the bidder flag. Sealing does.
+  def canProposePay: bool = match phase {
+    | WinnerChosen(_) => true
+    | Creating => false
+    | Open => false
+    | Bidding => false
+    | Closed => false
+    | Settled(_) => false
+    | Failed => false
+  }
+
   action proposePay: bool = all {
     stutter,
     payStatus == Absent,
-    canApprove,
+    canProposePay,
     payStatus' = Proposed,
     payApprovals' = payApprovals,
     refundStatus' = refundStatus,
@@ -367,6 +379,9 @@ module spend_request {
       closeI,
       chooseI,
       chooseFailI,
+      authorizeI,
+      leaveI(bidder),
+      lapseI,
       settleI,
       proposePay,
       approvePay(admin),
@@ -391,6 +406,40 @@ module spend_request {
   action tickI: bool = all { tick, holdInbox }
   action closeI: bool = all { close, holdInbox }
   action chooseI: bool = all { chooseWinner, holdInbox }
+  // A pay job that has not been broadcast is for the current offer only.
+  def payOpen: bool =
+    or {
+      payStatus == Proposed,
+      payStatus == Collecting,
+      payStatus == ThresholdMet,
+      payStatus == Signed,
+    }
+
+  action authorizeI: bool = all { authorize, holdInbox }
+
+  action leaveI(b: str): bool = all {
+    leave(b),
+    payStatus' = if (winnerOf == b and payOpen) Cancelled else payStatus,
+    payApprovals' = payApprovals,
+    refundStatus' = refundStatus,
+    refundApprovals' = refundApprovals,
+    refundTarget' = refundTarget,
+    vendorStatus' = vendorStatus,
+    vendorApprovals' = vendorApprovals,
+    vendorListed' = vendorListed,
+  }
+
+  action lapseI: bool = all {
+    lapse,
+    payStatus' = if (payOpen) Cancelled else payStatus,
+    payApprovals' = payApprovals,
+    refundStatus' = refundStatus,
+    refundApprovals' = refundApprovals,
+    refundTarget' = refundTarget,
+    vendorStatus' = vendorStatus,
+    vendorApprovals' = vendorApprovals,
+    vendorListed' = vendorListed,
+  }
 
   def reachedWinner: bool = match phase {
     | WinnerChosen(w) => w.payout == NotApproved
@@ -443,6 +492,7 @@ module spend_request {
       .then(tickI)
       .then(closeI)
       .then(chooseI)
+      .then(authorizeI)
       .then(proposePay)
       .then(approvePay("m1"))
       .then(approvePay("m2"))
@@ -451,7 +501,7 @@ module spend_request {
       .then(signPay)
       .then(broadcastPay)
       .then(confirmPay)
-      .expect(paidAmount == 5 and inv_inbox_pay_after_winner and inv_auction_still_holds)
+      .expect(paidAmount == 4 and inv_inbox_pay_after_winner and inv_auction_still_holds and inv_paid_from_present)
 
   run refundWinnerProposeFailsTest =
     initInbox

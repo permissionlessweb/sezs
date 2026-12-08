@@ -3,7 +3,7 @@
  * until zafu frostd can build the PCZT. This module does not invent a signature.
  */
 import { apiUrl } from '../api/base'
-import type { AuctionList, AuctionResult, AuctionView, Phase, SpendAuth } from './types'
+import type { AuctionList, AuctionResult, AuctionView, Phase, SpendPreview } from './types'
 
 const HEX64 = /^[0-9a-f]{64}$/i
 
@@ -34,11 +34,15 @@ const phaseOf = (v: unknown): Phase | null => {
     const r = refunds as Record<string, unknown>
     if (!Array.isArray(r.pending) || !Array.isArray(r.done)) return null
     if (!r.pending.every((x) => typeof x === 'string') || !r.done.every((x) => typeof x === 'string')) return null
+    const untilHeight = num(o.untilHeight)
+    if (untilHeight === null || !Array.isArray(o.skipped) || !o.skipped.every((x) => typeof x === 'string')) return null
     return {
       kind,
       winner,
       payout,
       refunds: { pending: r.pending as string[], done: r.done as string[] },
+      untilHeight,
+      skipped: o.skipped as string[],
     }
   }
   return null
@@ -54,17 +58,24 @@ export const auctionOf = (v: unknown): AuctionView | null => {
   const height = num(o.height)
   const phase = phaseOf(o.phase)
   const custody = o.custody
+  const windowLen = num(o.windowLen)
+  const engineFeeZat = num(o.engineFeeZat)
   if (!id || eventId === null || !artistParticipantId || closeHeight === null || height === null || !phase) return null
+  if (windowLen === null || engineFeeZat === null || !Array.isArray(o.absent)) return null
+  if (!o.absent.every((x) => typeof x === 'string')) return null
   if (typeof o.registered !== 'boolean' || typeof o.paidAmount !== 'number') return null
   if (!custody || typeof custody !== 'object') return null
   const c = custody as Record<string, unknown>
-  if (c.shares !== 'not-stored' || c.signer !== 'zafu-frostd' || typeof c.chain !== 'string') return null
+  if (c.shares !== 'not-stored' || c.signer !== 'zafu-frostd' || c.chain !== 'unavailable') return null
   return {
     id,
     eventId,
     artistParticipantId,
     closeHeight,
+    windowLen,
+    engineFeeZat,
     height,
+    absent: o.absent as string[],
     phase,
     registered: o.registered,
     paidAmount: o.paidAmount,
@@ -74,7 +85,7 @@ export const auctionOf = (v: unknown): AuctionView | null => {
     inner: innerOf(o.inner),
     outers: outersOf(o.outers),
     uncountedDone: stringsOf(o.uncountedDone),
-    custody: { shares: 'not-stored', signer: 'zafu-frostd', chain: c.chain },
+    custody: { shares: 'not-stored', signer: 'zafu-frostd', chain: 'unavailable' },
   }
 }
 
@@ -143,21 +154,35 @@ const outersOf = (v: unknown): AuctionView['outers'] => {
 const stringsOf = (v: unknown): string[] =>
   Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : []
 
-const authOf = (v: unknown): SpendAuth | undefined => {
+const previewOf = (v: unknown): SpendPreview | undefined => {
   if (!v || typeof v !== 'object') return undefined
   const o = v as Record<string, unknown>
   if (o.kind !== 'countedRefund' && o.kind !== 'uncountedRefund' && o.kind !== 'artistPayment') return undefined
   if (typeof o.amountZat !== 'number' || typeof o.gasZat !== 'number') return undefined
-  if (o.rail !== 'shielded' && o.rail !== 'transparent') return undefined
+  if (o.rail !== 'shielded') return undefined
   if (typeof o.statementId !== 'string') return undefined
+  if (o.threshold !== 2 || o.bidderShares !== 2 || o.cosignerShares !== 1) return undefined
+  if (!Array.isArray(o.seats) || o.seats.length !== 2 || o.seats[0] !== 'bidder' || o.seats[1] !== 'bidder') return undefined
+  if (!Array.isArray(o.legs) || !o.legs.every(isLeg)) return undefined
+  const seats: ['bidder', 'bidder'] = ['bidder', 'bidder']
   return {
     kind: o.kind,
     amountZat: o.amountZat,
     gasZat: o.gasZat,
-    seats: Array.isArray(o.seats) ? o.seats.filter((s): s is string => typeof s === 'string') : [],
+    seats,
+    threshold: 2,
+    bidderShares: 2,
+    cosignerShares: 1,
+    legs: o.legs,
     statementId: o.statementId,
-    rail: o.rail,
+    rail: 'shielded',
   }
+}
+
+const isLeg = (v: unknown): v is SpendPreview['legs'][number] => {
+  if (!v || typeof v !== 'object') return false
+  const o = v as Record<string, unknown>
+  return (o.role === 'artist' || o.role === 'engine') && typeof o.amountZat === 'number'
 }
 
 const post = async (path: string, body: unknown): Promise<AuctionResult> => {
@@ -171,11 +196,15 @@ const post = async (path: string, body: unknown): Promise<AuctionResult> => {
   if (!data || typeof data !== 'object') return { ok: false, error: 'bad_response' }
   const o = data as Record<string, unknown>
   const auction = auctionOf(o.auction)
+  const preview = o.preview === undefined ? undefined : previewOf(o.preview)
+  if (o.preview !== undefined && preview === undefined) {
+    return { ok: false, error: 'bad_preview', auction: auction || undefined }
+  }
   if (o.ok === true && auction) return { ok: true, auction }
   return {
     ok: false,
     error: typeof o.error === 'string' ? o.error : 'refused',
-    preview: authOf(o.preview),
+    preview,
     auction: auction || undefined,
   }
 }
@@ -191,8 +220,13 @@ export const listAuctions = async (): Promise<AuctionList> => {
   return { ok: true, auctions: o.auctions.map(auctionOf).filter((a): a is AuctionView => a !== null) }
 }
 
-export const createAuction = (eventId: string, artistParticipantId: string, closeHeight: number) =>
-  post('/sezs/auctions', { eventId, artistParticipantId, closeHeight })
+export const createAuction = (
+  eventId: string,
+  artistParticipantId: string,
+  closeHeight: number,
+  windowLen: number,
+  engineFeeZat: number,
+) => post('/sezs/auctions', { eventId, artistParticipantId, closeHeight, windowLen, engineFeeZat })
 
 export const recordArtistKey = (id: string, artistKeyId: string) =>
   post(`/sezs/auctions/${id}/artist-key`, { artistKeyId })
@@ -205,7 +239,12 @@ export const closeAuction = (id: string) => post(`/sezs/auctions/${id}/close`, {
 
 export const chooseWinner = (id: string) => post(`/sezs/auctions/${id}/choose`, {})
 
-export const approveTransfer = (id: string) => post(`/sezs/auctions/${id}/approve`, {})
+export const authorizeBidder = (id: string) => post(`/sezs/auctions/${id}/authorize`, {})
+
+export const markAbsent = (id: string, bidderTag: string) =>
+  post(`/sezs/auctions/${id}/leave`, { bidderTag })
+
+export const lapseWindow = (id: string) => post(`/sezs/auctions/${id}/lapse`, {})
 
 export const payArtist = (id: string) => post(`/sezs/auctions/${id}/pay`, {})
 

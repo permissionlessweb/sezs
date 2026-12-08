@@ -42,7 +42,7 @@ async fn http_previews_refund_and_payout_then_refuses_the_chain() {
 
     let created_res = client
         .post(format!("{base}/sezs/auctions"))
-        .json(&json!({"eventId": "event-1", "artistParticipantId": "prt-1", "closeHeight": 10}))
+        .json(&json!({"eventId": "event-1", "artistParticipantId": "prt-1", "closeHeight": 10, "windowLen": 5, "engineFeeZat": 1000}))
         .send()
         .await
         .unwrap();
@@ -67,7 +67,10 @@ async fn http_previews_refund_and_payout_then_refuses_the_chain() {
         .unwrap();
     let armed_status = armed_res.status();
     let armed_text = armed_res.text().await.unwrap();
-    assert!(armed_status.is_success(), "artist-key {armed_status}: {armed_text}");
+    assert!(
+        armed_status.is_success(),
+        "artist-key {armed_status}: {armed_text}"
+    );
     let armed: serde_json::Value = serde_json::from_str(&armed_text).unwrap();
     assert_eq!(armed["ok"], true, "{armed}");
     let again = client
@@ -91,13 +94,14 @@ async fn http_previews_refund_and_payout_then_refuses_the_chain() {
         .await
         .unwrap();
     assert_eq!(opened["auction"]["phase"]["kind"], "open", "{opened}");
-    let inner_sess = opened["auction"]["inner"]["sessionId"].as_str().unwrap().to_string();
+    let inner_sess = opened["auction"]["inner"]["sessionId"]
+        .as_str()
+        .unwrap()
+        .to_string();
 
     let b1 = hex_byte(0xaa);
     let b2 = hex_byte(0xbb);
-    let note = |txid: &str, tag: &str, zat: u64| {
-        json!({"txid": txid, "memo": format!("{MEMO_TAG}:{id}:{tag}"), "zat": zat, "height": 1})
-    };
+    let note = |txid: &str, tag: &str, zat: u64| json!({"txid": txid, "memo": format!("{MEMO_TAG}:{id}:{tag}"), "zat": zat, "height": 1});
     for (tx, tag, zat) in [
         (hex_byte(1), b1.as_str(), 200_000u64),
         (hex_byte(2), b1.as_str(), 150_000u64),
@@ -150,8 +154,15 @@ async fn http_previews_refund_and_payout_then_refuses_the_chain() {
         .json::<serde_json::Value>()
         .await
         .unwrap();
-    assert_eq!(chosen["auction"]["phase"]["kind"], "winnerChosen", "{chosen}");
+    assert_eq!(
+        chosen["auction"]["phase"]["kind"], "winnerChosen",
+        "{chosen}"
+    );
     assert_eq!(chosen["auction"]["phase"]["winner"], b1);
+    assert_eq!(chosen["auction"]["phase"]["untilHeight"], 15);
+    assert_eq!(chosen["auction"]["windowLen"], 5);
+    assert_eq!(chosen["auction"]["engineFeeZat"], 1000);
+    assert!(chosen["auction"]["absent"].as_array().unwrap().is_empty());
 
     let too_soon = client
         .post(format!("{base}/sezs/auctions/{id}/pay"))
@@ -172,12 +183,27 @@ async fn http_previews_refund_and_payout_then_refuses_the_chain() {
         .unwrap();
     assert_eq!(gone.status(), 404);
 
-    client
+    let admin = client
         .post(format!("{base}/sezs/auctions/{id}/approve"))
         .json(&json!({}))
         .send()
         .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
         .unwrap();
+    assert_eq!(admin["error"], "bidder_authorizes", "{admin}");
+    let flagged = client
+        .post(format!("{base}/sezs/auctions/{id}/authorize"))
+        .json(&json!({}))
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+    assert_eq!(flagged["ok"], true, "{flagged}");
+    assert_eq!(flagged["auction"]["phase"]["payout"], "transferApproved");
     let pay = client
         .post(format!("{base}/sezs/auctions/{id}/pay"))
         .json(&json!({}))
@@ -189,10 +215,17 @@ async fn http_previews_refund_and_payout_then_refuses_the_chain() {
         .unwrap();
     assert_eq!(pay["error"], "chain_unavailable", "{pay}");
     assert_eq!(pay["preview"]["kind"], "artistPayment");
-    assert_eq!(pay["preview"]["amountZat"], 350_000);
+    assert_eq!(pay["preview"]["amountZat"], 349_000);
     assert_eq!(pay["preview"]["gasZat"], 0);
     assert_eq!(pay["preview"]["rail"], "shielded");
-    assert_eq!(pay["preview"]["seats"], json!(["key1", "bidder"]));
+    assert_eq!(pay["preview"]["seats"], json!(["bidder", "bidder"]));
+    assert_eq!(pay["preview"]["threshold"], 2);
+    assert_eq!(pay["preview"]["bidderShares"], 2);
+    assert_eq!(pay["preview"]["cosignerShares"], 1);
+    assert_eq!(pay["preview"]["legs"][0]["role"], "artist");
+    assert_eq!(pay["preview"]["legs"][0]["amountZat"], 349_000);
+    assert_eq!(pay["preview"]["legs"][1]["role"], "engine");
+    assert_eq!(pay["preview"]["legs"][1]["amountZat"], 1000);
     assert_eq!(pay["preview"]["statementId"].as_str().unwrap().len(), 64);
     assert_eq!(pay["auction"]["paidAmount"], 0);
     assert_eq!(pay["auction"]["phase"]["payout"], "transferApproved");
@@ -208,11 +241,9 @@ async fn http_previews_refund_and_payout_then_refuses_the_chain() {
         .unwrap();
     assert_eq!(refund["error"], "chain_unavailable", "{refund}");
     assert_eq!(refund["preview"]["kind"], "countedRefund");
-    assert_eq!(refund["preview"]["seats"], json!(["key1", "bidder"]));
-    assert_eq!(
-        refund["preview"]["amountZat"],
-        200_000 - GAS_PER_BID_TX
-    );
+    assert_eq!(refund["preview"]["seats"], json!(["bidder", "bidder"]));
+    assert!(refund["preview"]["legs"].as_array().unwrap().is_empty());
+    assert_eq!(refund["preview"]["amountZat"], 200_000 - GAS_PER_BID_TX);
     assert_ne!(
         refund["preview"]["statementId"],
         pay["preview"]["statementId"]
@@ -235,7 +266,7 @@ async fn http_previews_refund_and_payout_then_refuses_the_chain() {
 
     let late_open = client
         .post(format!("{base}/sezs/auctions"))
-        .json(&json!({"eventId": "event-2", "artistParticipantId": "prt-1", "closeHeight": 10}))
+        .json(&json!({"eventId": "event-2", "artistParticipantId": "prt-1", "closeHeight": 10, "windowLen": 5}))
         .send()
         .await
         .unwrap()
@@ -300,7 +331,10 @@ async fn http_previews_refund_and_payout_then_refuses_the_chain() {
     assert_eq!(dust_refund["preview"]["kind"], "uncountedRefund");
     assert_eq!(dust_refund["preview"]["amountZat"], 40_000);
     assert_eq!(dust_refund["preview"]["gasZat"], 0);
-    assert!(dust_refund["auction"]["uncountedDone"].as_array().unwrap().is_empty());
+    assert!(dust_refund["auction"]["uncountedDone"]
+        .as_array()
+        .unwrap()
+        .is_empty());
     assert_eq!(dust_refund["auction"]["phase"]["kind"], "open");
 
     let late = client

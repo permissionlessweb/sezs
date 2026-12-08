@@ -1,4 +1,5 @@
-//! Artist auction book. Authorization state only; signing stays in zafu frostd.
+//! Artist auction book. Book state only. Signing stays in zafu frostd.
+//! This process does not authorize a spend.
 
 pub mod machine;
 pub mod service;

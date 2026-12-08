@@ -1,17 +1,28 @@
-// Artist auction lifecycle (stage 1). One auction, two bidders, four notes.
+// Artist auction lifecycle. One auction, two bidders, four notes.
 //
-// The phase is a sum type. Refunds of counted losers and the artist transfer
-// live only inside WinnerChosen (or Failed, for a tie). Bidding is its own
-// variant: Open means no counted note yet.
+// 2026-12-08 06:23 supersedes the 04:41 2-of-2 for settlement. The escrow
+// shares are in `escrow_keys.qnt`: the bidder holds 2 of 3, so the deposit
+// is bidder-controlled. This module is the book. `authorize` is a book flag,
+// not a signature. `leave` is the balance going absent (withdrawn, or sent
+// somewhere other than the designated artist and engine outputs). `lapse`
+// is the offer window closing. Either one, or an absent balance, opens a
+// window for the next remaining bidder. Equal sums are ordered b1 then b2
+// so the recursion is a function. That order is not Austin's decision.
+//
+// WINDOW and ENGINE_FEE are model stand-ins so the window and the two-leg
+// bundle are checkable. They are not a product duration or a fee schedule.
+// A deposit that does not cover ENGINE_FEE is not offered.
+//
+// An assisted loser refund is still the counted sum minus GAS. It is not
+// enforceable: `leave` takes the whole present sum, because the bidder meets
+// the threshold alone. GAS is not added to the artist. The artist leg of a
+// finalized bundle is the present sum minus ENGINE_FEE. The engine leg is
+// ENGINE_FEE. Both are designated. A partial bundle is not modeled as paid.
+// The chain shape is two transactions; `pay` is the successful pair.
 //
 // Dust, a bad memo, and a late note are parked. `refundUncounted` pays the
-// parked zat in full, not minus GAS, and does not change b1, b2, counted,
-// the winner, or the phase. A bad memo has no bidder, so it cannot be paid.
-// Who must sign is `escrow_keys.qnt`, not a second copy of this fold.
-//
-// SNIPE_WINDOW is fixed at 0. A non-zero anti-snipe extension is an Austin
-// parameter and is not a transition in this model (inv_snipe_not_modeled).
-// There is no cancel/subtract action. Rebids are additional counted notes.
+// parked zat in full and does not change the fold. A bad memo has no bidder.
+// SNIPE_WINDOW stays 0. Rebids are additional counted notes.
 // Quint 0.32 executes a `run` only when its name ends in `Test`.
 module auction_lifecycle {
   type Payout =
@@ -39,6 +50,9 @@ module auction_lifecycle {
   // The winner is paid the full counted sum. The withheld gas is not added
   // to that payout. It is not the ticket 20% fee.
   pure val GAS: int = 1
+  // Model stand-ins. Not a decided window length and not a decided fee rate.
+  pure val WINDOW: int = 2
+  pure val ENGINE_FEE: int = 1
 
   var phase: Phase
   var b1: int
@@ -58,6 +72,14 @@ module auction_lifecycle {
   var parkZat: str -> int
   var parkPaid: str -> int
   var parkBidder: str -> str
+  // Bidders whose deposit is no longer present.
+  var gone: Set[str]
+  // Bidders already passed over for settlement.
+  var skipped: Set[str]
+  // Offer deadline. 0 when no offer is open. paidAt is -1 until a bundle lands.
+  var until: int
+  var bidderOk: bool
+  var paidAt: int
 
   pure def accept(zat: int, wellFormed: bool): bool =
     wellFormed and (zat >= DUST)
@@ -78,6 +100,46 @@ module auction_lifecycle {
       })
 
   def leader: str = leaderOf(b1, b2)
+
+  def sumOf(b: str): int = if (b == "b1") b1 else if (b == "b2") b2 else 0
+
+  // A bidder who can still be offered: deposit covers the fee leg and the
+  // artist leg, and they have not left or been passed.
+  def alive(b: str): bool =
+    and {
+      sumOf(b) > ENGINE_FEE,
+      not(b.in(skipped)),
+      not(b.in(gone)),
+    }
+
+  // Equal sums: b1 before b2. Model convention, not a decided tie-break.
+  def bestLive: str =
+    if (alive("b1") and (not(alive("b2")) or sumOf("b1") >= sumOf("b2"))) "b1"
+    else if (alive("b2")) "b2"
+    else ""
+
+  def stillThere(b: str, drop: str): bool =
+    and {
+      b != drop,
+      sumOf(b) > ENGINE_FEE,
+      not(b.in(skipped)),
+      not(b.in(gone)),
+    }
+
+  def pickAfter(drop: str): str =
+    if (stillThere("b1", drop) and (not(stillThere("b2", drop)) or sumOf("b1") >= sumOf("b2"))) "b1"
+    else if (stillThere("b2", drop)) "b2"
+    else ""
+
+  def locked(b: str): bool = match phase {
+    | WinnerChosen(w) => w.winner == b and w.payout == Paid
+    | Settled(w) => w == b
+    | Creating => false
+    | Open => false
+    | Bidding => false
+    | Closed => false
+    | Failed => false
+  }
 
   def folded(bidder: str): int =
     counted.filter(tx => whoOf.get(tx) == bidder).fold(0, (s, tx) => s + zatOf.get(tx))
@@ -134,20 +196,30 @@ module auction_lifecycle {
     | Failed => ""
   }
 
-  // Exactly one winner, and it is the unique highest counted sum.
+  // At most one offer, and it is the best remaining deposit. A settled
+  // auction has one winner, paid from that winner's then-present sum.
+  // Failed means nobody left who can cover the bundle.
   val inv_one_winner: bool = match phase {
     | WinnerChosen(w) =>
       and {
-        w.winner == leader,
+        w.winner == bestLive,
         w.winner != "",
-        or { and { w.winner == "b1", b1 > b2 }, and { w.winner == "b2", b2 > b1 } },
+        not(w.winner.in(gone)),
+        not(w.winner.in(skipped)),
       }
-    | Settled(w) => w == leader and w != ""
+    | Settled(w) =>
+      and {
+        w != "",
+        not(w.in(gone)),
+        paidAmount == sumOf(w) - ENGINE_FEE,
+        paidAt >= 0,
+        paidAt <= until,
+      }
     | Creating => true
     | Open => true
     | Bidding => true
-    | Closed => true
-    | Failed => leader == ""
+    | Closed => paidAmount == 0
+    | Failed => bestLive == "" and paidAmount == 0
   }
 
   // The winner is never in a refund set and never has a refund count.
@@ -172,7 +244,7 @@ module auction_lifecycle {
     if (not(payoutLive)) true
     else match phase {
       | WinnerChosen(_) => true
-      | Settled(_) => paidAmount == (if (winnerOf == "b1") b1 else b2)
+      | Settled(w) => paidAmount == sumOf(w) - ENGINE_FEE
       | Creating => false
       | Open => false
       | Bidding => false
@@ -195,7 +267,35 @@ module auction_lifecycle {
       GAS > 0,
       refundCount.get("b1") == 0 or b1 <= GAS * notesOf("b1") or refundPaid.get("b1") < b1,
       refundCount.get("b2") == 0 or b2 <= GAS * notesOf("b2") or refundPaid.get("b2") < b2,
-      paidAmount == 0 or paidAmount == (if (winnerOf == "b1") b1 else b2),
+      paidAmount == 0 or (winnerOf != "" and paidAmount == sumOf(winnerOf) - ENGINE_FEE),
+    }
+
+  // The artist amount is the present sum minus the fee leg, landed inside
+  // the window, and only once.
+  val inv_paid_from_present: bool =
+    paidAmount == 0 or and {
+      paidAt >= 0,
+      paidAt <= until,
+      winnerOf != "",
+      not(winnerOf.in(gone)),
+      sumOf(winnerOf) > ENGINE_FEE,
+      paidAmount == sumOf(winnerOf) - ENGINE_FEE,
+    }
+
+  // No offer remains once the phase is Failed.
+  val inv_terminates: bool = (not(isFailed) or bestLive == "")
+
+  // The book flag follows the offer. It is not a signature.
+  val inv_bidder_flag: bool =
+    if (not(bidderOk)) true
+    else match phase {
+      | WinnerChosen(w) => w.payout == TransferApproved or w.payout == Paid
+      | Settled(_) => true
+      | Creating => false
+      | Open => false
+      | Bidding => false
+      | Closed => false
+      | Failed => false
     }
 
   // The bid shown for a bidder is the sum of that bidder's counted notes.
@@ -262,6 +362,11 @@ module auction_lifecycle {
     parkZat' = Map("dust" -> 0, "bad" -> 0, "late" -> 0),
     parkPaid' = Map("dust" -> 0, "bad" -> 0, "late" -> 0),
     parkBidder' = Map("dust" -> "", "bad" -> "", "late" -> ""),
+    gone' = Set(),
+    skipped' = Set(),
+    until' = 0,
+    bidderOk' = false,
+    paidAt' = -1,
   }
 
   action stutter: bool = all {
@@ -282,6 +387,11 @@ module auction_lifecycle {
     parkZat' = parkZat,
     parkPaid' = parkPaid,
     parkBidder' = parkBidder,
+    gone' = gone,
+    skipped' = skipped,
+    until' = until,
+    bidderOk' = bidderOk,
+    paidAt' = paidAt,
   }
 
   action redeem(id: str): bool = all {
@@ -304,6 +414,11 @@ module auction_lifecycle {
     parkZat' = parkZat,
     parkPaid' = parkPaid,
     parkBidder' = parkBidder,
+    gone' = gone,
+    skipped' = skipped,
+    until' = until,
+    bidderOk' = bidderOk,
+    paidAt' = paidAt,
   }
 
   action open: bool = all {
@@ -326,6 +441,11 @@ module auction_lifecycle {
     parkZat' = parkZat,
     parkPaid' = parkPaid,
     parkBidder' = parkBidder,
+    gone' = gone,
+    skipped' = skipped,
+    until' = until,
+    bidderOk' = bidderOk,
+    paidAt' = paidAt,
   }
 
   action confirm(bidder: str, tx: str, zat: int, wellFormed: bool): bool = all {
@@ -353,10 +473,15 @@ module auction_lifecycle {
     parkZat' = parkZat,
     parkPaid' = parkPaid,
     parkBidder' = parkBidder,
+    gone' = gone,
+    skipped' = skipped,
+    until' = until,
+    bidderOk' = bidderOk,
+    paidAt' = paidAt,
   }
 
   action tick: bool = all {
-    height < 3,
+    height < 6,
     height' = height + 1,
     phase' = phase,
     b1' = b1,
@@ -374,6 +499,11 @@ module auction_lifecycle {
     parkZat' = parkZat,
     parkPaid' = parkPaid,
     parkBidder' = parkBidder,
+    gone' = gone,
+    skipped' = skipped,
+    until' = until,
+    bidderOk' = bidderOk,
+    paidAt' = paidAt,
   }
 
   action close: bool = all {
@@ -396,16 +526,23 @@ module auction_lifecycle {
     parkZat' = parkZat,
     parkPaid' = parkPaid,
     parkBidder' = parkBidder,
+    gone' = gone,
+    skipped' = skipped,
+    until' = until,
+    bidderOk' = bidderOk,
+    paidAt' = paidAt,
   }
 
   action chooseWinner: bool = all {
     closedPhase,
-    leader != "",
+    bestLive != "",
     phase' = WinnerChosen({
-      winner: leader,
-      refunds: { pending: loserPending(leader, b1, b2), done: Set() },
+      winner: bestLive,
+      refunds: { pending: loserPending(bestLive, b1, b2), done: Set() },
       payout: NotApproved,
     }),
+    until' = height + WINDOW,
+    bidderOk' = false,
     b1' = b1,
     b2' = b2,
     applied' = applied,
@@ -422,11 +559,14 @@ module auction_lifecycle {
     parkZat' = parkZat,
     parkPaid' = parkPaid,
     parkBidder' = parkBidder,
+    gone' = gone,
+    skipped' = skipped,
+    paidAt' = paidAt,
   }
 
   action chooseFail: bool = all {
     closedPhase,
-    leader == "",
+    bestLive == "",
     phase' = Failed,
     b1' = b1,
     b2' = b2,
@@ -444,6 +584,11 @@ module auction_lifecycle {
     parkZat' = parkZat,
     parkPaid' = parkPaid,
     parkBidder' = parkBidder,
+    gone' = gone,
+    skipped' = skipped,
+    until' = until,
+    bidderOk' = bidderOk,
+    paidAt' = paidAt,
   }
 
   def hasBid(bidder: str): bool =
@@ -451,9 +596,10 @@ module auction_lifecycle {
     else if (bidder == "b2") b2 > 0
     else false
 
-  // Losers only. A tie has no winner, so both counted bidders are losers.
-  // The winner of a decided auction is not refundable.
-  def canRefund(bidder: str): bool = match phase {
+  // Assisted refund of a deposit that is still present. The current offer
+  // is not refunded this way. A bidder in `gone` already took the note.
+  def canRefund(bidder: str): bool =
+    not(bidder.in(gone)) and match phase {
     | WinnerChosen(w) => bidder.in(w.refunds.pending) and bidder != w.winner
     | Failed => hasBid(bidder) and refundCount.get(bidder) == 0
     | Creating => false
@@ -499,10 +645,16 @@ module auction_lifecycle {
     parkZat' = parkZat,
     parkPaid' = parkPaid,
     parkBidder' = parkBidder,
+    gone' = gone,
+    skipped' = skipped,
+    until' = until,
+    bidderOk' = bidderOk,
+    paidAt' = paidAt,
   }
 
-  def canApprove: bool = match phase {
-    | WinnerChosen(w) => w.payout == NotApproved
+  // Admin inbox bookkeeping. It does not create the bidder flag.
+  def canApprove: bool = bidderOk and match phase {
+    | WinnerChosen(w) => w.payout == TransferApproved
     | Creating => false
     | Open => false
     | Bidding => false
@@ -545,17 +697,29 @@ module auction_lifecycle {
     parkZat' = parkZat,
     parkPaid' = parkPaid,
     parkBidder' = parkBidder,
+    gone' = gone,
+    skipped' = skipped,
+    until' = until,
+    bidderOk' = bidderOk,
+    paidAt' = paidAt,
   }
 
-  def canPay: bool = match phase {
-    | WinnerChosen(w) => w.payout == TransferApproved
-    | Creating => false
-    | Open => false
-    | Bidding => false
-    | Closed => false
-    | Settled(_) => false
-    | Failed => false
-  }
+  def canPay: bool =
+    and {
+      bidderOk,
+      height <= until,
+      not(winnerOf.in(gone)),
+      sumOf(winnerOf) > ENGINE_FEE,
+      match phase {
+        | WinnerChosen(w) => w.payout == TransferApproved
+        | Creating => false
+        | Open => false
+        | Bidding => false
+        | Closed => false
+        | Settled(_) => false
+        | Failed => false
+      },
+    }
 
   def phaseAfterPay: Phase = match phase {
     | WinnerChosen(w) => WinnerChosen({
@@ -574,7 +738,8 @@ module auction_lifecycle {
   action pay: bool = all {
     canPay,
     phase' = phaseAfterPay,
-    paidAmount' = if (winnerOf == "b1") b1 else b2,
+    paidAmount' = sumOf(winnerOf) - ENGINE_FEE,
+    paidAt' = height,
     b1' = b1,
     b2' = b2,
     applied' = applied,
@@ -590,6 +755,148 @@ module auction_lifecycle {
     parkZat' = parkZat,
     parkPaid' = parkPaid,
     parkBidder' = parkBidder,
+    gone' = gone,
+    skipped' = skipped,
+    until' = until,
+    bidderOk' = bidderOk,
+  }
+
+  // Book flag that the offerer will spend the designated bundle. Not a signature.
+  action authorize: bool = all {
+    match phase {
+      | WinnerChosen(w) =>
+        and {
+          w.payout == NotApproved,
+          height <= until,
+          not(w.winner.in(gone)),
+          sumOf(w.winner) > ENGINE_FEE,
+        }
+      | Creating => false
+      | Open => false
+      | Bidding => false
+      | Closed => false
+      | Settled(_) => false
+      | Failed => false
+    },
+    bidderOk' = true,
+    phase' = WinnerChosen({
+      winner: winnerOf,
+      refunds: match phase {
+        | WinnerChosen(w) => w.refunds
+        | Creating => { pending: Set(), done: Set() }
+        | Open => { pending: Set(), done: Set() }
+        | Bidding => { pending: Set(), done: Set() }
+        | Closed => { pending: Set(), done: Set() }
+        | Settled(_) => { pending: Set(), done: Set() }
+        | Failed => { pending: Set(), done: Set() }
+      },
+      payout: TransferApproved,
+    }),
+    b1' = b1,
+    b2' = b2,
+    applied' = applied,
+    counted' = counted,
+    zatOf' = zatOf,
+    whoOf' = whoOf,
+    height' = height,
+    otpUsed' = otpUsed,
+    registered' = registered,
+    refundCount' = refundCount,
+    refundPaid' = refundPaid,
+    payoutLive' = payoutLive,
+    paidAmount' = paidAmount,
+    parkZat' = parkZat,
+    parkPaid' = parkPaid,
+    parkBidder' = parkBidder,
+    gone' = gone,
+    skipped' = skipped,
+    until' = until,
+    paidAt' = paidAt,
+  }
+
+  // Deposit is no longer present: the bidder withdrew it, or sent it somewhere
+  // other than the designated artist and engine outputs. Same book fact.
+  action leave(b: str): bool = all {
+    or { b == "b1", b == "b2" },
+    hasBid(b),
+    not(b.in(gone)),
+    not(locked(b)),
+    gone' = gone.union(Set(b)),
+    skipped' = if (winnerOf == b) skipped.union(Set(b)) else skipped,
+    bidderOk' = if (winnerOf == b) false else bidderOk,
+    until' = if (winnerOf != b) until else if (pickAfter(b) == "") until else height + WINDOW,
+    phase' =
+      if (winnerOf != b) phase
+      else if (pickAfter(b) == "") Failed
+      else WinnerChosen({
+        winner: pickAfter(b),
+        refunds: {
+          pending: loserPending(pickAfter(b), b1, b2).filter(x => x != b and not(x.in(gone))),
+          done: Set(),
+        },
+        payout: NotApproved,
+      }),
+    b1' = b1,
+    b2' = b2,
+    applied' = applied,
+    counted' = counted,
+    zatOf' = zatOf,
+    whoOf' = whoOf,
+    height' = height,
+    otpUsed' = otpUsed,
+    registered' = registered,
+    refundCount' = refundCount,
+    refundPaid' = refundPaid,
+    payoutLive' = if (winnerOf == b) false else payoutLive,
+    paidAmount' = paidAmount,
+    parkZat' = parkZat,
+    parkPaid' = parkPaid,
+    parkBidder' = parkBidder,
+    paidAt' = paidAt,
+  }
+
+  // The offer window closed before a designated bundle. The deposit stays.
+  action lapse: bool = all {
+    match phase {
+      | WinnerChosen(w) => w.payout != Paid and height > until
+      | Creating => false
+      | Open => false
+      | Bidding => false
+      | Closed => false
+      | Settled(_) => false
+      | Failed => false
+    },
+    skipped' = skipped.union(Set(winnerOf)),
+    bidderOk' = false,
+    until' = if (pickAfter(winnerOf) == "") until else height + WINDOW,
+    phase' =
+      if (pickAfter(winnerOf) == "") Failed
+      else WinnerChosen({
+        winner: pickAfter(winnerOf),
+        refunds: {
+          pending: loserPending(pickAfter(winnerOf), b1, b2).filter(x => not(x.in(gone))),
+          done: Set(),
+        },
+        payout: NotApproved,
+      }),
+    gone' = gone,
+    b1' = b1,
+    b2' = b2,
+    applied' = applied,
+    counted' = counted,
+    zatOf' = zatOf,
+    whoOf' = whoOf,
+    height' = height,
+    otpUsed' = otpUsed,
+    registered' = registered,
+    refundCount' = refundCount,
+    refundPaid' = refundPaid,
+    payoutLive' = false,
+    paidAmount' = paidAmount,
+    parkZat' = parkZat,
+    parkPaid' = parkPaid,
+    parkBidder' = parkBidder,
+    paidAt' = paidAt,
   }
 
   def canSettle: bool = match phase {
@@ -621,6 +928,11 @@ module auction_lifecycle {
     parkZat' = parkZat,
     parkPaid' = parkPaid,
     parkBidder' = parkBidder,
+    gone' = gone,
+    skipped' = skipped,
+    until' = until,
+    bidderOk' = bidderOk,
+    paidAt' = paidAt,
   }
 
   // Intake class, not a second auction. `confirm` is the only path into the fold.
@@ -652,6 +964,11 @@ module auction_lifecycle {
     refundPaid' = refundPaid,
     payoutLive' = payoutLive,
     paidAmount' = paidAmount,
+    gone' = gone,
+    skipped' = skipped,
+    until' = until,
+    bidderOk' = bidderOk,
+    paidAt' = paidAt,
   }
 
   // Full zat. Not minus GAS. Bad memo is not a kind here: it has no bidder.
@@ -663,6 +980,11 @@ module auction_lifecycle {
     parkPaid' = parkPaid.put(kind, parkZat.get(kind)),
     parkZat' = parkZat,
     parkBidder' = parkBidder,
+    gone' = gone,
+    skipped' = skipped,
+    until' = until,
+    bidderOk' = bidderOk,
+    paidAt' = paidAt,
     phase' = phase,
     b1' = b1,
     b2' = b2,
@@ -696,6 +1018,9 @@ module auction_lifecycle {
       close,
       chooseWinner,
       chooseFail,
+      authorize,
+      leave(bidder),
+      lapse,
       refund(bidder),
       approve,
       pay,
@@ -764,7 +1089,7 @@ module auction_lifecycle {
     .then(tick)
     .then(close)
     .then(chooseWinner)
-    .expect(winnerOf == "b1" and inv_one_winner)
+    .expect(winnerOf == "b1" and inv_one_winner and until == height + WINDOW)
     .then(pay)
     .fail()
 
@@ -796,10 +1121,11 @@ module auction_lifecycle {
     .then(tick)
     .then(close)
     .then(chooseWinner)
+    .then(authorize)
     .then(approve)
-    .expect(payoutLive and inv_pay_after_winner_final)
+    .expect(payoutLive and bidderOk and inv_pay_after_winner_final and inv_bidder_flag)
     .then(pay)
-    .expect(paidAmount == 5)
+    .expect(paidAmount == 4 and inv_paid_from_present)
     .then(settle)
     .fail()
 
@@ -811,10 +1137,11 @@ module auction_lifecycle {
     .then(tick)
     .then(close)
     .then(chooseWinner)
+    .then(authorize)
     .then(approve)
     .then(pay)
     .then(refund("b2"))
-    .expect(refundCount.get("b2") == 1 and refundPaid.get("b2") == 1 and inv_refund_idempotent and inv_gas_withheld)
+    .expect(refundCount.get("b2") == 1 and refundPaid.get("b2") == 1 and paidAmount == 4 and inv_refund_idempotent and inv_gas_withheld and inv_paid_from_present)
     .then(refund("b2"))
     .fail()
 
@@ -826,11 +1153,12 @@ module auction_lifecycle {
     .then(tick)
     .then(close)
     .then(chooseWinner)
+    .then(authorize)
     .then(approve)
     .then(pay)
     .then(refund("b2"))
     .then(settle)
-    .expect(settledWinner("b1") and paidAmount == 5 and inv_one_winner and inv_never_refund_winner)
+    .expect(settledWinner("b1") and paidAmount == 4 and inv_one_winner and inv_never_refund_winner and inv_paid_from_present)
 
   run tieRefundsEveryoneTest = init
     .then(redeem("o1"))
@@ -840,20 +1168,22 @@ module auction_lifecycle {
     .then(tick)
     .then(close)
     .then(chooseWinner)
+    .expect(winnerOf == "b1" and bestLive == "b1" and inv_one_winner)
+    .then(chooseFail)
     .fail()
 
   run tieFailsTest = init
     .then(redeem("o1"))
     .then(open)
-    .then(confirm("b1", "t1", 5, true))
-    .then(confirm("b2", "t2", 5, true))
     .then(tick)
     .then(close)
     .then(chooseFail)
-    .expect(isFailed and not(payoutLive) and inv_one_winner)
+    .expect(isFailed and bestLive == "" and not(payoutLive) and inv_one_winner and inv_terminates)
     .then(approve)
     .fail()
 
+  // The non-offer deposit can still take the assisted quote (sum minus gas).
+  // The offerer is not that refund. Their own `leave` takes the whole note.
   run tieRefundsBothMinusGasTest = init
     .then(redeem("o1"))
     .then(open)
@@ -861,11 +1191,60 @@ module auction_lifecycle {
     .then(confirm("b2", "t2", 5, true))
     .then(tick)
     .then(close)
-    .then(chooseFail)
-    .then(refund("b1"))
+    .then(chooseWinner)
     .then(refund("b2"))
-    .expect(isFailed and not(payoutLive) and refundPaid.get("b1") == 4 and refundPaid.get("b2") == 4 and inv_gas_withheld)
-    .then(approve)
+    .expect(winnerOf == "b1" and refundPaid.get("b2") == 4 and refundPaid.get("b1") == 0 and inv_gas_withheld and inv_never_refund_winner)
+    .then(refund("b1"))
+    .fail()
+
+  run leaveWalksToNextTest = init
+    .then(redeem("o1"))
+    .then(open)
+    .then(confirm("b1", "t1", 5, true))
+    .then(confirm("b2", "t2", 2, true))
+    .then(tick)
+    .then(close)
+    .then(chooseWinner)
+    .expect(winnerOf == "b1")
+    .then(leave("b1"))
+    .expect(winnerOf == "b2" and "b1".in(gone) and not(bidderOk) and paidAmount == 0 and inv_one_winner)
+    .then(authorize)
+    .then(pay)
+    .expect(paidAmount == 1 and inv_paid_from_present)
+    .then(pay)
+    .fail()
+
+  run lapseWalksToNextTest = init
+    .then(redeem("o1"))
+    .then(open)
+    .then(confirm("b1", "t1", 5, true))
+    .then(confirm("b2", "t2", 2, true))
+    .then(tick)
+    .then(close)
+    .then(chooseWinner)
+    .expect(until == 3)
+    .then(tick)
+    .then(tick)
+    .then(tick)
+    .expect(height == 4 and height > until)
+    .then(lapse)
+    .expect(winnerOf == "b2" and not("b1".in(gone)) and paidAmount == 0 and inv_one_winner and inv_terminates)
+    .then(authorize)
+    .then(pay)
+    .expect(paidAmount == 1 and not("b2".in(gone)) and inv_paid_from_present)
+
+  run biddersRunOutTest = init
+    .then(redeem("o1"))
+    .then(open)
+    .then(confirm("b1", "t1", 5, true))
+    .then(confirm("b2", "t2", 2, true))
+    .then(tick)
+    .then(close)
+    .then(chooseWinner)
+    .then(leave("b1"))
+    .then(leave("b2"))
+    .expect(isFailed and bestLive == "" and paidAmount == 0 and inv_terminates and inv_one_winner)
+    .then(authorize)
     .fail()
 
   run lateMemoRejectedTest = init
@@ -884,11 +1263,12 @@ module auction_lifecycle {
     .then(tick)
     .then(close)
     .then(chooseWinner)
+    .then(authorize)
     .then(approve)
     .then(pay)
     .then(refund("b1"))
     .then(settle)
-    .expect(settledWinner("b2") and paidAmount == 5 and refundPaid.get("b1") == 1 and inv_one_winner and inv_gas_withheld)
+    .expect(settledWinner("b2") and paidAmount == 4 and refundPaid.get("b1") == 1 and inv_one_winner and inv_gas_withheld and inv_paid_from_present)
 
   // Two counted notes withhold gas twice. The artist is paid 7, not 7 plus the withheld gas.
   run gasWithheldOnTwoNotesTest = init
@@ -900,10 +1280,11 @@ module auction_lifecycle {
     .then(tick)
     .then(close)
     .then(chooseWinner)
+    .then(authorize)
     .then(approve)
     .then(pay)
     .then(refund("b2"))
-    .expect(winnerOf == "b1" and paidAmount == 7 and refundPaid.get("b2") == 4 and inv_gas_withheld)
+    .expect(winnerOf == "b1" and paidAmount == 6 and refundPaid.get("b2") == 4 and inv_gas_withheld and inv_paid_from_present)
 
   run memoAfterCloseFailsTest = init
     .then(redeem("o1"))
