@@ -1,10 +1,13 @@
 //! Coordinator-gated `/sezs/auctions/*` handlers.
 //!
-//! Mutating the book is local state. `refund` and `pay` return
+//! Choosing, authorizing, leaving, lapsing, and settling are book state.
+//! `authorize` is a flag, not a signature. `refund` and `pay` return
 //! `chain_unavailable` and do not mark the spend done. A zafu frostd PCZT
 //! is what would move those transitions; this process does not sign.
 
-use super::machine::{Auction, AuctionError, SpendPreview};
+use super::machine::{
+    Auction, AuctionError, SpendPreview, BIDDER_SHARES, COSIGNER_SHARES, SEATS, THRESHOLD,
+};
 use crate::session::service::Authority;
 use serde_json::{json, Value};
 use std::fs;
@@ -61,11 +64,20 @@ fn err(e: &AuctionError) -> Value {
 }
 
 fn preview_json(p: &SpendPreview) -> Value {
+    let legs: Vec<Value> = p
+        .legs
+        .iter()
+        .map(|leg| json!({"role": leg.role, "amountZat": leg.amount_zat}))
+        .collect();
     json!({
         "kind": p.kind.as_str(),
         "amountZat": p.amount_zat,
         "gasZat": p.gas_zat,
-        "seats": p.seats,
+        "seats": SEATS,
+        "threshold": THRESHOLD,
+        "bidderShares": BIDDER_SHARES,
+        "cosignerShares": COSIGNER_SHARES,
+        "legs": legs,
         "statementId": p.statement_id,
         "rail": p.rail,
     })
@@ -89,7 +101,10 @@ fn view(a: &Auction) -> Value {
         "eventId": a.event_id,
         "artistParticipantId": a.artist_participant_id,
         "closeHeight": a.close_height,
+        "windowLen": a.window_len,
+        "engineFeeZat": a.engine_fee_zat,
         "height": a.height,
+        "absent": a.absent,
         "phase": a.phase,
         "registered": a.registered,
         "paidAmount": a.paid_amount,
@@ -240,8 +255,16 @@ impl AuctionService {
             .get("artistParticipantId")
             .and_then(|v| v.as_str())
             .unwrap_or("");
-        let close = body.get("closeHeight").and_then(|v| v.as_u64()).unwrap_or(0);
-        match Auction::create(event_id, artist, close) {
+        let close = body
+            .get("closeHeight")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        let window = body.get("windowLen").and_then(|v| v.as_u64()).unwrap_or(0);
+        let fee = body
+            .get("engineFeeZat")
+            .and_then(|v| v.as_u64())
+            .unwrap_or(0);
+        match Auction::create(event_id, artist, close, window, fee) {
             Ok(a) => {
                 let mut book = self.book.lock().unwrap();
                 let view = view(&a);
@@ -262,8 +285,12 @@ impl AuctionService {
         };
         let result = match action {
             "artist-key" => {
-                let key = body.get("artistKeyId").and_then(|v| v.as_str()).unwrap_or("");
-                a.generate_artist_key(key).and_then(|()| a.establish_inner())
+                let key = body
+                    .get("artistKeyId")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                a.generate_artist_key(key)
+                    .and_then(|()| a.establish_inner())
             }
             "open" => {
                 if a.inner.is_none() {
@@ -291,25 +318,37 @@ impl AuctionService {
             "close" => a.close(),
             "choose" => a.choose(),
             "approve" => a.approve(),
-            "refund" => {
+            "authorize" => a.authorize(),
+            "leave" => {
                 let tag = body.get("bidderTag").and_then(|v| v.as_str()).unwrap_or("");
-                // Authorize the amount, then refuse the chain send. The book
-                // stays pending until a real frostd PCZT confirms.
-                match a.preview_refund(tag) {
-                    Ok(_) => a.broadcast(),
-                    Err(e) => Err(e),
-                }
+                a.leave(tag)
             }
-            "pay" => match a.preview_pay() {
-                Ok(_) => a.broadcast(),
-                Err(e) => Err(e),
-            },
-            "refund-note" => {
+            "lapse" => a.lapse(),
+            "refund" | "pay" | "refund-note" => {
+                let tag = body.get("bidderTag").and_then(|v| v.as_str()).unwrap_or("");
                 let txid = body.get("txid").and_then(|v| v.as_str()).unwrap_or("");
-                match a.preview_uncounted(txid) {
-                    Ok(_) => a.broadcast(),
-                    Err(e) => Err(e),
-                }
+                // Preview once, then refuse the chain send. The book stays
+                // pending until a real frostd PCZT confirms. Do not persist.
+                let preview = match action {
+                    "refund" => a.preview_refund(tag),
+                    "pay" => a.preview_pay(),
+                    _ => a.preview_uncounted(txid),
+                };
+                return match preview {
+                    Ok(p) => {
+                        let _ = a.broadcast();
+                        out(
+                            200,
+                            json!({
+                                "ok": false,
+                                "error": "chain_unavailable",
+                                "preview": preview_json(&p),
+                                "auction": view(a),
+                            }),
+                        )
+                    }
+                    Err(e) => out(200, err(&e)),
+                };
             }
             "settle" => a.settle(),
             _ => return out(404, json!({"ok": false, "error": "not_found"})),
@@ -321,29 +360,6 @@ impl AuctionService {
                     return out(200, json!({"ok": false, "error": e}));
                 }
                 out(200, json!({"ok": true, "auction": snapshot}))
-            }
-            Err(AuctionError::ChainUnavailable) => {
-                let tag = body.get("bidderTag").and_then(|v| v.as_str()).unwrap_or("");
-                let txid = body.get("txid").and_then(|v| v.as_str()).unwrap_or("");
-                let authorization = if action == "refund" {
-                    a.preview_refund(tag).ok().map(|p| preview_json(&p))
-                } else if action == "pay" {
-                    a.preview_pay().ok().map(|p| preview_json(&p))
-                } else if action == "refund-note" {
-                    a.preview_uncounted(txid).ok().map(|p| preview_json(&p))
-                } else {
-                    None
-                };
-                // broadcast() does not mutate. Do not persist a false confirmation.
-                out(
-                    200,
-                    json!({
-                        "ok": false,
-                        "error": "chain_unavailable",
-                        "preview": authorization,
-                        "auction": view(a),
-                    }),
-                )
             }
             Err(e) => out(200, err(&e)),
         }

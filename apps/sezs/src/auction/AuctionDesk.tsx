@@ -2,12 +2,14 @@ import { FormEvent, useEffect, useState } from 'react'
 
 import { Movement } from '../ui/primitives'
 import {
-  approveTransfer,
+  authorizeBidder,
   chooseWinner,
   closeAuction,
   createAuction,
   isArtistKeyId,
+  lapseWindow,
   listAuctions,
+  markAbsent,
   openAuction,
   payArtist,
   recordArtistKey,
@@ -19,7 +21,7 @@ import type { AuctionResult, AuctionView } from './types'
 
 const phaseLabel = (a: AuctionView): string => {
   const p = a.phase
-  if (p.kind === 'winnerChosen') return `winner chosen · payout ${p.payout}`
+  if (p.kind === 'winnerChosen') return `offered · ${p.payout} · until ${p.untilHeight}`
   if (p.kind === 'settled') return `settled · ${p.winner.slice(0, 8)}`
   return p.kind
 }
@@ -28,7 +30,8 @@ const say = (r: AuctionResult): string => {
   if (r.ok) return `Book updated. Phase ${phaseLabel(r.auction)}.`
   if (r.error === 'chain_unavailable' && r.preview) {
     const a = r.preview
-    return `Chain spend refused. Preview ${a.kind} of ${a.amountZat} zat (gas ${a.gasZat}) on the ${a.rail} rail. Seats ${a.seats.join(' + ')}. Statement ${a.statementId.slice(0, 12)}. This is not a signature.`
+    const legs = a.legs.map((leg) => `${leg.role} ${leg.amountZat}`).join(', ') || 'no legs'
+    return `Chain spend refused. Preview ${a.kind} of ${a.amountZat} zat (gas ${a.gasZat}) on the ${a.rail} rail. Policy numbers: two bidder seats, threshold ${a.threshold}. This page did not check shares. Legs: ${legs}. Statement ${a.statementId.slice(0, 12)}. This is not a signature.`
   }
   if (r.error === 'no_bidder_key') {
     return 'This note has no bidder key. It stays on the book and is not refunded.'
@@ -39,10 +42,12 @@ const say = (r: AuctionResult): string => {
 export const AuctionDesk = ({ eventId }: { eventId?: string }) => {
   const [rows, setRows] = useState<AuctionView[]>([])
   const [selected, setSelected] = useState<string>('')
-  const [note, setNote] = useState('Key 1 is the artist and the runtime. Key 2 is the bidder. This page does not collect either signature.')
+  const [note, setNote] = useState('Policy numbers are two bidder seats and threshold 2. This page does not check shares and does not collect a signature.')
   const [busy, setBusy] = useState(false)
   const [artist, setArtist] = useState('')
   const [closeHeight, setCloseHeight] = useState('10')
+  const [windowLen, setWindowLen] = useState('2')
+  const [engineFee, setEngineFee] = useState('')
   const [eventField, setEventField] = useState(eventId || '')
   const [keyId, setKeyId] = useState('')
   const [height, setHeight] = useState('10')
@@ -95,11 +100,21 @@ export const AuctionDesk = ({ eventId }: { eventId?: string }) => {
   const onCreate = (e: FormEvent) => {
     e.preventDefault()
     const close = Number(closeHeight)
-    if (!eventField.trim() || !artist.trim() || !Number.isFinite(close) || close <= 0) {
+    const window = Number(windowLen)
+    const fee = engineFee.trim() === '' ? 0 : Number(engineFee)
+    if (!eventField.trim() || !artist.trim() || !Number.isInteger(close) || close <= 0) {
       setNote('Need an event, an artist participant id, and a close height.')
       return
     }
-    void run(() => createAuction(eventField.trim(), artist.trim(), close))
+    if (!Number.isInteger(window) || window <= 0) {
+      setNote('Window length is a positive number of heights.')
+      return
+    }
+    if (!Number.isInteger(fee) || fee < 0) {
+      setNote('Engine fee is a non-negative zat amount, or empty while the rate is unset.')
+      return
+    }
+    void run(() => createAuction(eventField.trim(), artist.trim(), close, window, fee))
   }
 
   const onKey = (e: FormEvent) => {
@@ -112,14 +127,11 @@ export const AuctionDesk = ({ eventId }: { eventId?: string }) => {
     void run(() => recordArtistKey(current.id, keyId.trim()))
   }
 
-  const losers = current?.bids.filter((b) => {
-    const p = current.phase
-    return p.kind !== 'winnerChosen' || b.bidderTag !== p.winner
-  }) || []
+  const bidders = current?.bids || []
 
   return (
     <div className="admin-stack">
-      <Movement n={1} title="New auction" lede="One artist key for the auction. Each bidder is key 2. The artist or the runtime offline freezes every unsigned spend. A bidder offline freezes only their own notes, and the winner can freeze the artist's payment." align="left">
+      <Movement n={1} title="New auction" lede="The recorded policy is two bidder shares and one co-signer share. This page does not check shares and does not move the deposit. After a bid is offered, the book flag is set before the window height. If the balance is marked absent or the window lapses, the book offers the next present bid." align="left">
         <form className="inline-form" onSubmit={onCreate}>
           <label className="fine">
             Event
@@ -132,6 +144,14 @@ export const AuctionDesk = ({ eventId }: { eventId?: string }) => {
           <label className="fine">
             Close height
             <input className="field" value={closeHeight} onChange={(e) => setCloseHeight(e.target.value)} inputMode="numeric" name="closeHeight" />
+          </label>
+          <label className="fine">
+            Window (heights)
+            <input className="field" value={windowLen} onChange={(e) => setWindowLen(e.target.value)} inputMode="numeric" name="windowLen" />
+          </label>
+          <label className="fine">
+            Engine fee (zat, optional)
+            <input className="field" value={engineFee} onChange={(e) => setEngineFee(e.target.value)} inputMode="numeric" name="engineFeeZat" />
           </label>
           <button className="pix-btn" type="submit" disabled={busy}>Create</button>
         </form>
@@ -161,14 +181,15 @@ export const AuctionDesk = ({ eventId }: { eventId?: string }) => {
         {!rows.length ? <p className="fine">No auctions yet.</p> : null}
         {current ? (
           <p className="fine">
-            Custody {current.custody.shares}, signer {current.custody.signer}, chain {current.custody.chain}.
+            Recorded policy: two bidder shares, one co-signer share. This page did not check shares. Custody {current.custody.shares}, signer {current.custody.signer}, chain {current.custody.chain}.
+            {current.absent.length ? ` Absent ${current.absent.length}.` : ''}
             {current.inner ? ` Nested position ${current.inner.nestedPositionId.slice(0, 12)}…` : ' Artist key not recorded.'}
           </p>
         ) : null}
       </Movement>
 
       {current ? (
-        <Movement n={3} title="Settle" lede="Pay the winner and refund the others are separate statements. Both stop at the chain. A preview is not a signature." align="left">
+        <Movement n={3} title="Settle" lede="The offered bidder sets the book flag inside the window. Pay and refund stop at the chain. A preview is not a signature, and the admin route does not set the flag." align="left">
           <form className="inline-form" onSubmit={onKey}>
             <label className="fine">
               Artist key id
@@ -192,7 +213,8 @@ export const AuctionDesk = ({ eventId }: { eventId?: string }) => {
             </button>
             <button className="pix-btn ghost" type="button" disabled={busy} onClick={() => void run(() => closeAuction(current.id))}>Close</button>
             <button className="pix-btn ghost" type="button" disabled={busy} onClick={() => void run(() => chooseWinner(current.id))}>Choose</button>
-            <button className="pix-btn ghost" type="button" disabled={busy} onClick={() => void run(() => approveTransfer(current.id))}>Approve transfer</button>
+            <button className="pix-btn ghost" type="button" disabled={busy} onClick={() => void run(() => authorizeBidder(current.id))}>Authorize</button>
+            <button className="pix-btn ghost" type="button" disabled={busy} onClick={() => void run(() => lapseWindow(current.id))}>Lapse</button>
           </div>
           {current.phase.kind === 'winnerChosen' ? (
             <div className="row" style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
@@ -200,10 +222,10 @@ export const AuctionDesk = ({ eventId }: { eventId?: string }) => {
                 Pay artist
               </button>
               <label className="fine">
-                Losing bidder
+                Bidder
                 <select className="field" value={bidder} onChange={(e) => setBidder(e.target.value)}>
                   <option value="">Select</option>
-                  {losers.map((b) => (
+                  {bidders.map((b) => (
                     <option key={b.bidderTag} value={b.bidderTag}>
                       {b.bidderTag.slice(0, 8)} · refund {b.refundDueZat}
                     </option>
@@ -217,6 +239,14 @@ export const AuctionDesk = ({ eventId }: { eventId?: string }) => {
                 onClick={() => void run(() => refundBidder(current.id, bidder))}
               >
                 Refund loser
+              </button>
+              <button
+                className="pix-btn ghost"
+                type="button"
+                disabled={busy || !bidder}
+                onClick={() => void run(() => markAbsent(current.id, bidder))}
+              >
+                Mark absent
               </button>
             </div>
           ) : null}

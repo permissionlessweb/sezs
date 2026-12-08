@@ -12,6 +12,8 @@ export type Phase =
       winner: string
       refunds: { pending: string[]; done: string[] }
       payout: Payout
+      untilHeight: number
+      skipped: string[]
     }
   | { kind: 'settled'; winner: string }
   | { kind: 'failed' }
@@ -40,7 +42,7 @@ export type InnerSession = {
   sessionId: string
 }
 
-/** Key 2's session. The record key in `outers` is the bidder tag. */
+/** Bidder session id. The record key in `outers` is the bidder tag. Shares are not here. */
 export type OuterSession = {
   bidderSeat: string
   sessionId: string
@@ -49,7 +51,7 @@ export type OuterSession = {
 export type Custody = {
   shares: 'not-stored'
   signer: 'zafu-frostd'
-  chain: string
+  chain: 'unavailable'
 }
 
 export type AuctionView = {
@@ -57,7 +59,10 @@ export type AuctionView = {
   eventId: string
   artistParticipantId: string
   closeHeight: number
+  windowLen: number
+  engineFeeZat: number
   height: number
+  absent: string[]
   phase: Phase
   registered: boolean
   paidAmount: number
@@ -72,19 +77,28 @@ export type AuctionView = {
 
 export type SpendKind = 'countedRefund' | 'uncountedRefund' | 'artistPayment'
 
+export type Leg = {
+  role: 'artist' | 'engine'
+  amountZat: number
+}
+
 /** A preview of the statement. Not a signature and not a broadcast. */
-export type SpendAuth = {
+export type SpendPreview = {
   kind: SpendKind
   amountZat: number
   gasZat: number
-  seats: string[]
+  seats: ['bidder', 'bidder']
+  threshold: 2
+  bidderShares: 2
+  cosignerShares: 1
+  legs: Leg[]
   statementId: string
-  rail: 'shielded' | 'transparent'
+  rail: 'shielded'
 }
 
 export type AuctionResult =
   | { ok: true; auction: AuctionView }
-  | { ok: false; error: string; preview?: SpendAuth; auction?: AuctionView }
+  | { ok: false; error: string; preview?: SpendPreview; auction?: AuctionView }
 
 export type AuctionList =
   | { ok: true; auctions: AuctionView[] }
