@@ -488,6 +488,7 @@ specs-quint:
     quint test docs/specs/quint/usher_authority.qnt
     quint test docs/specs/quint/door_consume.qnt
     quint test docs/specs/quint/ragu_epoch.qnt
+    quint run --init=initAustin --step=stepAustin --invariants noDoubleAdmission noValidDropped noBadPosted --max-steps=30 docs/specs/quint/ragu_epoch.qnt
     quint run --invariants P1_admit_at_most_once P1_count_agrees P3_cancel_refund_exclusive --max-steps=30 docs/specs/quint/ticket_lifecycle.qnt
     quint run --init=initAuth --step=stepAuth --invariants P2_ushers_cannot_issue_or_forge --max-steps=30 docs/specs/quint/usher_authority.qnt
     quint run --init=initDoor --step=stepDoor --invariants P1_door_consume_once P2_door_not_issued_by_usher --max-steps=30 docs/specs/quint/door_consume.qnt

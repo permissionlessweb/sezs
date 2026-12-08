@@ -11,6 +11,10 @@
 //
 // Byte constants are pasted from the 2026-12-05 bench file and from the
 // measured on-chain envelope (6346). 65536 is not a measured cap.
+//
+// AustinFlow (below) is his door path on one backend. The insert into
+// `pending` is one action. It does not model two backends, a lost list,
+// a batch that omits a yes, or secrecy. Id 2 is not a real ticket.
 module ragu_epoch {
   pure val COMPRESSED_EPOCH_BYTES: int = 6208
   pure val UNCOMPRESSED_SEED_BYTES: int = 34081184
@@ -145,4 +149,120 @@ module ragu_epoch {
     assert(UNCOMPRESSED_SEED_BYTES > MEASURED_ENVELOPE_BYTES),
     assert(COMPRESSED_EPOCH_BYTES < MEASURED_ENVELOPE_BYTES),
   }
+
+  // Instant admission. `held` is pending + mempool + chain.
+  // `doors` keeps the usher. A map would hide a second usher.
+  type Door = { id: int, usher: int }
+  pure val OK: Set[int] = Set(1, 3)
+
+  var pending: Set[int]
+  var mempool: Set[int]
+  var chain: Set[int]
+  var doors: Set[Door]
+
+  def held: Set[int] = pending.union(mempool).union(chain)
+
+  val noDoubleAdmission: bool =
+    doors.forall(a => size(doors.filter(b => b.id == a.id)) <= 1)
+
+  val noValidDropped: bool =
+    doors.forall(a => a.id.in(held))
+
+  val noBadPosted: bool =
+    held.forall(id => id.in(OK))
+
+  action initAustin: bool = all {
+    pending' = Set(),
+    mempool' = Set(),
+    chain' = Set(),
+    doors' = Set(),
+  }
+
+  action scan(usher: int, id: int): bool = all {
+    id.in(OK),
+    not(id.in(held)),
+    pending' = pending.union(Set(id)),
+    doors' = doors.union(Set({ id: id, usher: usher })),
+    mempool' = mempool,
+    chain' = chain,
+  }
+
+  action rejectBad(id: int): bool = all {
+    not(id.in(OK)),
+    pending' = pending,
+    mempool' = mempool,
+    chain' = chain,
+    doors' = doors,
+  }
+
+  action postEpoch: bool = all {
+    not(pending == Set()),
+    mempool == Set(),
+    mempool' = pending,
+    pending' = Set(),
+    chain' = chain,
+    doors' = doors,
+  }
+
+  action commitEpoch: bool = all {
+    not(mempool == Set()),
+    chain' = chain.union(mempool),
+    mempool' = Set(),
+    pending' = pending,
+    doors' = doors,
+  }
+
+  action stepAustin: bool =
+    nondet id = oneOf(Set(1, 2, 3))
+    nondet usher = oneOf(Set(10, 20))
+    any {
+      scan(usher, id),
+      rejectBad(id),
+      postEpoch,
+      commitEpoch,
+    }
+
+  run pendingNotOnChainTest = initAustin
+    .then(scan(10, 1))
+    .expect(1.in(pending) and not(1.in(chain)) and not(1.in(mempool)))
+
+  run secondUsherRejectedTest = initAustin
+    .then(scan(10, 1))
+    .then(scan(20, 1))
+    .fail()
+
+  run sameUsherRejectedTest = initAustin
+    .then(scan(10, 1))
+    .then(scan(10, 1))
+    .fail()
+
+  run badScanKeepsTheGoodTicketTest = initAustin
+    .then(scan(10, 1))
+    .then(rejectBad(2))
+    .then(postEpoch)
+    .then(commitEpoch)
+    .expect(1.in(chain) and not(2.in(chain)) and noValidDropped and noBadPosted and noDoubleAdmission)
+
+  run badIdCannotBeAdmittedTest = initAustin
+    .then(scan(10, 2))
+    .fail()
+
+  run mempoolRejectsWhileBroadcastTest = initAustin
+    .then(scan(10, 1))
+    .then(postEpoch)
+    .then(scan(20, 1))
+    .fail()
+
+  run chainRejectsAfterPostTest = initAustin
+    .then(scan(10, 1))
+    .then(postEpoch)
+    .then(commitEpoch)
+    .then(scan(20, 1))
+    .fail()
+
+  run newGuestWhileBroadcastTest = initAustin
+    .then(scan(10, 1))
+    .then(postEpoch)
+    .then(scan(20, 3))
+    .expect(3.in(pending) and 1.in(mempool) and noValidDropped and noBadPosted)
 }
