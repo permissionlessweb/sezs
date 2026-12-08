@@ -8,3 +8,8 @@
 TERP_IMAGE_REPO=terp-core
 TERP_IMAGE_VERSION=v6.5.0-pqhosts.1-arm64
 TERP_IMAGE_DIGEST=sha256:6019a1664fba0ad751eef38d2f3c8904c2c955043c8d731e93e1bfb2796efa61
+
+# Local id of the arm64 optimizer. Not a registry manifest digest.
+# do_up runs the chain image by id. optimize runs this id, not the tag.
+OPTIMIZER_IMAGE=terpnetwork/optimizer-arm64:0.17.0-rust1.97
+OPTIMIZER_ID=sha256:6261aaffe5199b0cc6eb336027e448df3434afcfbbecd9b74c4ca1be05cb9cf2

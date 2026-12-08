@@ -28,7 +28,7 @@ target="${ICT_CHAIN_TARGET:-$ict/target}"
 
 [ -f "$ict/Cargo.toml" ] && [ -d "$ict/ict-rs-cw-orch" ] || {
   echo "ict-chain-build: no ict-rs workspace at $ict (set ICT_RS_SRC)" >&2; exit 1; }
-if [ -n "$(git -C "$ict" status --porcelain --untracked-files=no)" ]; then
+if [ -n "$(git -C "$ict" status --porcelain -uall)" ]; then
   echo "ict-chain-build: $ict has tracked changes. Not compiling them." >&2
   exit 1
 fi

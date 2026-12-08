@@ -95,13 +95,23 @@ terpd_bin() {
 # ---------------------------------------------------------------------------
 load_pipeline() {
   local envf="$repo/build/out/pipeline.env"
+  local pins="$repo/build/pins"
+  [ -f "$pins" ] || die "no $pins"
   [ -f "$envf" ] || die "no $envf. Run just pipeline. e2e does not invent artifact paths."
   # shellcheck disable=SC1090
+  source "$pins"
+  [[ "${TERP_IMAGE_DIGEST:?}" =~ ^sha256:[0-9a-f]{64}$ ]] || die "pin digest is not sha256 and 64 hex"
+  local got tag_id
+  got=$(docker image inspect --format '{{.Id}}' "$TERP_IMAGE_DIGEST")
+  [ "$got" = "$TERP_IMAGE_DIGEST" ] || die "pinned image id is not local: $got"
+  tag_id=$(docker image inspect --format '{{.Id}}' "$TERP_IMAGE_REPO:$TERP_IMAGE_VERSION")
+  [ "$tag_id" = "$TERP_IMAGE_DIGEST" ] || die "tag $TERP_IMAGE_REPO:$TERP_IMAGE_VERSION moved off $TERP_IMAGE_DIGEST"
+  # ict-rs formats repository:version. sha256:<hex> is the local image id.
+  local hex="${TERP_IMAGE_DIGEST#sha256:}"
+  # shellcheck disable=SC1090
   source "$envf"
-  local image="${TERP_IMAGE_REPO:?}:${TERP_IMAGE_VERSION:?}"
-  local got
-  got=$(docker image inspect --format '{{.Id}}' "$image")
-  [ "$got" = "${TERP_IMAGE_DIGEST:?}" ] || die "$image id $got != pin $TERP_IMAGE_DIGEST"
+  export TERP_IMAGE_REPO=sha256
+  export TERP_IMAGE_VERSION="$hex"
   [ -x "${SEZS_SERVER_BIN:?}" ] || die "pipeline sezs-server missing: $SEZS_SERVER_BIN"
   [ -x "${SEZS_ORCH_DEPLOY_BIN:?}" ] || die "pipeline sezs-orch-deploy missing: $SEZS_ORCH_DEPLOY_BIN"
   [ -f "${SEZS_CONTRACT_ARTIFACTS:?}/cw_event_manifold.wasm" ] || die "pipeline wasm missing"
@@ -222,7 +232,6 @@ PY
       SEZS_CURATOR="$(cat "$KEYS/curator.addr")" SEZS_COORD="$(cat "$KEYS/coord.addr")" \
       SEZS_SERVICE="$(cat "$KEYS/service.addr")" SEZS_USHER="$(cat "$KEYS/usher.addr")" \
       SEZS_CONTRACT_ARTIFACTS="$ART" \
-      SEZS_CW_AVE_ARTIFACTS="${SEZS_CW_AVE_ARTIFACTS:-$HOME/abstract/terp-core/crates/cw-ave/artifacts}" \
       SEZS_MINIMAL_STACK="${SEZS_MINIMAL_STACK:-1}" SEZS_SKIP_CIRCUIT_UPLOAD="$SKIP_CIRCUIT" \
       RUST_LOG="${RUST_LOG:-warn}"
     SEZS_DEPLOY_SECP256K1="$("$TERPD" keys export curator --unarmored-hex --unsafe --yes --keyring-backend test --home "$KEYS" 2>/dev/null)"

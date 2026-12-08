@@ -31,6 +31,10 @@ if [[ -n "${TERP_OPTIMIZER_DIGEST:-}" ]]; then
     image="${image%@*}@${TERP_OPTIMIZER_DIGEST}"
   fi
 fi
+# Local image id. Not a registry digest. Wins over the tag and over @digest.
+if [[ -n "${TERP_OPTIMIZER_ID:-}" ]]; then
+  image="$TERP_OPTIMIZER_ID"
+fi
 
 if ! command -v docker >/dev/null 2>&1; then
   echo "optimize: docker is required (terp-optimizer runs in a container)" >&2

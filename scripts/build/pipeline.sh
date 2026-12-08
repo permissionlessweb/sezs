@@ -37,8 +37,17 @@ cargo build --locked --manifest-path "$root/crates/sezs-zec-watcher/Cargo.toml" 
   --release --features regtest \
   --bin sezs-zec-watcher --bin sezs-zec-regtest-wallet
 
-just optimize
-just circuits
+[ "$(uname -m)" = "arm64" ] || {
+  echo "pipeline: OPTIMIZER_ID is the arm64 image" >&2
+  exit 1
+}
+got=$(docker image inspect --format '{{.Id}}' "$OPTIMIZER_IMAGE")
+if [ "$got" != "$OPTIMIZER_ID" ]; then
+  echo "pipeline: $OPTIMIZER_IMAGE id is $got, pin is $OPTIMIZER_ID" >&2
+  exit 1
+fi
+TERP_OPTIMIZER_ID="$OPTIMIZER_ID" just optimize
+SEZS_REBUILD_CIRCUITS=1 just circuits
 
 mkdir -p "$out/bin" "$out/wasm"
 cp "$root/crates/target/release/sezs-server" "$out/bin/sezs-server"
@@ -48,9 +57,6 @@ cp "$root/crates/sezs-zec-watcher/target/release/sezs-zec-regtest-wallet" "$out/
 cp "$root/contracts/artifacts/cw_event_manifold.wasm" "$out/wasm/cw_event_manifold.wasm"
 
 cat >"$out/pipeline.env" <<EOF
-export TERP_IMAGE_REPO=$TERP_IMAGE_REPO
-export TERP_IMAGE_VERSION=$TERP_IMAGE_VERSION
-export TERP_IMAGE_DIGEST=$TERP_IMAGE_DIGEST
 export SEZS_SERVER_BIN=$out/bin/sezs-server
 export SEZS_ORCH_DEPLOY_BIN=$out/bin/sezs-orch-deploy
 export SEZS_CONTRACT_ARTIFACTS=$out/wasm
