@@ -1,7 +1,10 @@
 # Pins for the one sezs release pipeline. Source this file. It has no secrets.
 # Named pins, not pins.env: *.env is gitignored.
-# terp-core, zigner, and zafu are not copied into this repo and are not submodules.
-# Crate git revs stay in crates/Cargo.toml. Do not duplicate them here.
+# terp-core, zigner, and zafu are separate repos. Not copied. Not submodules.
+# Crate git revs stay in crates/Cargo.toml [patch]. Do not duplicate them here.
+# This file does not name a git revision for those repos. The chain image
+# labels have none, and no pipeline step compiles zigner or zafu.
+# ict-rs has no rev. e2e requires ICT_RS_SRC and a clean checkout.
 
 # Local image e2e must run. Decision C: do not overwrite this tag.
 # The image labels carry no git revision. The digest is the pin.

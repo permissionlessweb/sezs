@@ -39,7 +39,7 @@ for candidate in "${CW_AVE_ROOT:-}" "${TERP_RS_ROOT:-}" "${TERP_CORE_ROOT:+$TERP
 done
 
 if [ -z "$cw420" ] && [ -d "$search_root" ]; then
-  found=$(find "$search_root" -maxdepth 5 -type d -path "*/contracts/cw420" 2>/dev/null | head -1)
+  found=$(find "$search_root" -maxdepth 5 \( -name sezs-app -o -name node_modules \) -prune -o -type d -path "*/contracts/cw420" -print 2>/dev/null | head -1)
   [ -n "$found" ] && cw420="$found"
 fi
 

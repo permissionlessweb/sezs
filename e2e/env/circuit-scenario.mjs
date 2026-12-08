@@ -12,7 +12,6 @@
 import { spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { homedir } from 'node:os'
 import { payInvoice } from './real.mjs'
 
 const manifestPath = process.env.SEZS_E2E_MANIFEST
@@ -20,10 +19,11 @@ if (!manifestPath) throw new Error('SEZS_E2E_MANIFEST is required')
 if (process.env.SEZS_E2E_CIRCUIT !== '1') throw new Error('SEZS_E2E_CIRCUIT=1 is required')
 
 const M = JSON.parse(readFileSync(manifestPath, 'utf8'))
-const circuits = process.env.SEZS_CIRCUITS_SRC || join(homedir(), 'abstract/_worktrees/sezs-circuits')
-const bin = process.env.SEZS_CIRCUIT_E2E_BIN || join(circuits, 'circuits/target/release/circuit-e2e')
-const repo = process.env.SEZS_E2E_REPO || join(homedir(), 'abstract/_worktrees/sezs-e2e-circuits')
-process.env.SEZS_PQ_HOST_WASM = process.env.SEZS_PQ_HOST_WASM || join(repo, 'contracts/artifacts/pq_host_meter.wasm')
+const bin = process.env.SEZS_CIRCUIT_E2E_BIN
+const artifacts = process.env.SEZS_CONTRACT_ARTIFACTS
+if (!bin) throw new Error('SEZS_CIRCUIT_E2E_BIN is required')
+if (!artifacts) throw new Error('SEZS_CONTRACT_ARTIFACTS is required')
+process.env.SEZS_PQ_HOST_WASM = process.env.SEZS_PQ_HOST_WASM || join(artifacts, 'pq_host_meter.wasm')
 if (!existsSync(process.env.SEZS_PQ_HOST_WASM)) {
   throw new Error(`missing meter wasm at ${process.env.SEZS_PQ_HOST_WASM}`)
 }

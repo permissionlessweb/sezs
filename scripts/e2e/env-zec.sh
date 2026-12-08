@@ -14,9 +14,7 @@
 #   confirmations to sezs-server's loopback watcher channel.
 set -euo pipefail
 cmd="${1:?chain|watcher}"; root="${2:?root}"
-here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-repo=$(cd "$here/../.." && pwd)
-BINS="${SEZS_ZEC_BIN_DIR:-$repo/crates/sezs-zec-watcher/target/release}"
+BINS="${SEZS_ZEC_BIN_DIR:?set SEZS_ZEC_BIN_DIR from just pipeline}"
 WALLET="$BINS/sezs-zec-regtest-wallet"
 WATCHER="$BINS/sezs-zec-watcher"
 ZAKURAD="${ZAKURAD_BIN:-$HOME/.ict-rs/bins/zakurad}"

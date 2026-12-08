@@ -48,19 +48,38 @@ if [ "$got" != "$OPTIMIZER_ID" ]; then
 fi
 TERP_OPTIMIZER_ID="$OPTIMIZER_ID" just optimize
 SEZS_REBUILD_CIRCUITS=1 just circuits
+cargo build --locked --manifest-path "$root/circuits/Cargo.toml" --release \
+  -p sezs-circuit-e2e --bin circuit-e2e
+
+params="$root/circuits/sezs-ticket-v2/artifacts"
+[ -f "$params/sezs_consume_v2.params" ] && [ -f "$params/sezs_consume_v2.vkbody" ] || {
+  echo "pipeline: circuit params or verifying key missing in $params" >&2
+  exit 1
+}
+[ -f "$root/contracts/artifacts/cw_event_manifold.wasm" ] || {
+  echo "pipeline: cw_event_manifold.wasm missing" >&2
+  exit 1
+}
+[ -f "$root/contracts/artifacts/pq_host_meter.wasm" ] || {
+  echo "pipeline: pq_host_meter.wasm missing" >&2
+  exit 1
+}
 
 mkdir -p "$out/bin" "$out/wasm"
 cp "$root/crates/target/release/sezs-server" "$out/bin/sezs-server"
 cp "$root/crates/target/release/sezs-orch-deploy" "$out/bin/sezs-orch-deploy"
 cp "$root/crates/sezs-zec-watcher/target/release/sezs-zec-watcher" "$out/bin/sezs-zec-watcher"
 cp "$root/crates/sezs-zec-watcher/target/release/sezs-zec-regtest-wallet" "$out/bin/sezs-zec-regtest-wallet"
+cp "$root/circuits/target/release/circuit-e2e" "$out/bin/circuit-e2e"
 cp "$root/contracts/artifacts/cw_event_manifold.wasm" "$out/wasm/cw_event_manifold.wasm"
+cp "$root/contracts/artifacts/pq_host_meter.wasm" "$out/wasm/pq_host_meter.wasm"
 
 cat >"$out/pipeline.env" <<EOF
 export SEZS_SERVER_BIN=$out/bin/sezs-server
 export SEZS_ORCH_DEPLOY_BIN=$out/bin/sezs-orch-deploy
 export SEZS_CONTRACT_ARTIFACTS=$out/wasm
 export SEZS_ZEC_BIN_DIR=$out/bin
+export SEZS_CIRCUIT_E2E_BIN=$out/bin/circuit-e2e
 EOF
 
 echo "pipeline: wrote $out/pipeline.env"

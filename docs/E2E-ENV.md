@@ -161,7 +161,7 @@ The test suite then runs `e2e/env/circuit-scenario.mjs`, which:
 
 Track A and Track B have no verifier host function on this chain. The report records that as `blocked` with the reason. It does not stub a verifier or invent gas. The scenario fails if the production on-chain consume fails or either native verifier rejects.
 
-The prover binary is `circuit-e2e` from the circuits worktree (`SEZS_CIRCUITS_SRC`, default `~/abstract/_worktrees/sezs-circuits`, or `SEZS_CIRCUIT_E2E_BIN`). A missing binary is a failure. Without `SEZS_E2E_CIRCUIT=1` the scenario is not part of the suite, because circuit upload itself is off.
+The prover binary is `circuit-e2e` from `just pipeline` (`SEZS_CIRCUIT_E2E_BIN` in `build/out/pipeline.env`). The meter wasm is `pq_host_meter.wasm` in `SEZS_CONTRACT_ARTIFACTS`. A missing binary is a failure. Without `SEZS_E2E_CIRCUIT=1` the scenario is not part of the suite, because circuit upload itself is off.
 
 ## Known limits / remaining work
 

@@ -117,6 +117,10 @@ load_pipeline() {
   [ -f "${SEZS_CONTRACT_ARTIFACTS:?}/cw_event_manifold.wasm" ] || die "pipeline wasm missing"
   [ -x "${SEZS_ZEC_BIN_DIR:?}/sezs-zec-watcher" ] || die "pipeline watcher missing"
   [ -x "${SEZS_ZEC_BIN_DIR}/sezs-zec-regtest-wallet" ] || die "pipeline regtest wallet missing"
+  [ -x "${SEZS_CIRCUIT_E2E_BIN:?}" ] || die "pipeline circuit-e2e missing: $SEZS_CIRCUIT_E2E_BIN"
+  [ -f "${SEZS_CONTRACT_ARTIFACTS}/pq_host_meter.wasm" ] || die "pipeline meter wasm missing"
+  [ -f "$repo/circuits/sezs-ticket-v2/artifacts/sezs_consume_v2.params" ] || die "pipeline circuit params missing"
+  [ -f "$repo/circuits/sezs-ticket-v2/artifacts/sezs_consume_v2.vkbody" ] || die "pipeline verifying key missing"
 }
 
 # ---------------------------------------------------------------------------
@@ -219,10 +223,8 @@ spec = {"events": [{
 }]}
 json.dump(spec, open(out, "w"), indent=2)
 PY
-  local DEPLOY_BIN="${SEZS_ORCH_DEPLOY_BIN:-$repo/crates/target/release/sezs-orch-deploy}"
-  [ -x "$DEPLOY_BIN" ] || die "no sezs-orch-deploy at $DEPLOY_BIN (cargo build --release -p sezs-orch)"
-  local ART="${SEZS_CONTRACT_ARTIFACTS:-$repo/contracts/artifacts}"
-  [ -f "$ART/cw_event_manifold.wasm" ] || die "no cw_event_manifold.wasm in $ART: run 'just optimize' (terp-optimizer) or set SEZS_CONTRACT_ARTIFACTS to a built artifacts dir"
+  local DEPLOY_BIN="${SEZS_ORCH_DEPLOY_BIN:?}"
+  local ART="${SEZS_CONTRACT_ARTIFACTS:?}"
   shasum -a 256 "$ART/cw_event_manifold.wasm" | awk '{print $1}' >"$ROOT/artifacts/cw_event_manifold.sha256"
   echo "$ART" >"$ROOT/artifacts/source"
   local SKIP_CIRCUIT=1; [ "${SEZS_E2E_CIRCUIT:-0}" = 1 ] && SKIP_CIRCUIT=0
@@ -254,8 +256,7 @@ PY
   local SRV_PORT WEB_PORT DOCS_PORT
   SRV_PORT=$(free_port); WEB_PORT=$(free_port); DOCS_PORT=$(free_port)
   local SRV="http://127.0.0.1:$SRV_PORT" WEB="http://127.0.0.1:$WEB_PORT" DOCS="http://127.0.0.1:$DOCS_PORT"
-  local SERVER_BIN="${SEZS_SERVER_BIN:-$repo/crates/target/release/sezs-server}"
-  [ -x "$SERVER_BIN" ] || die "no sezs-server at $SERVER_BIN"
+  local SERVER_BIN="${SEZS_SERVER_BIN:?}"
   SEZS_BIND="$SRV_PORT" SEZS_SESSION_HOST=127.0.0.1 SEZS_STATE_DIR="$ROOT/state" \
   SEZS_EVENT_CONTRACT="$CONTRACT" SEZS_EVENT_ID="$EVENT_ID" SEZS_LCD="$LCD" \
   SEZS_ALLOWED_ORIGINS="$WEB,$SRV" SEZS_EMAIL_ALLOWED_ORIGINS="$WEB,$SRV" \
@@ -451,7 +452,9 @@ do_status() {
 
 do_test() {
   local r; r=$(current_root) || die "no env is up (scripts/e2e/env.sh up)"
-  bash "$repo/scripts/e2e/env-test.sh" "$r/manifest.json"
+  load_pipeline
+  local TERPD; TERPD=$(terpd_bin) || die "terpd not found (set SEZS_V2_TERPD)"
+  SEZS_V2_TERPD="$TERPD" bash "$repo/scripts/e2e/env-test.sh" "$r/manifest.json"
 }
 
 do_record() {

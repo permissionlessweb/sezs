@@ -5,7 +5,7 @@
 set -euo pipefail
 
 repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-zigner="${SEZS_ZIGNER_WORKTREE:-$HOME/abstract/_worktrees/zigner-bonsai-pq}"
+zigner="${SEZS_ZIGNER_WORKTREE:?set SEZS_ZIGNER_WORKTREE to the zigner checkout. It is not copied into sezs.}"
 out="$repo/e2e-artifacts/bonsai-usher-checkin"
 report="$out/report.json"
 lock="/tmp/sezs-e2e.lock"
@@ -13,7 +13,7 @@ avd="sezs-e2e-zigner"
 port=5682
 pkg="net.rotko.zigner.debug"
 serial="emulator-$port"
-bonsai_e2e="${SEZS_BONSAI_E2E:-$HOME/abstract/_worktrees/sezs-e2e-bonsai/e2e/bonsai/target/release/bonsai-e2e}"
+bonsai_e2e="${SEZS_BONSAI_E2E:-$repo/e2e/bonsai/target/release/bonsai-e2e}"
 sdk="$out/android-sdk"
 lib_sdk="$HOME/Library/Android/sdk"
 brew_sdk="/opt/homebrew/share/android-commandlinetools"
@@ -200,13 +200,20 @@ if [ "$verify_rc" = 0 ] && [ "$flipped_rc" != 0 ]; then
   host_ok=1
 fi
 
-python3 - "$report" "$verify_rc" "$flipped_rc" "$host_ok" "$pk_hex" "$pk_len" "$msg_len" "$sig_len" <<'PY'
-import json, os, sys
-report, verify_rc, flipped_rc, host_ok, pk_hex, pk_len, msg_len, sig_len = sys.argv[1:]
-image = os.popen("docker image inspect terp-core:v6.5.0-bonsai.1-arm64 >/dev/null 2>&1; echo $?").read().strip() == "0"
-wasm = os.path.isfile(os.path.expanduser("~/abstract/_worktrees/sezs-e2e-bonsai/contracts/artifacts/bonsai_usher.wasm"))
-binary = os.path.isfile(os.path.expanduser("~/abstract/_worktrees/sezs-e2e-bonsai/e2e/bonsai/target/release/bonsai-e2e"))
-event_wasm = os.path.isfile(os.path.expanduser("~/abstract/_worktrees/sezs-e2e-bonsai-wallets/contracts/artifacts/cw_event_manifold.wasm"))
+python3 - "$report" "$repo" "$verify_rc" "$flipped_rc" "$host_ok" "$pk_hex" "$pk_len" "$msg_len" "$sig_len" <<'PY'
+import json, os, subprocess, sys
+report, repo, verify_rc, flipped_rc, host_ok, pk_hex, pk_len, msg_len, sig_len = sys.argv[1:]
+pins = {}
+for line in open(os.path.join(repo, "build/pins")):
+    line = line.split("#", 1)[0].strip()
+    if not line or "=" not in line:
+        continue
+    k, v = line.split("=", 1)
+    pins[k] = v
+image_ref = pins.get("TERP_IMAGE_REPO", "") + ":" + pins.get("TERP_IMAGE_VERSION", "")
+image = subprocess.run(["docker", "image", "inspect", image_ref], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+binary = os.path.isfile(os.path.join(repo, "e2e/bonsai/target/release/bonsai-e2e"))
+event_wasm = os.path.isfile(os.path.join(repo, "build/out/wasm/cw_event_manifold.wasm"))
 doc = {
   "scenario": "bonsai-usher-checkin",
   "ok": False,
@@ -235,12 +242,11 @@ doc = {
   "contract": {
     "ok": False,
     "blocked": True,
-    "image": "terp-core:v6.5.0-bonsai.1-arm64",
+    "image": image_ref,
     "image_present": image,
-    "wasm_present": wasm,
     "scenario_binary_present": binary,
     "event_wasm_present": event_wasm,
-    "reason": "terp-core:v6.5.0-bonsai.1-arm64, bonsai_usher.wasm, and bonsai-e2e are present. The chain env still requires cw_event_manifold.wasm, which is not in the artifact paths, so the contract scenario was not started.",
+    "reason": "Host verify of the device bytes is not a chain run. The contract leg was not started.",
   },
 }
 json.dump(doc, open(report, "w"), indent=2)

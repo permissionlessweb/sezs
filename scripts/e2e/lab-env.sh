@@ -34,10 +34,7 @@ elif [ -n "${TERPD:-}" ] && [ -x "${TERPD}" ] && command -v "$TERPD" >/dev/null 
 else
   terpd=""
   for candidate in \
-      "${SEZS_BINS:-$HOME/.ict-rs/bins}/terpd" \
-      "${TERP_CORE_ROOT:-}/build/terpd" \
-      "$HOME/abstract/terp-core/build/terpd" \
-      "$HOME/abstract/terp-core/build/stage-v65/terpd"; do
+      "${SEZS_BINS:-$HOME/.ict-rs/bins}/terpd"; do
     if [ -n "$candidate" ] && [ -x "$candidate" ]; then terpd="$candidate"; break; fi
   done
   if [ -z "$terpd" ] && command -v terpd >/dev/null 2>&1; then
