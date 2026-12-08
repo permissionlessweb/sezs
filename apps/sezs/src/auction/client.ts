@@ -72,7 +72,8 @@ export const auctionOf = (v: unknown): AuctionView | null => {
     bids: Array.isArray(o.bids) ? o.bids.filter(isBid) : [],
     notes: Array.isArray(o.notes) ? o.notes.filter(isNote) : [],
     inner: innerOf(o.inner),
-    outers: Array.isArray(o.outers) ? o.outers.filter(isOuter) : [],
+    outers: outersOf(o.outers),
+    uncountedDone: stringsOf(o.uncountedDone),
     custody: { shares: 'not-stored', signer: 'zafu-frostd', chain: c.chain },
   }
 }
@@ -124,34 +125,37 @@ const innerOf = (v: unknown): AuctionView['inner'] => {
   }
 }
 
-const isOuter = (v: unknown): v is AuctionView['outers'][number] => {
+const isOuter = (v: unknown): v is AuctionView['outers'][string] => {
   if (!v || typeof v !== 'object') return false
   const o = v as Record<string, unknown>
-  return (
-    typeof o.bidderTag === 'string' &&
-    typeof o.bidderSeat === 'string' &&
-    typeof o.backendOuterSeat === 'string' &&
-    typeof o.nestedPositionId === 'string' &&
-    typeof o.sessionId === 'string' &&
-    (o.innerAuthorization === 'idle' || o.innerAuthorization === 'armed')
-  )
+  return typeof o.bidderSeat === 'string' && typeof o.sessionId === 'string'
 }
+
+const outersOf = (v: unknown): AuctionView['outers'] => {
+  if (!v || typeof v !== 'object' || Array.isArray(v)) return {}
+  const out: AuctionView['outers'] = {}
+  for (const [tag, raw] of Object.entries(v as Record<string, unknown>)) {
+    if (isOuter(raw)) out[tag] = raw
+  }
+  return out
+}
+
+const stringsOf = (v: unknown): string[] =>
+  Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : []
 
 const authOf = (v: unknown): SpendAuth | undefined => {
   if (!v || typeof v !== 'object') return undefined
   const o = v as Record<string, unknown>
-  if (o.kind !== 'refund' && o.kind !== 'artistPayment') return undefined
+  if (o.kind !== 'countedRefund' && o.kind !== 'uncountedRefund' && o.kind !== 'artistPayment') return undefined
   if (typeof o.amountZat !== 'number' || typeof o.gasZat !== 'number') return undefined
   if (o.rail !== 'shielded' && o.rail !== 'transparent') return undefined
-  if (o.artistInner !== 'idle' && o.artistInner !== 'armed') return undefined
+  if (typeof o.statementId !== 'string') return undefined
   return {
     kind: o.kind,
     amountZat: o.amountZat,
     gasZat: o.gasZat,
-    noteCount: typeof o.noteCount === 'number' ? o.noteCount : 0,
-    countedSum: typeof o.countedSum === 'number' ? o.countedSum : 0,
     seats: Array.isArray(o.seats) ? o.seats.filter((s): s is string => typeof s === 'string') : [],
-    artistInner: o.artistInner,
+    statementId: o.statementId,
     rail: o.rail,
   }
 }
@@ -171,7 +175,7 @@ const post = async (path: string, body: unknown): Promise<AuctionResult> => {
   return {
     ok: false,
     error: typeof o.error === 'string' ? o.error : 'refused',
-    authorization: authOf(o.authorization),
+    preview: authOf(o.preview),
     auction: auction || undefined,
   }
 }
@@ -203,10 +207,10 @@ export const chooseWinner = (id: string) => post(`/sezs/auctions/${id}/choose`, 
 
 export const approveTransfer = (id: string) => post(`/sezs/auctions/${id}/approve`, {})
 
-export const armInner = (id: string, bidderTag: string) =>
-  post(`/sezs/auctions/${id}/inner-sign`, { bidderTag })
-
 export const payArtist = (id: string) => post(`/sezs/auctions/${id}/pay`, {})
 
 export const refundBidder = (id: string, bidderTag: string) =>
   post(`/sezs/auctions/${id}/refund`, { bidderTag })
+
+export const refundNote = (id: string, txid: string) =>
+  post(`/sezs/auctions/${id}/refund-note`, { txid })

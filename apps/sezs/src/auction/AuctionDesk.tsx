@@ -3,7 +3,6 @@ import { FormEvent, useEffect, useState } from 'react'
 import { Movement } from '../ui/primitives'
 import {
   approveTransfer,
-  armInner,
   chooseWinner,
   closeAuction,
   createAuction,
@@ -14,6 +13,7 @@ import {
   recordArtistKey,
   recordHeight,
   refundBidder,
+  refundNote,
 } from './client'
 import type { AuctionResult, AuctionView } from './types'
 
@@ -26,9 +26,12 @@ const phaseLabel = (a: AuctionView): string => {
 
 const say = (r: AuctionResult): string => {
   if (r.ok) return `Book updated. Phase ${phaseLabel(r.auction)}.`
-  if (r.error === 'chain_unavailable' && r.authorization) {
-    const a = r.authorization
-    return `Chain spend refused. ${a.kind} of ${a.amountZat} zat on the ${a.rail} rail is authorized and not broadcast. Artist inner is ${a.artistInner}.`
+  if (r.error === 'chain_unavailable' && r.preview) {
+    const a = r.preview
+    return `Chain spend refused. Preview ${a.kind} of ${a.amountZat} zat (gas ${a.gasZat}) on the ${a.rail} rail. Seats ${a.seats.join(' + ')}. Statement ${a.statementId.slice(0, 12)}. This is not a signature.`
+  }
+  if (r.error === 'no_bidder_key') {
+    return 'This note has no bidder key. It stays on the book and is not refunded.'
   }
   return r.error
 }
@@ -36,7 +39,7 @@ const say = (r: AuctionResult): string => {
 export const AuctionDesk = ({ eventId }: { eventId?: string }) => {
   const [rows, setRows] = useState<AuctionView[]>([])
   const [selected, setSelected] = useState<string>('')
-  const [note, setNote] = useState('Auctions use the static artist key once. Spends wait for zafu frostd.')
+  const [note, setNote] = useState('Key 1 is the artist and the runtime. Key 2 is the bidder. This page does not collect a signature.')
   const [busy, setBusy] = useState(false)
   const [artist, setArtist] = useState('')
   const [closeHeight, setCloseHeight] = useState('10')
@@ -116,7 +119,7 @@ export const AuctionDesk = ({ eventId }: { eventId?: string }) => {
 
   return (
     <div className="admin-stack">
-      <Movement n={1} title="New auction" lede="One artist key for the whole auction. The backend keeps a separate seat for each bid." align="left">
+      <Movement n={1} title="New auction" lede="One artist key for the auction. Each bidder is key 2." align="left">
         <form className="inline-form" onSubmit={onCreate}>
           <label className="fine">
             Event
@@ -165,7 +168,7 @@ export const AuctionDesk = ({ eventId }: { eventId?: string }) => {
       </Movement>
 
       {current ? (
-        <Movement n={3} title="Settle" lede="Pay the winner and refund the others are separate spends. Both stop at the chain until frostd can sign." align="left">
+        <Movement n={3} title="Settle" lede="Pay the winner and refund the others are separate statements. A preview is not a signature." align="left">
           <form className="inline-form" onSubmit={onKey}>
             <label className="fine">
               Artist key id
@@ -193,14 +196,6 @@ export const AuctionDesk = ({ eventId }: { eventId?: string }) => {
           </div>
           {current.phase.kind === 'winnerChosen' ? (
             <div className="row" style={{ display: 'flex', gap: '0.75rem', flexWrap: 'wrap' }}>
-              <button
-                className="pix-btn ghost"
-                type="button"
-                disabled={busy}
-                onClick={() => void run(() => armInner(current.id, current.phase.kind === 'winnerChosen' ? current.phase.winner : ''))}
-              >
-                Artist signs payout
-              </button>
               <button className="pix-btn" type="button" disabled={busy} onClick={() => void run(() => payArtist(current.id))}>
                 Pay artist
               </button>
@@ -224,6 +219,39 @@ export const AuctionDesk = ({ eventId }: { eventId?: string }) => {
                 Refund loser
               </button>
             </div>
+          ) : null}
+          {current.notes.some((n) => n.class !== 'counted') ? (
+            <table className="payroll-table">
+              <thead>
+                <tr>
+                  <th>Uncounted note</th>
+                  <th>Class</th>
+                  <th>Zat</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                {current.notes
+                  .filter((n) => n.class !== 'counted')
+                  .map((n) => (
+                    <tr key={n.txid}>
+                      <td className="mono">{n.txid.slice(0, 12)}</td>
+                      <td>{n.class}</td>
+                      <td className="mono">{n.zat}</td>
+                      <td>
+                        <button
+                          className="pix-btn ghost"
+                          type="button"
+                          disabled={busy || current.uncountedDone.includes(n.txid)}
+                          onClick={() => void run(() => refundNote(current.id, n.txid))}
+                        >
+                          Refund note
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+              </tbody>
+            </table>
           ) : null}
           {current.bids.length ? (
             <table className="payroll-table">
