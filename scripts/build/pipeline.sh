@@ -6,6 +6,8 @@ set -euo pipefail
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 cd "$root"
+# Drift fails before the build lock is taken.
+python3 "$root/deploy/stackgen.py" --check
 # shellcheck disable=SC1091
 source "$root/build/pins"
 

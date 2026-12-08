@@ -25,3 +25,21 @@ Wirth reviewer `01a25474-4dda-7d12-b177-696b0076765f`. DJB reviewer `01a25474-4d
 - Health is `GET /sezs/session/health`, `GET /health`, `tcp/25`, or the fixed argv `sezs-zec-watcher status`. No headers, no shell.
 - Mail image context is `e2e/mail` only. Guest MX is not a host port. No SMTP password key.
 - `stack-up` will refuse `groot2` and `hosted`.
+
+## Generator review (2026-12-08)
+
+Wirth reviewer `01a255e3-ed36-7893-8e47-d5770990a7d6`. DJB reviewer `01a255e3-ed39-7c42-8171-4ce90914e9bc`. Both read-only.
+
+### Changed
+
+- The hosted SDL has no `expose`. `scan` rejects `global: true`. `provider-services sdl-to-manifest` then exits 1 with `zero global services`. That is the lint result. A global accept is not written back in to make the linter quiet.
+- The publish forwarder runs only when `SEZS_BRIDGE_FORWARD=1` and the address is a private range. Compose sets that on the server. k8s and the SDL do not. The lightwalletd forwarder binds `127.0.0.1:9067` only.
+- The checker mount list for the server is `session` and `watcher-token`. The server process reads the token file. The earlier list said `session` only.
+- The k8s mail probe is `tcpSocket` port 25.
+
+### Kept
+
+- Three printers. Wirth asked for one arm table and about 600 fewer lines of templates. The printers stay, because compose (shared netns), k8s (sidecar, init copy, tcp probe), and SDL (no expose, no regtest URL) are different formats of one checked selection. `render` still checks the profile lists before it prints.
+- The k8s init container. Wirth would delete it. DJB accepted it: a secret volume at mode 0400 is root-owned, and the watcher rejects a group-readable mode, so a root init copies the files to mode 0400 and uid 65534. The server mount is not the viewing key.
+- Generated Dockerfiles. They are the COPY contract for `build/out/linux`. They are not a second cargo pipeline.
+- `postfix status` as the compose mail check. Compose has no tcp probe. That check went healthy on the local up. Alpine already contains `wget` via busybox, so the server probe was not switched. The server image was not built.
