@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 license = "BSD-3-Clause"
-description = "Loopback event runtime skeleton. Own ed25519 node id. No FROST and no Bluetooth radio."
+description = "Offline-first SEZs event runtime: Bitchat Noise XX DMs, MeshCore LoRa companion, WebSocket web chat, SQLite offline store, and local LLM routing sidecar."
 
 [lib]
 name = "sezs_event_runtime"
@@ -16,14 +16,19 @@ path = "src/bin/sezs-event-runtime.rs"
 
 [dependencies]
 anyhow = "1"
-axum = { version = "0.7", default-features = false, features = ["http1", "json", "tokio"] }
+axum = { version = "0.7", default-features = false, features = ["http1", "json", "tokio", "ws"] }
 ed25519-dalek = { version = "2", features = ["rand_core"] }
 hex = "0.4"
 rand = "0.8"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal"] }
+snow = "0.10"
+subtle = "2.6"
+thiserror = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time"] }
 
 [dev-dependencies]
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tempfile = "3"
