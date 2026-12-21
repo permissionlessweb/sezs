@@ -25,7 +25,7 @@ fn from_b64_any(s: &str) -> Option<Vec<u8>> {
     }
     let mut std = raw.replace('-', "+").replace('_', "/");
     let pad = (4 - (std.len() % 4)) % 4;
-    std.extend(std::iter::repeat('=').take(pad));
+    std.extend(std::iter::repeat_n('=', pad));
     base64::engine::general_purpose::STANDARD.decode(std).ok()
 }
 
@@ -34,7 +34,7 @@ fn is_ipv4_host(host: &str) -> bool {
     parts.len() == 4
         && parts
             .iter()
-            .all(|p| p.parse::<u8>().is_ok() && *p != "" && p.chars().all(|c| c.is_ascii_digit()))
+            .all(|p| p.parse::<u8>().is_ok() && !p.is_empty() && p.chars().all(|c| c.is_ascii_digit()))
 }
 
 pub fn resolve_rp_id_for_origin(origin: &str, configured_rp_id: Option<&str>) -> Option<String> {
@@ -56,16 +56,28 @@ pub fn resolve_rp_id_for_origin(origin: &str, configured_rp_id: Option<&str>) ->
     Some(host)
 }
 
-pub fn verify_passkey_assertion(
-    origin: &str,
-    rp_id: Option<&str>,
-    challenge_b64: &str,
-    public_key: &str,
-    client_data_json: &str,
-    authenticator_data: &str,
-    signature: &str,
-    prev_sign_count: u32,
-) -> Result<PasskeyOk, &'static str> {
+pub struct PasskeyAssertion<'a> {
+    pub origin: &'a str,
+    pub rp_id: Option<&'a str>,
+    pub challenge_b64: &'a str,
+    pub public_key: &'a str,
+    pub client_data_json: &'a str,
+    pub authenticator_data: &'a str,
+    pub signature: &'a str,
+    pub prev_sign_count: u32,
+}
+
+pub fn verify_passkey_assertion(input: PasskeyAssertion<'_>) -> Result<PasskeyOk, &'static str> {
+    let PasskeyAssertion {
+        origin,
+        rp_id,
+        challenge_b64,
+        public_key,
+        client_data_json,
+        authenticator_data,
+        signature,
+        prev_sign_count,
+    } = input;
     let expected_rp_id = rp_id
         .map(|s| s.to_string())
         .filter(|s| !s.is_empty())

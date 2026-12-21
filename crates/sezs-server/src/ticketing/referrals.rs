@@ -873,6 +873,39 @@ impl ReferralLedger {
         self.register_link(cert, share_sk, spec.base_url)
     }
 
+    fn classify_cert_error(
+        &mut self,
+        err: LinkError,
+        link_hash: LinkHash,
+        parent_hash: Option<LinkHash>,
+    ) -> LinkValidity {
+        match err {
+            LinkError::Expired => {
+                self.bump_expired(link_hash);
+                LinkValidity::Expired {
+                    link_hash,
+                    parent_hash,
+                }
+            }
+            LinkError::InvalidSignature => {
+                self.bump_invalid(link_hash);
+                LinkValidity::InvalidSignature
+            }
+            LinkError::MalformedLink
+            | LinkError::MalformedDiversifier
+            | LinkError::InvalidFanOut
+            | LinkError::InvalidTtl
+            | LinkError::UnknownParent
+            | LinkError::MaxDepthExceeded
+            | LinkError::FanOutExhausted
+            | LinkError::Revoked
+            | LinkError::WrongEvent
+            | LinkError::RateLimited
+            | LinkError::PendingCapReached
+            | LinkError::Unauthorized => LinkValidity::Malformed,
+        }
+    }
+
     pub fn validate_link(
         &mut self,
         input: LinkInput<'_>,
@@ -898,20 +931,7 @@ impl ReferralLedger {
             };
             let hash = cert.link_hash();
             if let Err(err) = cert.verify_offline(now_ms) {
-                return match err {
-                    LinkError::Expired => {
-                        self.bump_expired(hash);
-                        LinkValidity::Expired {
-                            link_hash: hash,
-                            parent_hash: cert.origin.parent_hash(),
-                        }
-                    }
-                    LinkError::InvalidSignature => {
-                        self.bump_invalid(hash);
-                        LinkValidity::InvalidSignature
-                    }
-                    _ => LinkValidity::Malformed,
-                };
+                return self.classify_cert_error(err, hash, cert.origin.parent_hash());
             }
             return self.check_stored_link(hash, event_id, now_ms, consume_use);
         }

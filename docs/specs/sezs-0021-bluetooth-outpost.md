@@ -5,7 +5,7 @@ Owners: SEZS contributors <noreply@permissionless.money>
 Status: Draft
 Category: Protocol / Interface
 Created: 2026-11-24
-Last-Updated: 2026-11-25
+Last-Updated: 2026-12-21
 License: Apache-2.0
 ```
 
@@ -98,6 +98,41 @@ sibling process on the same host. It MUST NOT live in the zigner tree.
 
 Ticket openings are dropped from the ingest queue after a consume attempt
 finishes.
+
+### Unified Offline-First Event Runtime (`crates/sezs-event-runtime`)
+
+Alongside the Zigner GATT outpost (`crates/sezs-outpost`), SEZs provides a
+single cohesive offline-first event runtime (`crates/sezs-event-runtime`)
+that unifies peer-to-peer mesh chat, web chat, offline door state, and
+local LLM routing behind one `Transport` trait and one command router:
+
+- **Bitchat v2.0 + Noise XX DMs (`src/bitchat.rs`):** Full Bitchat v2.0
+  binary framing, Ed25519 signed `Announce` TLVs, 256-byte bucket
+  padding, ~469-byte fragmentation/reassembly, 1024-nonce post-AEAD
+  sliding replay window, and `Noise_XX_25519_ChaChaPoly_SHA256` sessions
+  (`snow`) with constant-time low-order X25519 key rejection.
+- **Modular MeshCore LoRa Companion (`src/meshcore.rs`):** Stream
+  framing for `SerialTcp` (`<`/`>` LE u16) and `BleNus`, 133-char
+  LoRa chunking, 16-message RX drain loop, and type-level exclusion of
+  forbidden key export/import opcodes (`23`/`24`).
+- **Web Chat & Command Router (`src/http.rs`, `src/router.rs`):**
+  WebSocket `/ws/chat` and `POST /v1/chat/command` share the same
+  strictly typed `Command` union. Because native Bitchat clients
+  intercept leading `/` locally, Bitchat DMs accept bare-verb and
+  `!verb` commands while web chat also accepts `/verb`.
+- **Exhaustive `PrivacyClass` Gating:** Sensitive commands (ticket
+  purchase, referral links, check-in secrets, admin) are accepted **only**
+  on `PrivacyClass::NoiseXxDm` or `PrivacyClass::WebAuthenticated`.
+  `PrivacyClass::PublicMesh` and `PrivacyClass::MeshCoreRadioDm`
+  (where the radio decrypts the message) return a zero-echo refusal.
+- **Offline SQLite Store (`src/store.rs`):** SQLite WAL store with
+  `UNIQUE(event_id, nullifier_hex)` double-admit prevention, Ed25519
+  signed event snapshot verification, and idempotent outbox replay.
+- **Fail-Closed Local LLM Sidecar (`src/sidecar.rs`):** Exact commands
+  bypass the model completely; free text routes through loopback-only
+  local decision + lightweight models (`/v1/systemone` +
+  `/v1/chat/completions`) with secret redaction, failing closed to
+  `/help` when offline.
 
 ## Rationale
 

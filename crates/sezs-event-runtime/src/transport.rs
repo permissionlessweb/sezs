@@ -166,6 +166,18 @@ pub struct BitchatBleTransport {
 }
 
 impl BitchatBleTransport {
+    fn push_inbound(&self, env: InboundEnvelope) {
+        if let Ok(mut q) = self.inbound.lock() {
+            q.push_back(env);
+        }
+    }
+
+    fn push_outbound(&self, bytes: Vec<u8>) {
+        if let Ok(mut out) = self.outbound_wire.lock() {
+            out.push(bytes);
+        }
+    }
+
     pub fn new(sessions: NoiseSessionManager) -> Self {
         Self {
             sessions: Arc::new(Mutex::new(sessions)),
@@ -197,29 +209,21 @@ impl BitchatBleTransport {
                         signature: None,
                     };
                     let encoded = resp.encode(None)?;
-                    if let Ok(mut out) = self.outbound_wire.lock() {
-                        out.push(encoded);
-                    }
+                    self.push_outbound(encoded);
                 }
             }
             PacketType::NoiseEncrypted => {
                 let mut mgr = self.sessions.lock().map_err(|_| TransportError::Closed)?;
                 let payload = mgr.open_dm(pkt.sender_id, &pkt.payload)?;
-                if let NoisePayload::PrivateMessage {
-                    message_id,
-                    content,
-                } = payload
-                {
-                    if let Ok(mut q) = self.inbound.lock() {
-                        q.push_back(InboundEnvelope {
-                            transport: TransportKind::BitchatBle,
-                            privacy: PrivacyClass::NoiseXxDm,
-                            sender: PeerAddress::Bitchat(pkt.sender_id),
-                            message_id: Some(message_id),
-                            text: content,
-                            timestamp_ms: pkt.timestamp_ms,
-                        });
-                    }
+                if let NoisePayload::PrivateMessage { message_id, content } = payload {
+                    self.push_inbound(InboundEnvelope {
+                        transport: TransportKind::BitchatBle,
+                        privacy: PrivacyClass::NoiseXxDm,
+                        sender: PeerAddress::Bitchat(pkt.sender_id),
+                        message_id: Some(message_id),
+                        text: content,
+                        timestamp_ms: pkt.timestamp_ms,
+                    });
                 }
             }
             PacketType::Message => {
@@ -333,6 +337,18 @@ impl MeshCoreTransport {
         }
     }
 
+    fn push_inbound(&self, env: InboundEnvelope) {
+        if let Ok(mut q) = self.inbound.lock() {
+            q.push_back(env);
+        }
+    }
+
+    fn push_outbound(&self, bytes: Vec<u8>) {
+        if let Ok(mut out) = self.outbound_wire.lock() {
+            out.push(bytes);
+        }
+    }
+
     /// Feed raw bytes received from the companion radio link (Serial/TCP or BLE NUS).
     pub fn ingest_radio_bytes(&self, bytes: &[u8]) -> Result<(), TransportError> {
         let mut dec = self.decoder.lock().map_err(|_| TransportError::Closed)?;
@@ -345,16 +361,14 @@ impl MeshCoreTransport {
                     text,
                     ..
                 } => {
-                    if let Ok(mut q) = self.inbound.lock() {
-                        q.push_back(InboundEnvelope {
-                            transport: TransportKind::MeshCoreCompanion,
-                            privacy: PrivacyClass::MeshCoreRadioDm,
-                            sender: PeerAddress::MeshCore(pubkey_prefix),
-                            message_id: None,
-                            text,
-                            timestamp_ms: u64::from(timestamp) * 1000,
-                        });
-                    }
+                    self.push_inbound(InboundEnvelope {
+                        transport: TransportKind::MeshCoreCompanion,
+                        privacy: PrivacyClass::MeshCoreRadioDm,
+                        sender: PeerAddress::MeshCore(pubkey_prefix),
+                        message_id: None,
+                        text,
+                        timestamp_ms: u64::from(timestamp) * 1000,
+                    });
                 }
                 RadioFrame::ChannelMsg {
                     channel_idx,
@@ -362,22 +376,18 @@ impl MeshCoreTransport {
                     text,
                     ..
                 } => {
-                    if let Ok(mut q) = self.inbound.lock() {
-                        q.push_back(InboundEnvelope {
-                            transport: TransportKind::MeshCoreCompanion,
-                            privacy: PrivacyClass::PublicMesh,
-                            sender: PeerAddress::Channel(format!("mc-ch-{channel_idx}")),
-                            message_id: None,
-                            text,
-                            timestamp_ms: u64::from(timestamp) * 1000,
-                        });
-                    }
+                    self.push_inbound(InboundEnvelope {
+                        transport: TransportKind::MeshCoreCompanion,
+                        privacy: PrivacyClass::PublicMesh,
+                        sender: PeerAddress::Channel(format!("mc-ch-{channel_idx}")),
+                        message_id: None,
+                        text,
+                        timestamp_ms: u64::from(timestamp) * 1000,
+                    });
                 }
                 RadioFrame::PushMessagesWaiting => {
                     let sync_wire = HostCommand::SyncNextMessage.encode_wire(self.mode)?;
-                    if let Ok(mut out) = self.outbound_wire.lock() {
-                        out.push(sync_wire);
-                    }
+                    self.push_outbound(sync_wire);
                 }
                 RadioFrame::Ok
                 | RadioFrame::Err { .. }

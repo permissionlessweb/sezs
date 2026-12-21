@@ -164,6 +164,11 @@ for:
 | `POST /sezs/v2/cancel`, `POST /sezs/v2/refund` | buyer with `refundToken` | Cancel an unpaid invoice; refund a paid ticket. |
 | `POST /sezs/v2/door/consume` (alias `POST /sezs/door/consume`) | door session | Backend door admission. |
 | `GET /sezs/v2/door/config` | door client | Public door facts: suite, payment policy, events, and `domain`, `doorAuthPubkey`, `eventId` when set. |
+| `POST /sezs/v2/links/ambassador` | coordinator session | Mint a root RedPallas checkout link (`DelegationDepth::Root`) with bounded fan-out `n`, TTL, and optional diversified Orchard address. |
+| `POST /sezs/v2/links/delegate` | link holder | Delegate a 1-hop child link (`DelegationDepth::OneHop`) from an active root link; multi-hop chains are rejected. |
+| `POST /sezs/v2/links/share` | paid ticket holder | Mint a blinded, privately linkable 1-hop purchaser share link bound to a paid ticket commitment. |
+| `POST /sezs/v2/refund/invalid-link` | buyer with ownership proof | Claim a 95% refund (5% anti-DoS fee) to a fresh shielded Orchard/Sapling address for a payment with an invalid/spoofed/exhausted link. |
+| `GET /sezs/v2/links/telemetry` | coordinator session | Link-level scalper/burst telemetry (invalid/expired/exhausted counts by link hash; zero buyer PII). |
 
 `POST /sezs/v2/door/prepare` existed in the removed Node splash. The Rust
 server has no prepare step; the v3 client derives the usher auth text
@@ -242,36 +247,25 @@ What the server does:
    cancelled, or refunded. Otherwise `cannot_admit`. Success returns
    `{ok: true, admitted: true, p1}`.
 
-What the server does **not** do: it does not read or verify the Halo2
-proof, the nullifier, the root, the holder's consent signature, or the
-usher auth envelope, even though the v2/v3 clients send them. It does not
-check that the person at the door holds the ticket secret.
+Hardened backend door admission (`crates/sezs-server/src/ticketing/door.rs`):
 
-Security boundary and remaining gap:
-
-- The commitment `C` is public: it is in the payment memo and in
-  `GET /sezs/v2/leaves`. Anyone with a door-role session can therefore
-  admit any paid ticket by naming its `C`, without the holder being
-  present and without consent. Ushers are trusted for admission in
-  [SEZS-0001](sezs-0001-ticketing-circuit.md), but this path also lets a
-  door-role session admit a ticket the holder never presented, and it
-  records admission against the public `C` rather than the unlinkable
-  nullifier `N`.
-- On-chain `ConsumeTicket` (proof against the published root, consent,
-  nullifier recorded by the contract) remains the only admission that is
-  verifiable by third parties. The backend door book and the chain are not
-  reconciled by any code in this tree.
-- The door book is in memory. A server restart forgets admissions,
-  cancellations, and refunds in that book, so P1 (admit at most once) and
-  P3 hold only for the lifetime of the process unless the book is rebuilt.
-- Only `terp-bech32` (ADR-036) sessions can hold a door role (see
-  "Session"). A ZID or passkey session signed in as an usher stays `guest`
-  and is refused at the door.
-
-Until this gap is closed, implementations MUST treat backend door
-admission as an operator-trusted check-in record, and MUST NOT claim that
-it provides the proof-and-consent guarantees of on-chain `ConsumeTicket`.
-Which of the two is authoritative is an Open Issue for Austin.
+- **Persistence (P1 across restarts):** The door book is backed by SQLite
+  (`door-admissions.sqlite`) with atomic `UNIQUE` constraints on both
+  `door_admissions(commitment)` and `door_admissions(nullifier)`. Server
+  restarts preserve every admission, cancellation, and refund.
+- **Fail-closed verification (`DoorAdmissionMode`):** Production defaults
+  to `DoorAdmissionMode::VerifiedProofAndConsent`, requiring non-empty
+  `proof`, `consent`/`consentSig`, and 32-byte hex `nullifier` on
+  `POST /sezs/v2/door/consume`. `DoorAdmissionMode::LabUnsignedOverride`
+  is rejected whenever `SEZS_ENV=production` or `NODE_ENV=production`.
+- **Role boundary:** Only `terp-bech32` (ADR-036) sessions resolve a
+  live contract role (`SessionRole::{Admin, Coordinator, FrostAdmin, Usher}`).
+  ZID and passkey sessions remain `SessionRole::Guest` and receive 403
+  `not_usher`.
+- **Chain reconciliation:** On-chain `ConsumeTicket` (proof against the
+  published root, consent, nullifier recorded by the contract) remains the
+  third-party-verifiable admission; automatic reconciliation between the
+  SQLite door book and chain state remains an Open Issue.
 
 ### Cancellation and refund
 
@@ -297,195 +291,52 @@ Refund terms (v2, `crates/sezs-server`):
   split and invalidates the ticket; it does not move funds or invent a new
   destination. Automating the rail payout remains an operator step.
 
-### Checkout links, referrals, and invalid-link refunds (reserved)
+### Checkout links, referrals, and invalid-link refunds
 
-**Reserved. Not specified and not implemented.** A design for ambassador
-and purchaser checkout links (recursive, blinded, one layer per link), for
-ticket DDoS and scalper resistance, and for returning 95% of the payment
-when a checkout link is not valid, is under research. The cryptographic
-choice is not made, so this document does not define link tokens, memo
-extensions, blinding, or refund destinations for that flow.
+Implemented in `crates/sezs-server/src/ticketing/referrals.rs`,
+`crates/sezs-server/src/ticketing/v2.rs`, and
+`crates/sezs-zec-watcher/src/{memo,scan,report}.rs`.
 
-When that design is decided, this section will specify at least:
+1. **RedPallas one-hop delegation certificates (`zakura-reddsa`):**
+   - Mounted directly onto Orchard's `reddsa::orchard::SpendAuth` curve
+     (Pallas) already compiled in `circuits/sezs-ticket-v2`.
+   - Each `CheckoutLink` carries `DelegationDepth::{Root, OneHop}`,
+     `LinkOrigin::{AmbassadorRoot, DelegatedChild { parent_hash }, PurchaserShare { parent_hash }}`,
+     bounded `FanOut` (`n`), expiry (`expires_at_ms`), rerandomized
+     verification key, and RedPallas signature.
+   - Strict 1-layer association: a `Root` link may delegate up to `n`
+     `OneHop` child links (`POST /sezs/v2/links/delegate`), and a paid
+     ticket holder may mint a blinded `PurchaserShare`
+     (`POST /sezs/v2/links/share`). Attempting to delegate from a
+     `OneHop` link fails with `max_depth_exceeded`, preventing
+     multi-hop attribution graphs.
+   - Certificates encode into URL `#fragment` tokens (never sent in HTTP
+     referers) and verify offline over BLE or air-gapped relays.
 
-- where a checkout-link tag is carried (for example in the invoice memo
-  beside `sezs1:<C>`), and how the invoice route and the watcher ingest
-  path both check it;
-- how link validity, fan-out, layers, and expiry are recorded;
-- how the invalid-link refund differs from the 80% refund terms above,
-  and how the buyer authorizes a refund destination.
+2. **Payment binding and anti-DDoS gating:**
+   - `POST /sezs/v2/invoice` enforces per-link rate limits, a pending
+     invoice cap, stale pending-invoice expiry, and link validation when
+     the referral gate is active.
+   - Payment binding supports per-link diversified Orchard addresses
+     (`DiversifierTag`, 11-byte hex extracted from
+     `v_received_outputs.diversifier` when present) with deterministic
+     memo fallback `sezs1:<C>;l:<16-hex-tag>` parsed by
+     `sezs-zec-watcher` (`link_tag_of`).
+   - `IngestPolicy::RequireLiveInvoice` is the default everywhere:
+     unsolicited orphan leaves without a live invoice are rejected.
 
-Until then, the refund terms above remain the only specified refund rule,
-and `POST /sezs/v2/invoice` has no link check.
-
-### Post-quantum ticket flows
-
-Post-quantum support touches three separate layers. They MUST NOT be
-conflated.
-
-#### 1. Sealed envelopes (hybrid X-Wing)
-
-The holder seals the ticket secret to the holder's own ZID with
-`zafu_encrypt`. As documented in `apps/sezs/docs/ZAFU-ZID-ZIRC-TICKETS.md`,
-Zafu uses a classical sealed box (X25519, HKDF-SHA256, AES-256-GCM), or a
-hybrid X-Wing box (X25519 + ML-KEM-768) when the recipient's
-`recipient_pq` / `pq_pubkey` is set. The public record carries:
-
-| Field | Meaning |
-| --- | --- |
-| `pq_epoch` | Key-rotation epoch of the recipient's PQ key. Default 0. |
-| `pq_suite` | Identifier of the sealing suite, or null. No suite identifiers are registered in this repository. |
-| `postQuantum` | Client-side flag. The legacy client envelope store also infers it from an empty `ephemeral_pubkey`. The Rust server neither stores nor returns it. |
-
-- The in-repo lab provider (`apps/sezs/src/zafu/lab-provider.mjs`) is
-  classical X25519 only. It refuses `recipient_pq` and refuses to open an
-  X-Wing box. A PQ envelope path is therefore only exercised with a real
-  Zafu wallet.
-- A client MUST NOT silently fall back to a classical box when the holder
-  asked for PQ sealing. The lab provider's refusal is the intended
-  behaviour.
-- The server stores `pq_epoch` and `pq_suite` as opaque metadata. It does
-  not validate them.
-
-#### 2. Guest consent (Bonsai)
-
-In the next-generation circuit tracks (`circuits/consent-bonsai`), guest
-consent is a pure Bonsai signature (ZPQ-SHA2-160, regular key mode,
-stateless, no classical hybrid), domain-tagged
-`sezs-guest-consent-v1\0`. The 7,812-byte signature is verified by the
-CosmWasm host, not inside the circuit; each circuit commits the 40-byte
-Bonsai public key into a public digest. Usher scan signatures use a
-separate context, `sezs-usher-egress-v1`, framed as
-`[len] || context || ticket || event || body`.
-
-ZPQ-SHA2-160 is marked research code in `e2e/bonsai`. The Halo2 v2 door
-consent specified above (RedPallas under `rk`) is unchanged.
-
-#### 3. Account authenticator chain (Bonsai BPQ and Ed448)
-
-`feat/e2e-bonsai` adds an on-chain scenario (`e2e/bonsai/src/bpq.rs`,
-`bonsai-e2e bpq`) for smart-account authenticators. It checks, on a real
-chain:
-
-- the pinned Bonsai wasm code hash
-  `f5751c21647e7c0055e78e1b219bb72016ac8a37cbed929a4aca558971985cbe`;
-- an Ed448 authenticator accepts a valid signature, rejects a flipped
-  signature, and rejects a non-canonical (dirty) public key;
-- a classical composite leaf blocks `MsgRevokeClassical`;
-- after revoke, a send with no extension or with a classical signature is
-  rejected, adding classical or composite authenticators is rejected, and
-  selecting Ed448 fails because a top-level Bonsai authenticator is
-  required;
-- the last post-quantum authenticator cannot be removed while BPQ is
-  active; `MsgDeactivateBPQ` then allows removal;
-- `MsgDeactivateBPQ` and `MsgRemoveAuthenticator` in one transaction need
-  the Bonsai authenticator.
-
-This is account authentication on the session chain. It is not ticket
-sealing and not door admission, and no ticket route depends on it today.
-
-#### Proof system
-
-The Halo2 IPA circuit in [SEZS-0001](sezs-0001-ticketing-circuit.md) is not
-post-quantum. The hash-based Ligerito/Flock ticket proof in
-`circuits/ligerito-tree` is the candidate next-generation door proof.
-
-### Session (staff and holder login)
-
-Session routes:
-
-- `POST /sezs/session/challenge`
-- `POST /sezs/session/verify`
-- `GET /sezs/session/me`
-- `POST /sezs/session/logout`
-- `GET /sezs/session/health`
-- `GET /sezs/v2/event/roles`
-
-#### Sign-in methods
-
-Three verifiers are implemented (`crates/sezs-server/src/session/`). The
-challenge `kind` selects one; if `kind` is omitted, the challenge is
-`adr036` when the body has `address` or `artist_id`, otherwise `zid`.
-
-| Challenge `kind` | Session `kind` | Proof | Notes |
-| --- | --- | --- | --- |
-| `zid` | `ed25519/zid` | Zafu ZID ed25519 signature over the domain-separated challenge | Primary holder sign-in. |
-| `passkey` | `p256/passkey` | WebAuthn assertion (P-256) over a 32-byte challenge, bound to the RP ID resolved for the origin | The front end seals a browser key to the passkey PRF and fails closed if PRF is unavailable. |
-| `adr036` | `terp-bech32` | ADR-036 `signArbitrary` secp256k1 signature by a `terp1...` address | The only method that carries a chain address. Used by the artist desk / chain wallet path. |
-
-Email sign-in is a fourth path with its own routes and session; see
-[SEZS-0012](sezs-0012-email-process.md).
-
-Challenges are single-use and expire after 2 minutes. The verify step
-checks that the challenge kind and, for `adr036`, the address match.
-A successful verify issues a new session and revokes the caller's previous
-session if one was presented.
-
-#### Role derivation
-
-Role is never taken from the request. `SessionService::authority` reads
-the HttpOnly session cookie, verifies the signed token, checks that the
-token's origin is allowed and that the session is active, then:
-
-| Session | Role |
-| --- | --- |
-| No cookie, bad or expired token, foreign origin, revoked session | anonymous |
-| `ed25519/zid`, `p256/passkey` | `guest` (no chain address) |
-| `terp-bech32`, address listed as curator or coordinator in the event contract `roles {}` view | `coordinator` |
-| `terp-bech32`, address listed as usher | `usher` |
-| `terp-bech32`, address not listed | `guest` |
-| Any session, no event contract configured | `guest` |
-| `terp-bech32`, role lookup failed | authority fails closed: gated routes answer 503 `role_query_failed`; `/session/me` reports `guest` with `source: "query_failed"` |
-
-The lookup is live on each request, so removing an address from the
-contract takes effect without a new sign-in. `?contract=` selects which
-allowed event contract is read.
-
-The live contract reader returns `coordinator`, `usher`, or `guest`.
-Door admission accepts `usher`, `coordinator`, `admin`, and
-`frost_admin`. Payroll and auction routes accept `admin`, `coordinator`,
-and `frost_admin`. `admin` and `frost_admin` are accepted by those gates
-but are not produced by the contract reader.
-
-Email sessions always report `role: "guest"`. Binding an email session to
-a passkey or ZID does not change authority, because neither of those
-session kinds carries a chain address.
-
-#### Lifetimes, limits, and request checks
-
-| Parameter | Value |
-| --- | --- |
-| Challenge lifetime | 2 minutes |
-| Session lifetime | 12 hours (`Max-Age` 43200) |
-| Rate-limit window | 15 minutes |
-| `challenge` per IP | 30 per window |
-| `verify` per IP | 60 per window |
-| roles read per IP | 120 per window |
-| Request body | at most 8 KiB, 5 s read timeout |
-
-Rate-limited requests get 429 with `retry-after: 60`.
-
-- Challenge and verify require an allowed origin (`origin_refused`
-  otherwise). Default allowed origins are `http://127.0.0.1:3051` and
-  `http://localhost:3051`.
-- State-changing session requests require a non-empty `x-sezs-frost` or
-  `x-sezs-csrf` header (`csrf_required`).
-- Sessions, challenges, passkeys, and rate limits are stored in a local
-  SQLite WAL. No third-party custody. Implementations MUST keep this
-  schema or provide a migration.
-
-#### Session cookie
-
-- Name: `SEZS_COOKIE_NAME`, default `sezs_session`.
-- Attributes: `Path=<SEZS_COOKIE_PATH>` (default `/`), `HttpOnly`,
-  `SameSite=Strict`, and `Secure` when the origin is `https://` (or as
-  forced by `SEZS_COOKIE_SECURE`).
-- Invariant: the cookie that a sign-in sets and the cookie that logout
-  clears MUST use the same name and `Path`, or logout leaves the session
-  cookie in the browser. All sign-in methods on one deployment MUST agree
-  on `Path`. See [SEZS-0012](sezs-0012-email-process.md) for the email
-  cookie, which currently differs.
-
+3. **95% invalid-link refund queue and scalper telemetry:**
+   - Unified `RefundSchedule::{VoluntaryBuyer80, InvalidLink95}`:
+     payments arriving with a missing, malformed, forged, expired,
+     exhausted, or revoked link are **never** admitted to the guest list.
+   - Instead, `record_invalid_link_payment` marks the invoice
+     `invalid_link_refund_eligible`, queues a 95% refund (5% anti-DoS
+     slash, `500 bps`), and records link-hash burst counters (zero buyer
+     PII) readable by coordinators at `GET /sezs/v2/links/telemetry`.
+   - Because shielded senders are invisible on-chain, the buyer claims
+     the 95% refund to a fresh shielded Orchard/Sapling address via
+     `POST /sezs/v2/refund/invalid-link` authorized by their ticket
+     secret (`OwnershipProof`, verified against commitment `C`).
 ## Rationale
 
 Splitting "watch payment and publish leaves" from "verify a proof and
@@ -511,15 +362,13 @@ encodings.
 
 - The on-chain representation of refund after a leaf is published is not
   decided.
-- Door authority: whether backend `POST /sezs/v2/door/consume` stays an
-  operator-trusted admission, or the door must verify the proof and
-  consent and/or submit on-chain `ConsumeTicket`, is not decided. The
-  backend door book is also not persisted across restarts.
+- Door authority: backend `POST /sezs/v2/door/consume` is now SQLite-persisted
+  and requires proof, consent, and nullifier in production
+  (`DoorAdmissionMode::VerifiedProofAndConsent`); automatic reconciliation
+  between the SQLite door book and on-chain `ConsumeTicket` remains open.
 - PQ envelope suite identifiers, downgrade rules, and key rotation by
   `pq_epoch` are not specified. Whether PQ tickets means PQ-sealed
   envelopes, PQ consent and usher signatures, or both, is not decided.
-- The recursive blinded referral and 95% invalid-link refund design is
-  reserved (see above).
 - Staff sign-in depends on ADR-036 (`terp-bech32`), because only that
   session kind can hold a role. Whether ZID or passkey identities should
   be linkable to a chain role is not decided.

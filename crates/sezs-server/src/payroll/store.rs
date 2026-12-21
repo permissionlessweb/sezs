@@ -385,9 +385,9 @@ fn polymod(values: &[u8], gen: &[u32; 5]) -> u32 {
     for &v in values {
         let top = chk >> 25;
         chk = ((chk & 0x1ffffff) << 5) ^ (v as u32);
-        for i in 0..5 {
+        for (i, &g) in gen.iter().enumerate() {
             if (top >> i) & 1 == 1 {
-                chk ^= gen[i];
+                chk ^= g;
             }
         }
     }
@@ -458,8 +458,7 @@ pub fn looks_shielded_zec(s: &str) -> bool {
             return false;
         }
     }
-    let ok = regex_is(&lower);
-    ok
+    regex_is(&lower)
 }
 
 fn re_transparent_t(lower: &str) -> bool {
@@ -495,7 +494,7 @@ pub enum PayPurpose {
 }
 
 /// Participation deposits pay the transparent address. Every other rail pays shielded.
-pub fn payment_address<'a>(p: &'a Participant, purpose: PayPurpose) -> Result<&'a str, &'static str> {
+pub fn payment_address(p: &Participant, purpose: PayPurpose) -> Result<&str, &'static str> {
     match purpose {
         PayPurpose::ParticipationDeposit => {
             if looks_transparent_taddr(&p.zec_transparent) {
@@ -661,19 +660,31 @@ pub fn set_amounts(state: &mut PayrollState, body: &Value) -> Value {
         for row in amounts {
             let id = row.get("id").and_then(|v| v.as_str()).unwrap_or("");
             if let Some(p) = state.participants.iter_mut().find(|x| x.id == id) {
-                let amt = row
-                    .get("amount")
-                    .map(|v| {
-                        v.as_str()
-                            .map(|s| s.to_string())
-                            .unwrap_or_else(|| v.to_string())
-                    })
-                    .unwrap_or_default();
-                p.amount = amt.chars().take(32).collect();
+                p.amount = value_to_short_str(row.get("amount"));
             }
         }
     }
     serde_json::json!({"ok": true, "splits": state.splits, "roleAmounts": state.role_amounts})
+}
+
+fn value_to_short_str(val: Option<&Value>) -> String {
+    let s = match val {
+        Some(Value::String(s)) => s.clone(),
+        Some(v) => v.to_string(),
+        None => String::new(),
+    };
+    s.chars().take(32).collect()
+}
+
+fn find_execution_txid(execution: &Value, rail: &str, participant_id: &str) -> Option<String> {
+    execution
+        .get(rail)?
+        .as_array()?
+        .iter()
+        .find(|x| x.get("participantId").and_then(|v| v.as_str()) == Some(participant_id))?
+        .get("txid")?
+        .as_str()
+        .map(str::to_string)
 }
 
 pub fn batch_digest(items: &Value, splits: &Splits) -> String {
@@ -811,27 +822,11 @@ pub fn execute_batch(state: &mut PayrollState, batch_id: &str, payout: Option<Va
         {
             p.status = "paid".into();
             p.paid_at = Some(executed_at);
-            if let Some(txs) = execution.get("zec").and_then(|v| v.as_array()) {
-                if let Some(tx) = txs
-                    .iter()
-                    .find(|x| x.get("participantId").and_then(|v| v.as_str()) == Some(&p.id))
-                {
-                    p.zec_txid = tx
-                        .get("txid")
-                        .and_then(|v| v.as_str())
-                        .map(|s| s.to_string());
-                }
+            if let Some(txid) = find_execution_txid(&execution, "zec", &p.id) {
+                p.zec_txid = Some(txid);
             }
-            if let Some(txs) = execution.get("um").and_then(|v| v.as_array()) {
-                if let Some(tx) = txs
-                    .iter()
-                    .find(|x| x.get("participantId").and_then(|v| v.as_str()) == Some(&p.id))
-                {
-                    p.um_txid = tx
-                        .get("txid")
-                        .and_then(|v| v.as_str())
-                        .map(|s| s.to_string());
-                }
+            if let Some(txid) = find_execution_txid(&execution, "um", &p.id) {
+                p.um_txid = Some(txid);
             }
         }
     }

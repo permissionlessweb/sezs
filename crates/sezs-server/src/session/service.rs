@@ -2,10 +2,10 @@
 
 use super::adr036::verify_adr036;
 use super::passkey::{
-    from_b64_any_pub, resolve_rp_id_for_origin, to_b64url, verify_passkey_assertion,
+    from_b64_any_pub, resolve_rp_id_for_origin, to_b64url, verify_passkey_assertion, PasskeyAssertion,
 };
 use super::roles::{is_terp_address, MainnetRoleReader, SessionRole};
-use super::store::SessionStore;
+use super::store::{NewChallenge, NewSession, SessionStore};
 use super::token::{
     process_env, resolve_session_secret, sign_session_token, verify_session_token, SessionClaims,
 };
@@ -252,17 +252,8 @@ impl SessionService {
 
     fn ip_of(&self, headers: &[(String, String)], remote: &str) -> String {
         if self.trust_proxy {
-            if let Some(fwd) = header(headers, "x-forwarded-for") {
-                let first = fwd.split(',').next().unwrap_or("").trim();
-                if !first.is_empty() {
-                    return first.to_string();
-                }
-            }
-            if let Some(real) = header(headers, "x-real-ip") {
-                let t = real.trim();
-                if !t.is_empty() {
-                    return t.to_string();
-                }
+            if let Some(ip) = proxy_ip_of(headers) {
+                return ip;
             }
         }
         if remote.is_empty() {
@@ -425,16 +416,16 @@ impl SessionService {
             "zid" => {
                 let message = zid_login_message(&origin, &nonce, ts);
                 let challenge_hex = zid_challenge_hex(&message);
-                let _ = self.store.put_challenge(
-                    &nonce,
-                    "zid",
-                    &origin,
-                    None,
-                    None,
-                    Some(&message),
+                let _ = self.store.put_challenge(NewChallenge {
+                    nonce: &nonce,
+                    kind: "zid",
+                    origin: &origin,
+                    address: None,
+                    challenge_b64: None,
+                    message: Some(&message),
                     ts,
                     exp,
-                );
+                });
                 self.json_ok(
                     200,
                     serde_json::json!({
@@ -467,16 +458,16 @@ impl SessionService {
                 let mut ch = [0u8; 32];
                 rand::thread_rng().fill_bytes(&mut ch);
                 let challenge_b64 = to_b64url(&ch);
-                let _ = self.store.put_challenge(
-                    &nonce,
-                    "passkey",
-                    &origin,
-                    None,
-                    Some(&challenge_b64),
-                    None,
+                let _ = self.store.put_challenge(NewChallenge {
+                    nonce: &nonce,
+                    kind: "passkey",
+                    origin: &origin,
+                    address: None,
+                    challenge_b64: Some(&challenge_b64),
+                    message: None,
                     ts,
                     exp,
-                );
+                });
                 self.json_ok(
                     200,
                     serde_json::json!({
@@ -504,16 +495,16 @@ impl SessionService {
                     );
                 }
                 let message = login_message(&origin, &address, &nonce, ts);
-                let _ = self.store.put_challenge(
-                    &nonce,
-                    "adr036",
-                    &origin,
-                    Some(&address),
-                    None,
-                    Some(&message),
+                let _ = self.store.put_challenge(NewChallenge {
+                    nonce: &nonce,
+                    kind: "adr036",
+                    origin: &origin,
+                    address: Some(&address),
+                    challenge_b64: None,
+                    message: Some(&message),
                     ts,
                     exp,
-                );
+                });
                 self.json_ok(
                     200,
                     serde_json::json!({"ok": true, "nonce": nonce, "ts": ts, "message": message}),
@@ -646,13 +637,11 @@ impl SessionService {
                 .and_then(|v| v.as_str())
                 .and_then(from_b64_any_pub);
             let provided_norm = provided.as_ref().map(|b| to_b64url(b)).unwrap_or_default();
-            if let Some(ex) = &existing {
-                if !provided_norm.is_empty() && ex.public_key != provided_norm {
-                    return self.json_ok(
-                        403,
-                        serde_json::json!({"ok": false, "error": "passkey_key_mismatch"}),
-                    );
-                }
+            if existing.as_ref().is_some_and(|ex| !provided_norm.is_empty() && ex.public_key != provided_norm) {
+                return self.json_ok(
+                    403,
+                    serde_json::json!({"ok": false, "error": "passkey_key_mismatch"}),
+                );
             }
             let pub_for_check = existing
                 .as_ref()
@@ -665,40 +654,31 @@ impl SessionService {
                     serde_json::json!({"ok": false, "error": "proof_required"}),
                 );
             }
+            let cfg_rp = (!self.rp_id.is_empty()).then_some(self.rp_id.as_str());
             let expected_rp = existing
                 .as_ref()
                 .map(|e| e.rp_id.clone())
-                .unwrap_or_else(|| {
-                    resolve_rp_id_for_origin(
-                        &origin,
-                        if self.rp_id.is_empty() {
-                            None
-                        } else {
-                            Some(&self.rp_id)
-                        },
-                    )
-                    .unwrap_or_default()
-                });
+                .unwrap_or_else(|| resolve_rp_id_for_origin(&origin, cfg_rp).unwrap_or_default());
             let assertion = body.get("assertion");
-            let check = verify_passkey_assertion(
-                &origin,
-                Some(&expected_rp),
-                &ch.challenge_b64,
-                &pub_for_check,
-                assertion
+            let check = verify_passkey_assertion(PasskeyAssertion {
+                origin: &origin,
+                rp_id: Some(&expected_rp),
+                challenge_b64: &ch.challenge_b64,
+                public_key: &pub_for_check,
+                client_data_json: assertion
                     .and_then(|a| a.get("clientDataJSON"))
                     .and_then(|v| v.as_str())
                     .unwrap_or(""),
-                assertion
+                authenticator_data: assertion
                     .and_then(|a| a.get("authenticatorData"))
                     .and_then(|v| v.as_str())
                     .unwrap_or(""),
-                assertion
+                signature: assertion
                     .and_then(|a| a.get("signature"))
                     .and_then(|v| v.as_str())
                     .unwrap_or(""),
-                existing.as_ref().map(|e| e.sign_count as u32).unwrap_or(0),
-            );
+                prev_sign_count: existing.as_ref().map(|e| e.sign_count as u32).unwrap_or(0),
+            });
             let pk = match check {
                 Ok(p) => p,
                 Err(e) => return self.json_ok(403, serde_json::json!({"ok": false, "error": e})),
@@ -775,21 +755,10 @@ impl SessionService {
                     serde_json::json!({"ok": false, "error": "bad_signature"}),
                 );
             }
-            let mut role = "guest".to_string();
-            let mut source = "session".to_string();
-            let mut live = false;
-            if let Some(reader) = &self.role_reader {
-                let r = reader.resolve_address_role(&address, "").await;
-                if r.error.is_some() {
-                    return self.json_ok(
-                        503,
-                        serde_json::json!({"ok": false, "error": "role_query_failed"}),
-                    );
-                }
-                role = r.role.unwrap_or_else(|| "guest".into());
-                source = r.source;
-                live = r.live;
-            }
+            let (role, source, live) = match self.resolve_adr036_role(&address).await {
+                Ok(triple) => triple,
+                Err(resp) => return resp,
+            };
             return self.issue_session(
                 "terp-bech32",
                 &address,
@@ -809,6 +778,20 @@ impl SessionService {
         self.json_ok(400, serde_json::json!({"ok": false, "error": "method"}))
     }
 
+    async fn resolve_adr036_role(&self, address: &str) -> Result<(String, String, bool), HandlerResult> {
+        let Some(reader) = &self.role_reader else {
+            return Ok(("guest".into(), "session".into(), false));
+        };
+        let r = reader.resolve_address_role(address, "").await;
+        if r.error.is_some() {
+            return Err(self.json_ok(
+                503,
+                serde_json::json!({"ok": false, "error": "role_query_failed"}),
+            ));
+        }
+        Ok((r.role.unwrap_or_else(|| "guest".into()), r.source, r.live))
+    }
+
     fn issue_session(
         &self,
         kind: &str,
@@ -820,9 +803,15 @@ impl SessionService {
         let t = now_ms();
         let exp = t + self.session_ttl_ms;
         let sid = hex_id("sess-", 16);
-        let _ = self
-            .store
-            .create_session(&sid, kind, subject, origin, t, exp, revoke_session_id);
+        let _ = self.store.create_session(NewSession {
+            session_id: &sid,
+            kind,
+            subject,
+            origin,
+            issued_at: t,
+            exp,
+            revoke_session_id,
+        });
         let claims = SessionClaims {
             v: 1,
             sid: sid.clone(),
@@ -864,33 +853,17 @@ impl SessionService {
         let Some(sess) = self.store.get_active_session(&claims.sid, now_ms()) else {
             return Authority::Anonymous;
         };
-        let mut role = "guest".to_string();
-        let mut source = "session".to_string();
-        let mut live = self.role_reader.is_some();
         if sess.kind == "terp-bech32" {
             if let Some(reader) = &self.role_reader {
-                let r = reader.resolve_address_role(&sess.subject, contract).await;
-                if r.error.is_some() {
-                    return Authority::RoleQueryFailed {
-                        subject: sess.subject,
-                        kind: sess.kind,
-                    };
-                }
-                if let Some(rr) = r.role {
-                    role = rr;
-                }
-                if !r.source.is_empty() {
-                    source = r.source;
-                }
-                live = r.live;
+                return resolve_member_authority(reader, sess.subject, sess.kind, contract).await;
             }
         }
         Authority::Member {
-            role,
+            role: "guest".into(),
             subject: sess.subject,
             kind: sess.kind,
-            source,
-            live,
+            source: "session".into(),
+            live: self.role_reader.is_some(),
         }
     }
 
@@ -948,12 +921,13 @@ impl SessionService {
         } else {
             self.origins.iter().next().cloned().unwrap_or_default()
         };
-        if let Some(token) = token {
-            if let Some(claims) = verify_session_token(&token, &self.secret, now_ms(), None) {
-                self.store.revoke_session(&claims.sid, now_ms());
-                if !claims.org.is_empty() {
-                    cookie_origin = claims.org;
-                }
+        if let Some(claims) = token
+            .as_deref()
+            .and_then(|tok| verify_session_token(tok, &self.secret, now_ms(), None))
+        {
+            self.store.revoke_session(&claims.sid, now_ms());
+            if !claims.org.is_empty() {
+                cookie_origin = claims.org;
             }
         }
         self.json_hdr(
@@ -991,6 +965,37 @@ impl SessionService {
             Ok(v) => self.json_ok(200, v),
             Err((code, v)) => self.json_ok(code, v),
         }
+    }
+}
+
+fn proxy_ip_of(headers: &[(String, String)]) -> Option<String> {
+    if let Some(fwd) = header(headers, "x-forwarded-for") {
+        let first = fwd.split(',').next().unwrap_or("").trim();
+        if !first.is_empty() {
+            return Some(first.to_string());
+        }
+    }
+    let real = header(headers, "x-real-ip")?;
+    let trimmed = real.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
+}
+
+async fn resolve_member_authority(
+    reader: &MainnetRoleReader,
+    subject: String,
+    kind: String,
+    contract: &str,
+) -> Authority {
+    let r = reader.resolve_address_role(&subject, contract).await;
+    if r.error.is_some() {
+        return Authority::RoleQueryFailed { subject, kind };
+    }
+    Authority::Member {
+        role: r.role.unwrap_or_else(|| "guest".into()),
+        subject,
+        kind,
+        source: if r.source.is_empty() { "session".into() } else { r.source },
+        live: r.live,
     }
 }
 

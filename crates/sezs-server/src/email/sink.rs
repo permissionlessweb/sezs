@@ -71,6 +71,9 @@ impl MemorySink {
     pub fn len(&self) -> usize {
         self.inbox.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 impl Default for MemorySink {

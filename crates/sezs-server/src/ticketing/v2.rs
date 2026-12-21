@@ -339,39 +339,15 @@ impl TicketV2 {
         {
             // An expired ZEC quote with nothing received is re-quoted at
             // today's price; a partly paid invoice keeps its quote.
-            let stale = {
-                let e = &g.invoices[idx];
-                e.rail == "zec"
-                    && e.status == "pending"
-                    && e.received_zat == 0
-                    && e.quote_expires_at.map(|t| t <= now).unwrap_or(false)
-            };
-            if stale {
-                let cents = g.invoices[idx].amount_cents;
-                let Some((zat, rate)) = self.policy.oracle.quote_zat(cents, now) else {
-                    return serde_json::json!({"ok": false, "error": "price_unavailable"});
-                };
-                let ttl = self.policy.pricing.quote_ttl_ms;
-                let e = &mut g.invoices[idx];
-                e.amount_zat = Some(zat);
-                e.zec_usd_cents = Some(rate);
-                e.quote_expires_at = Some(now + ttl);
-                e.uri = Some(zip321(&e.dest, &e.memo, Some(zat)));
-                persist(&g, self.session_root.as_deref());
+            if let Err(err_json) = self.maybe_requote_zec_invoice(&mut g, idx, now) {
+                return err_json;
             }
             return serde_json::json!({"ok": true, "invoice": public_invoice(&g.invoices[idx]), "reused": true});
         }
         let (bound_tag, dest_override) = {
             let mut rl = self.referrals.lock().unwrap_or_else(|e| e.into_inner());
             let ttl = rl.pending_invoice_ttl_ms;
-            for inv in &mut g.invoices {
-                if inv.status == "pending"
-                    && inv.received_zat == 0
-                    && now.saturating_sub(inv.issued_at) >= ttl
-                {
-                    inv.status = "expired".into();
-                }
-            }
+            expire_stale_pending_invoices(&mut g.invoices, now, ttl);
             let active_pending = g
                 .invoices
                 .iter()
@@ -389,21 +365,14 @@ impl TicketV2 {
             if !rl.check_invoice_rate(rate_bucket, now) {
                 return serde_json::json!({"ok": false, "error": "rate_limited"});
             }
-            if rl.is_gate_active() || !link_input.is_empty() {
-                match rl.validate_link(link_input, &event_id, now, true) {
-                    LinkValidity::Valid {
-                        tag, dest_override, ..
-                    } => (Some(tag.to_hex()), dest_override),
-                    other => {
-                        let reason = validity_to_reason(&other);
-                        return serde_json::json!({
-                            "ok": false,
-                            "error": reason.as_str(),
-                        });
-                    }
+            match validate_gate_link(&mut rl, link_input, &event_id, now, true) {
+                Ok(pair) => pair,
+                Err(other) => {
+                    return serde_json::json!({
+                        "ok": false,
+                        "error": validity_to_reason(&other).as_str(),
+                    });
                 }
-            } else {
-                (None, None)
             }
         };
         let dest = dest_override.unwrap_or_else(|| self.policy.dest_for(rail));
@@ -492,9 +461,7 @@ impl TicketV2 {
         };
         if g.invoices[idx].status == "paid" {
             if let Some(txid) = txid {
-                if g.invoices[idx].txid.is_none() {
-                    g.invoices[idx].txid = Some(txid.to_string());
-                }
+                g.invoices[idx].txid.get_or_insert_with(|| txid.to_string());
                 let pay = Payment {
                     commitment: c,
                     txid: txid.to_string(),
@@ -562,6 +529,51 @@ impl TicketV2 {
         self.record_zec_payment_with_link(raw, txid, amount_zat, height, LinkInput::default(), now)
     }
 
+    fn maybe_requote_zec_invoice(&self, g: &mut V2State, idx: usize, now: i64) -> Result<(), serde_json::Value> {
+        if !is_stale_zec_quote(&g.invoices[idx], now) {
+            return Ok(());
+        }
+        let cents = g.invoices[idx].amount_cents;
+        let Some((zat, rate)) = self.policy.oracle.quote_zat(cents, now) else {
+            return Err(serde_json::json!({"ok": false, "error": "price_unavailable"}));
+        };
+        let ttl = self.policy.pricing.quote_ttl_ms;
+        let e = &mut g.invoices[idx];
+        e.amount_zat = Some(zat);
+        e.zec_usd_cents = Some(rate);
+        e.quote_expires_at = Some(now + ttl);
+        e.uri = Some(zip321(&e.dest, &e.memo, Some(zat)));
+        persist(g, self.session_root.as_deref());
+        Ok(())
+    }
+
+    fn handle_invalid_zec_link(
+        &self,
+        g: &mut V2State,
+        invoice_idx: Option<usize>,
+        payment: (&str, &str, u64),
+        other: &LinkValidity,
+        now: i64,
+    ) -> serde_json::Value {
+        let (c, txid, amount_zat) = payment;
+        let (reason, link_hash, parent_hash) = validity_to_invalid_meta(other);
+        if let Some(idx) = invoice_idx {
+            g.invoices[idx].status = "invalid_link_refund_eligible".into();
+            persist(g, self.session_root.as_deref());
+        }
+        let mut rl = self.referrals.lock().unwrap_or_else(|e| e.into_inner());
+        let outcome = rl.record_invalid_link_payment(InvalidPaymentInput {
+            commitment: c,
+            txid,
+            amount_zat,
+            reason,
+            link_hash,
+            parent_hash,
+            now_ms: now,
+        });
+        ingest_outcome_json(&outcome)
+    }
+
     pub fn record_zec_payment_with_link(
         &self,
         raw: &str,
@@ -596,32 +608,14 @@ impl TicketV2 {
             link_tag: effective_tag.as_deref(),
             diversifier: link_input.diversifier,
         };
-        let admitted_link_hash = {
+        let gate_res = {
             let mut rl = self.referrals.lock().unwrap_or_else(|e| e.into_inner());
-            if rl.is_gate_active() || !effective_input.is_empty() {
-                let consume = invoice_link_tag.is_none();
-                match rl.validate_link(effective_input, &g.event_id, now, consume) {
-                    LinkValidity::Valid { link_hash, .. } => Some(link_hash),
-                    other => {
-                        let (reason, link_hash, parent_hash) = validity_to_invalid_meta(&other);
-                        if let Some(idx) = invoice_idx {
-                            g.invoices[idx].status = "invalid_link_refund_eligible".into();
-                            persist(&g, self.session_root.as_deref());
-                        }
-                        let outcome = rl.record_invalid_link_payment(InvalidPaymentInput {
-                            commitment: &c,
-                            txid,
-                            amount_zat,
-                            reason,
-                            link_hash,
-                            parent_hash,
-                            now_ms: now,
-                        });
-                        return ingest_outcome_json(&outcome);
-                    }
-                }
-            } else {
-                None
+            validate_gate_hash(&mut rl, effective_input, &g.event_id, now, invoice_link_tag.is_none())
+        };
+        let admitted_link_hash = match gate_res {
+            Ok(h) => h,
+            Err(other) => {
+                return self.handle_invalid_zec_link(&mut g, invoice_idx, (&c, txid, amount_zat), &other, now);
             }
         };
         let Some(idx) = invoice_idx else {
@@ -759,39 +753,36 @@ impl TicketV2 {
             link_tag: effective_tag.as_deref(),
             diversifier: hit_link.diversifier,
         };
-        let admitted_link_hash = {
+        let gate_res = {
             let event_id = self.event_id();
             let mut rl = self.referrals.lock().unwrap_or_else(|e| e.into_inner());
-            if rl.is_gate_active() || !effective_input.is_empty() {
-                let consume = invoice_tag.is_none();
-                match rl.validate_link(effective_input, &event_id, now, consume) {
-                    LinkValidity::Valid { link_hash, .. } => Some(link_hash),
-                    other => {
-                        let (reason, link_hash, parent_hash) = validity_to_invalid_meta(&other);
-                        let clean_c = c
-                            .trim()
-                            .to_ascii_lowercase()
-                            .trim_start_matches("0x")
-                            .trim_start_matches("sezs1:")
-                            .to_string();
-                        let amount_zat = hit
-                            .get("amountZat")
-                            .and_then(|v| v.as_u64())
-                            .unwrap_or_else(|| amt.unwrap_or(0).max(0) as u64);
-                        let outcome = rl.record_invalid_link_payment(InvalidPaymentInput {
-                            commitment: &clean_c,
-                            txid: txid.unwrap_or("lab-ingest"),
-                            amount_zat,
-                            reason,
-                            link_hash,
-                            parent_hash,
-                            now_ms: now,
-                        });
-                        return ingest_outcome_json(&outcome);
-                    }
-                }
-            } else {
-                None
+            validate_gate_hash(&mut rl, effective_input, &event_id, now, invoice_tag.is_none())
+        };
+        let admitted_link_hash = match gate_res {
+            Ok(h) => h,
+            Err(other) => {
+                let (reason, link_hash, parent_hash) = validity_to_invalid_meta(&other);
+                let clean_c = c
+                    .trim()
+                    .to_ascii_lowercase()
+                    .trim_start_matches("0x")
+                    .trim_start_matches("sezs1:")
+                    .to_string();
+                let amount_zat = hit
+                    .get("amountZat")
+                    .and_then(|v| v.as_u64())
+                    .unwrap_or_else(|| amt.unwrap_or(0).max(0) as u64);
+                let mut rl = self.referrals.lock().unwrap_or_else(|e| e.into_inner());
+                let outcome = rl.record_invalid_link_payment(InvalidPaymentInput {
+                    commitment: &clean_c,
+                    txid: txid.unwrap_or("lab-ingest"),
+                    amount_zat,
+                    reason,
+                    link_hash,
+                    parent_hash,
+                    now_ms: now,
+                });
+                return ingest_outcome_json(&outcome);
             }
         };
         let marked = self.mark_paid(c, amt, now, txid, rail, height);
@@ -923,7 +914,7 @@ impl TicketV2 {
         let post_quantum = body
             .get("postQuantum")
             .and_then(|v| v.as_bool())
-            .unwrap_or_else(|| ephemeral_pubkey.is_empty());
+            .unwrap_or(ephemeral_pubkey.is_empty());
         g.envelopes.push(Envelope {
             invoice_id: id.to_string(),
             ciphertext: ct.to_string(),
@@ -1347,6 +1338,76 @@ fn extract_link_input(body: &serde_json::Value) -> LinkInput<'_> {
     }
 }
 
+fn apply_persisted_invoice(slot: &mut Invoice, inv: serde_json::Value) {
+    if let Ok(parsed) = serde_json::from_value::<Invoice>(inv) {
+        *slot = parsed;
+    }
+}
+
+fn is_stale_zec_quote(e: &Invoice, now: i64) -> bool {
+    e.rail == "zec"
+        && e.status == "pending"
+        && e.received_zat == 0
+        && e.quote_expires_at.is_some_and(|t| t <= now)
+}
+
+fn expire_stale_pending_invoices(invoices: &mut [Invoice], now: i64, ttl: i64) {
+    for inv in invoices {
+        if inv.status == "pending"
+            && inv.received_zat == 0
+            && now.saturating_sub(inv.issued_at) >= ttl
+        {
+            inv.status = "expired".into();
+        }
+    }
+}
+
+fn validate_gate_link(
+    rl: &mut ReferralLedger,
+    input: LinkInput<'_>,
+    event_id: &str,
+    now: i64,
+    consume: bool,
+) -> Result<(Option<String>, Option<String>), LinkValidity> {
+    if !rl.is_gate_active() && input.is_empty() {
+        return Ok((None, None));
+    }
+    match rl.validate_link(input, event_id, now, consume) {
+        LinkValidity::Valid {
+            tag, dest_override, ..
+        } => Ok((Some(tag.to_hex()), dest_override)),
+        other @ (LinkValidity::Missing
+        | LinkValidity::Malformed
+        | LinkValidity::InvalidSignature
+        | LinkValidity::Unknown
+        | LinkValidity::Expired { .. }
+        | LinkValidity::Exhausted { .. }
+        | LinkValidity::Revoked { .. }) => Err(other),
+    }
+}
+
+fn validate_gate_hash(
+    rl: &mut ReferralLedger,
+    input: LinkInput<'_>,
+    event_id: &str,
+    now: i64,
+    consume: bool,
+) -> Result<Option<crate::ticketing::referrals::LinkHash>, LinkValidity> {
+    if !rl.is_gate_active() && input.is_empty() {
+        return Ok(None);
+    }
+    match rl.validate_link(input, event_id, now, consume) {
+        LinkValidity::Valid { link_hash, .. } => Ok(Some(link_hash)),
+        other @ (LinkValidity::Missing
+        | LinkValidity::Malformed
+        | LinkValidity::InvalidSignature
+        | LinkValidity::Unknown
+        | LinkValidity::Expired { .. }
+        | LinkValidity::Exhausted { .. }
+        | LinkValidity::Revoked { .. }) => Err(other),
+    }
+}
+
 fn validity_to_reason(v: &LinkValidity) -> InvalidLinkReason {
     match v {
         LinkValidity::Valid { .. } | LinkValidity::Missing => InvalidLinkReason::MissingLink,
@@ -1517,9 +1578,7 @@ fn hydrate_into(s: &mut V2State, root: &Path) {
             if inv.get("status").and_then(|v| v.as_str()) == Some("paid")
                 && s.invoices[idx].status != "paid"
             {
-                if let Ok(parsed) = serde_json::from_value::<Invoice>(inv) {
-                    s.invoices[idx] = parsed;
-                }
+                apply_persisted_invoice(&mut s.invoices[idx], inv);
             }
         } else if let Ok(parsed) = serde_json::from_value::<Invoice>(inv) {
             by_c.insert(c, s.invoices.len());

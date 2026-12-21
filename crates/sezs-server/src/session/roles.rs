@@ -143,17 +143,34 @@ impl MainnetRoleReader {
         Ok(clean.to_string())
     }
 
+    fn cached_roles(&self, contract: &str) -> Option<EventRoles> {
+        let cache = self.cache.lock().ok()?;
+        let (exp, data) = cache.get(contract)?;
+        (*exp > Instant::now()).then(|| data.clone())
+    }
+
+    fn store_cached_roles(&self, contract: &str, parsed: &EventRoles) {
+        let Ok(mut cache) = self.cache.lock() else {
+            return;
+        };
+        if cache.len() >= 64 {
+            if let Some(oldest) = cache.keys().next().cloned() {
+                cache.remove(&oldest);
+            }
+        }
+        cache.insert(
+            contract.to_string(),
+            (Instant::now() + self.cache_ttl, parsed.clone()),
+        );
+    }
+
     pub async fn query_contract_roles(&self, contract: &str) -> Result<EventRoles, String> {
         self.validate_lcd().map_err(|e| e.to_string())?;
         if !is_contract(contract) {
             return Err("bad_contract".into());
         }
-        if let Ok(cache) = self.cache.lock() {
-            if let Some((exp, data)) = cache.get(contract) {
-                if *exp > Instant::now() {
-                    return Ok(data.clone());
-                }
-            }
+        if let Some(data) = self.cached_roles(contract) {
+            return Ok(data);
         }
         let q = base64::Engine::encode(
             &base64::engine::general_purpose::STANDARD,
@@ -193,17 +210,7 @@ impl MainnetRoleReader {
                 .unwrap_or("")
                 .to_string(),
         };
-        if let Ok(mut cache) = self.cache.lock() {
-            if cache.len() >= 64 {
-                if let Some(oldest) = cache.keys().next().cloned() {
-                    cache.remove(&oldest);
-                }
-            }
-            cache.insert(
-                contract.to_string(),
-                (Instant::now() + self.cache_ttl, parsed.clone()),
-            );
-        }
+        self.store_cached_roles(contract, &parsed);
         Ok(parsed)
     }
 
@@ -224,6 +231,13 @@ impl MainnetRoleReader {
                 "signing": { "methods": ["zafu-tx"] },
             })),
             Err(e) => Err((502, serde_json::json!({"ok": false, "error": e}))),
+        }
+    }
+
+    async fn check_contract_role(&self, contract: &str, lower: &str) -> Option<AddressRole> {
+        match self.query_contract_roles(contract).await {
+            Ok(roles) => match_contract_role(&roles, lower, contract),
+            Err(e) => Some(query_failed_role(e)),
         }
     }
 
@@ -255,38 +269,9 @@ impl MainnetRoleReader {
             };
         }
         let lower = address.to_lowercase();
-        let has = |list: &[String]| list.iter().any(|a| a.to_lowercase() == lower);
         for c in &targets {
-            match self.query_contract_roles(c).await {
-                Ok(roles) => {
-                    if has(&roles.curators) || has(&roles.coordinators) {
-                        return AddressRole {
-                            role: Some("coordinator".into()),
-                            source: "event_roles".into(),
-                            live: true,
-                            error: None,
-                            contract: Some(c.clone()),
-                        };
-                    }
-                    if has(&roles.ushers) {
-                        return AddressRole {
-                            role: Some("usher".into()),
-                            source: "event_roles".into(),
-                            live: true,
-                            error: None,
-                            contract: Some(c.clone()),
-                        };
-                    }
-                }
-                Err(e) => {
-                    return AddressRole {
-                        role: None,
-                        source: "query_failed".into(),
-                        live: true,
-                        error: Some(e),
-                        contract: None,
-                    };
-                }
+            if let Some(found) = self.check_contract_role(c, &lower).await {
+                return found;
             }
         }
         AddressRole {
@@ -305,48 +290,72 @@ fn is_contract(s: &str) -> bool {
         .unwrap_or(false)
 }
 
+fn query_failed_role(error: String) -> AddressRole {
+    AddressRole {
+        role: None,
+        source: "query_failed".into(),
+        live: true,
+        error: Some(error),
+        contract: None,
+    }
+}
+
+fn match_contract_role(roles: &EventRoles, lower: &str, contract: &str) -> Option<AddressRole> {
+    let has = |list: &[String]| list.iter().any(|a| a.to_lowercase() == lower);
+    let role = if has(&roles.curators) || has(&roles.coordinators) {
+        "coordinator"
+    } else if has(&roles.ushers) {
+        "usher"
+    } else {
+        return None;
+    };
+    Some(AddressRole {
+        role: Some(role.into()),
+        source: "event_roles".into(),
+        live: true,
+        error: None,
+        contract: Some(contract.to_string()),
+    })
+}
+
+fn looks_bech32_addr(s: &str) -> bool {
+    if s.starts_with("terp1") || s.starts_with("sezs1") {
+        return true;
+    }
+    let Some((hrp, rest)) = s.split_once('1') else {
+        return false;
+    };
+    !hrp.is_empty()
+        && !rest.is_empty()
+        && hrp.bytes().all(|b| b.is_ascii_lowercase())
+        && rest.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+}
+
+fn walk_addrs(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::String(s) if looks_bech32_addr(s) && !out.iter().any(|x| x == s) => {
+            out.push(s.clone());
+        }
+        Value::Array(arr) => {
+            for x in arr {
+                walk_addrs(x, out);
+            }
+        }
+        Value::Object(map) => {
+            for k in ["addr", "address", "member", "members", "curators", "coordinators", "ushers", "data"] {
+                if let Some(val) = map.get(k) {
+                    walk_addrs(val, out);
+                }
+            }
+        }
+        Value::String(_) | Value::Null | Value::Bool(_) | Value::Number(_) => {}
+    }
+}
+
 fn addrs_of(v: Option<&Value>) -> Vec<String> {
     let mut out = Vec::new();
-    fn walk(v: &Value, out: &mut Vec<String>) {
-        match v {
-            Value::String(s) => {
-                if s.starts_with("terp1")
-                    || s.starts_with("sezs1")
-                    || regex::Regex::new(r"^[a-z]+1[a-z0-9]+$")
-                        .map(|r| r.is_match(s))
-                        .unwrap_or(false)
-                {
-                    if !out.iter().any(|x| x == s) {
-                        out.push(s.clone());
-                    }
-                }
-            }
-            Value::Array(arr) => {
-                for x in arr {
-                    walk(x, out);
-                }
-            }
-            Value::Object(map) => {
-                for k in [
-                    "addr",
-                    "address",
-                    "member",
-                    "members",
-                    "curators",
-                    "coordinators",
-                    "ushers",
-                    "data",
-                ] {
-                    if let Some(val) = map.get(k) {
-                        walk(val, out);
-                    }
-                }
-            }
-            Value::Null | Value::Bool(_) | Value::Number(_) => {}
-        }
-    }
     if let Some(v) = v {
-        walk(v, &mut out);
+        walk_addrs(v, &mut out);
     }
     out
 }

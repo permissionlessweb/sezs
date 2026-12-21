@@ -311,144 +311,210 @@ async fn session_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respon
     json_response(result.status, result.body, result.headers)
 }
 
-async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Response {
-    let method = req.method().clone();
-    let uri = req.uri().clone();
-    let headers = headers_of(req.headers());
-    let path = uri.path().to_string();
-    let query = uri.query().unwrap_or("").to_string();
-    let mut body = serde_json::json!({});
-    if method == Method::POST {
-        match read_json(req).await {
-            Ok(v) => body = v,
-            Err(resp) => return resp,
-        }
-        if let Some(refused) = refuse_secret_fields(&body) {
-            return json_response(400, refused, vec![]);
-        }
-    }
-    let full = if path.starts_with("/sezs/") {
-        path.clone()
-    } else {
-        format!("/sezs{path}")
+fn query_param(query: &str, key: &str) -> Option<String> {
+    query
+        .split('&')
+        .find_map(|p| p.strip_prefix(key)?.strip_prefix('=').map(str::to_string))
+}
+
+fn select_ticket_event(
+    set: &TicketSet,
+    method: &str,
+    full: &str,
+    query: &str,
+    body: &serde_json::Value,
+) -> Result<Arc<TicketV2>, Box<Response>> {
+    let err_resp = |v: serde_json::Value| Err(Box::new(json_response(400, v, vec![])));
+    let resolve_id = |id: &str| {
+        set.by_event(id)
+            .ok_or_else(|| Box::new(json_response(400, serde_json::json!({"ok": false, "error": "wrong_event"}), vec![])))
     };
-    let now = now_ms();
-    // Payment status is set only by the payment watcher (SEZS-0010: the
-    // browser must not assert payment). Without the watcher's token on a
-    // direct loopback call these routes do not exist.
-    if method == Method::POST && matches!(full.as_str(), "/sezs/v2/paid" | "/sezs/v2/seen") {
-        let ok = h.watcher.as_ref().map(|w| w.authorizes(&headers)).unwrap_or(false);
-        if !ok {
-            return json_response(404, serde_json::json!({"ok": false, "error": "not_found"}), vec![]);
-        }
-    }
-    // Door authority is server-derived from the session cookie; a request
-    // header never grants it (the removed Node desk's `canDoor`).
-    let role = if matches!(
-        full.as_str(),
-        "/sezs/v2/door/consume" | "/sezs/door/consume"
-    ) {
-        let contract = query_contract(&query);
-        door_role(&h.session.authority(&headers, &contract).await)
-    } else {
-        "guest"
-    };
-    if matches!(
-        full.as_str(),
-        "/sezs/v2/links/ambassador" | "/sezs/v2/links/telemetry"
-    ) {
-        let contract = query_contract(&query);
-        let auth = h.session.authority(&headers, &contract).await;
-        if !is_coordinator(&auth) {
-            return json_response(
-                403,
-                serde_json::json!({"ok": false, "error": "coordinator_required"}),
-                vec![],
-            );
-        }
-    }
-    // Pick the event this request is about (one tree per event, B5).
-    let qparam = |k: &str| -> Option<String> {
-        query
-            .split('&')
-            .find_map(|p| p.strip_prefix(k).and_then(|r| r.strip_prefix('=')).map(|s| s.to_string()))
-    };
-    let set = &h.tickets;
     let by_c = |c: &str| set.by_commitment(c).unwrap_or_else(|| set.default_event());
-    let t: Arc<TicketV2> = match (method.as_str(), full.as_str()) {
+    match (method, full) {
         ("POST", "/sezs/v2/invoice") => match body.get("eventId").and_then(|v| v.as_str()) {
-            Some(id) => match set.by_event(id) {
-                Some(t) => t,
-                None => {
-                    return json_response(400, serde_json::json!({"ok": false, "error": "wrong_event"}), vec![])
-                }
-            },
-            None if set.is_multi() => {
-                return json_response(400, serde_json::json!({"ok": false, "error": "event_required", "events": set.ids()}), vec![])
-            }
-            None => set.default_event(),
+            Some(id) => resolve_id(id),
+            None if set.is_multi() => err_resp(serde_json::json!({"ok": false, "error": "event_required", "events": set.ids()})),
+            None => Ok(set.default_event()),
         },
         ("POST", "/sezs/v2/links/ambassador" | "/sezs/v2/links/delegate") => {
             match body.get("eventId").and_then(|v| v.as_str()) {
-                Some(id) => match set.by_event(id) {
-                    Some(t) => t,
-                    None => {
-                        return json_response(
-                            400,
-                            serde_json::json!({"ok": false, "error": "wrong_event"}),
-                            vec![],
-                        )
-                    }
-                },
-                None => set.default_event(),
+                Some(id) => resolve_id(id),
+                None => Ok(set.default_event()),
             }
         }
-        ("GET", "/sezs/v2/links/telemetry") => match qparam("eventId").or_else(|| qparam("event")) {
-            Some(id) => match set.by_event(&id) {
-                Some(t) => t,
-                None => {
-                    return json_response(
-                        400,
-                        serde_json::json!({"ok": false, "error": "wrong_event"}),
-                        vec![],
-                    )
-                }
-            },
-            None => set.default_event(),
-        },
-        ("GET", "/sezs/v2/leaves") => match qparam("eventId").or_else(|| qparam("event")) {
-            Some(id) => match set.by_event(&id) {
-                Some(t) => t,
-                None => {
-                    return json_response(400, serde_json::json!({"ok": false, "error": "wrong_event"}), vec![])
-                }
-            },
-            None => set.default_event(),
-        },
-        ("GET", "/sezs/v2/envelope") => qparam("invoice")
+        ("GET", "/sezs/v2/links/telemetry" | "/sezs/v2/leaves") => {
+            match query_param(query, "eventId").or_else(|| query_param(query, "event")) {
+                Some(id) => resolve_id(&id),
+                None => Ok(set.default_event()),
+            }
+        }
+        ("GET", "/sezs/v2/envelope") => Ok(query_param(query, "invoice")
             .and_then(|id| set.by_invoice(&id))
-            .unwrap_or_else(|| set.default_event()),
-        ("POST", "/sezs/v2/envelope") => body
+            .unwrap_or_else(|| set.default_event())),
+        ("POST", "/sezs/v2/envelope") => Ok(body
             .get("invoiceId")
             .and_then(|v| v.as_str())
             .and_then(|id| set.by_invoice(id))
-            .unwrap_or_else(|| set.default_event()),
-        ("GET", "/sezs/v2/paid") => by_c(&qparam("commitment").unwrap_or_default()),
-        _ => by_c(
-            body.get("commitment")
-                .and_then(|v| v.as_str())
-                .unwrap_or(""),
-        ),
+            .unwrap_or_else(|| set.default_event())),
+        ("GET", "/sezs/v2/paid") => Ok(by_c(&query_param(query, "commitment").unwrap_or_default())),
+        _ => Ok(by_c(
+            body.get("commitment").and_then(|v| v.as_str()).unwrap_or(""),
+        )),
+    }
+}
+
+fn handle_ticket_paid(h: &Handles, t: &TicketV2, body: &serde_json::Value, now: i64) -> serde_json::Value {
+    let (r, newly_paid) = if let Some(zat) = body.get("amountZat").and_then(|v| v.as_u64()) {
+        let link_input = crate::ticketing::referrals::LinkInput {
+            cert_fragment: body
+                .get("link")
+                .or_else(|| body.get("linkCert"))
+                .and_then(|v| v.as_str()),
+            link_tag: body.get("linkTag").and_then(|v| v.as_str()),
+            diversifier: body.get("diversifier").and_then(|v| v.as_str()),
+        };
+        let r = t.record_zec_payment_with_link(
+            body.get("commitment").and_then(|v| v.as_str()).unwrap_or(""),
+            body.get("txid").and_then(|v| v.as_str()).unwrap_or(""),
+            zat,
+            body.get("height").and_then(|v| v.as_i64()),
+            link_input,
+            now,
+        );
+        let paid = r.get("paid").and_then(|v| v.as_bool()) == Some(true);
+        (r, paid)
+    } else if t.policy().is_production() {
+        (serde_json::json!({"ok": false, "error": "amount_zat_required"}), false)
+    } else {
+        let r = t.ingest_paid_leaf(body, now);
+        let ok = r.get("ok").and_then(|v| v.as_bool()) == Some(true);
+        (r, ok)
     };
-    let out = match (method.as_str(), full.as_str()) {
+    if newly_paid {
+        if let Some(c) = body.get("commitment").and_then(|v| v.as_str()) {
+            h.door.on_paid(c);
+        }
+    }
+    r
+}
+
+fn handle_ticket_cancel(h: &Handles, t: &TicketV2, body: &serde_json::Value) -> Result<serde_json::Value, Box<Response>> {
+    let c = body.get("commitment").and_then(|v| v.as_str()).unwrap_or("");
+    let token = body.get("refundToken").and_then(|v| v.as_str()).unwrap_or("");
+    let Some(inv) = t.invoice_by_commitment(c) else {
+        return Err(Box::new(json_response(400, serde_json::json!({"ok": false, "error": "no_payment"}), vec![])));
+    };
+    if inv.status == "paid" {
+        return Err(Box::new(json_response(400, serde_json::json!({"ok": false, "error": "use_refund"}), vec![])));
+    }
+    if !t.refund_token_ok(c, token) {
+        return Err(Box::new(json_response(400, serde_json::json!({"ok": false, "error": "not_owner"}), vec![])));
+    }
+    Ok(match h.door.cancel(c) {
+        Ok(()) => {
+            let _ = t.void_invoice(&inv.id);
+            serde_json::json!({"ok": true, "cancelled": true, "p3": h.door.p3()})
+        }
+        Err(e) => serde_json::json!({"ok": false, "error": e}),
+    })
+}
+
+fn handle_ticket_refund(h: &Handles, t: &TicketV2, body: &serde_json::Value) -> Result<serde_json::Value, Box<Response>> {
+    let c = body.get("commitment").and_then(|v| v.as_str()).unwrap_or("");
+    let token = body.get("refundToken").and_then(|v| v.as_str()).unwrap_or("");
+    let Some(inv) = t.invoice_by_commitment(c) else {
+        let already = h.door.refunded(c);
+        let error = if already { "already_refunded" } else { "no_payment" };
+        return Err(Box::new(json_response(if already { 409 } else { 400 }, serde_json::json!({"ok": false, "error": error}), vec![])));
+    };
+    if inv.status != "paid" {
+        return Err(Box::new(json_response(400, serde_json::json!({"ok": false, "error": "not_paid"}), vec![])));
+    }
+    if !t.refund_token_ok(c, token) {
+        return Err(Box::new(json_response(400, serde_json::json!({"ok": false, "error": "not_owner"}), vec![])));
+    }
+    Ok(match h.door.refund(c) {
+        Ok(()) => {
+            let (refund_cents, fee_cents) = crate::ticketing::v2::refund_split(inv.amount_cents);
+            let _ = t.void_invoice(&inv.id);
+            serde_json::json!({
+                "ok": true,
+                "refunded": true,
+                "p3": h.door.p3(),
+                "amountCents": inv.amount_cents,
+                "refundCents": refund_cents,
+                "feeCents": fee_cents,
+                "feeBps": crate::ticketing::v2::REFUND_FEE_BPS,
+            })
+        }
+        Err(e) => serde_json::json!({"ok": false, "error": e}),
+    })
+}
+
+fn handle_door_config(t: &TicketV2, set: &TicketSet) -> serde_json::Value {
+    let mut cfg = serde_json::json!({
+        "ok": true,
+        "service": "sezs-ticketing",
+        "suite": crate::ticketing::SUITE,
+        "payments": t.policy().to_json(),
+        "events": set.ids(),
+    });
+    for (field, var) in [
+        ("domain", "SEZS_EVENT_DOMAIN"),
+        ("doorAuthPubkey", "SEZS_DOOR_AUTH_PUBKEY"),
+        ("eventId", "SEZS_EVENT_ID"),
+    ] {
+        if let Ok(v) = std::env::var(var) {
+            let trimmed = v.trim();
+            if !trimmed.is_empty() {
+                cfg[field] = serde_json::Value::String(trimmed.to_string());
+            }
+        }
+    }
+    cfg
+}
+
+fn handle_door_consume(h: &Handles, role: &str, body: &serde_json::Value) -> serde_json::Value {
+    let nested = body.get("consume");
+    let field = |k: &str| {
+        body.get(k)
+            .or_else(|| nested.and_then(|v| v.get(k)))
+            .and_then(|v| v.as_str())
+    };
+    let req = DoorConsumeRequest {
+        commitment: field("commitment").or_else(|| field("ticket")).unwrap_or(""),
+        role: SessionRole::parse(role),
+        proof: field("proof"),
+        consent: field("consent").or_else(|| field("consentSig")),
+        nullifier: field("nullifier"),
+    };
+    match h.door.consume_with(req) {
+        Ok(()) => serde_json::json!({"ok": true, "admitted": true, "p1": h.door.p1()}),
+        Err(e) => serde_json::json!({"ok": false, "error": e.code()}),
+    }
+}
+
+struct TicketCtx<'a> {
+    method: &'a str,
+    full: &'a str,
+    query: &'a str,
+    role: &'a str,
+    body: &'a serde_json::Value,
+    now: i64,
+}
+
+fn dispatch_ticket_route(
+    h: &Handles,
+    t: &TicketV2,
+    ctx: &TicketCtx<'_>,
+) -> Result<serde_json::Value, Box<Response>> {
+    let TicketCtx { method, full, query, role, body, now } = *ctx;
+    let set = &h.tickets;
+    Ok(match (method, full) {
         ("POST", "/sezs/v2/invoice") => {
-            let r = t.issue_invoice(&body, now);
+            let r = t.issue_invoice(body, now);
             if r.get("ok").and_then(|v| v.as_bool()) == Some(true) {
-                if let Some(c) = r
-                    .get("invoice")
-                    .and_then(|i| i.get("commitment"))
-                    .and_then(|v| v.as_str())
-                {
+                if let Some(c) = r.get("invoice").and_then(|i| i.get("commitment")).and_then(|v| v.as_str()) {
                     h.door.on_invoice_issued(c);
                 }
             }
@@ -458,204 +524,95 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
             let mut v = t.leaves();
             v["events"] = serde_json::json!(set.ids());
             v
-        },
-        ("GET", "/sezs/v2/envelope") => {
-            let id = query
-                .split('&')
-                .find_map(|p| p.strip_prefix("invoice="))
-                .unwrap_or("");
-            t.get_envelopes(id)
         }
-        ("POST", "/sezs/v2/envelope") => t.put_envelope(&body, now),
+        ("GET", "/sezs/v2/envelope") => t.get_envelopes(&query_param(query, "invoice").unwrap_or_default()),
+        ("POST", "/sezs/v2/envelope") => t.put_envelope(body, now),
         ("GET", "/sezs/v2/paid") => {
-            let c = query
-                .split('&')
-                .find_map(|p| p.strip_prefix("commitment="))
-                .unwrap_or("");
-            match t.invoice_by_commitment(c) {
-                Some(inv) => {
-                    serde_json::json!({"ok": true, "status": inv.status, "commitment": inv.commitment})
-                }
+            let c = query_param(query, "commitment").unwrap_or_default();
+            match t.invoice_by_commitment(&c) {
+                Some(inv) => serde_json::json!({"ok": true, "status": inv.status, "commitment": inv.commitment}),
                 None => serde_json::json!({"ok": false, "error": "unknown_invoice"}),
             }
         }
-        ("POST", "/sezs/v2/paid") | ("POST", "/sezs/v2/seen") if full.ends_with("/seen") => {
-            let c = body
-                .get("commitment")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            t.mark_seen(
-                c,
-                body.get("txid").and_then(|v| v.as_str()),
-                body.get("rail").and_then(|v| v.as_str()),
-                now,
-            )
-        }
-        ("POST", "/sezs/v2/paid") => {
-            // The watcher reports zatoshis; cents-only reports are lab tooling.
-            let (r, newly_paid) = if let Some(zat) = body.get("amountZat").and_then(|v| v.as_u64()) {
-                let link_input = crate::ticketing::referrals::LinkInput {
-                    cert_fragment: body
-                        .get("link")
-                        .or_else(|| body.get("linkCert"))
-                        .and_then(|v| v.as_str()),
-                    link_tag: body.get("linkTag").and_then(|v| v.as_str()),
-                    diversifier: body.get("diversifier").and_then(|v| v.as_str()),
-                };
-                let r = t.record_zec_payment_with_link(
-                    body.get("commitment").and_then(|v| v.as_str()).unwrap_or(""),
-                    body.get("txid").and_then(|v| v.as_str()).unwrap_or(""),
-                    zat,
-                    body.get("height").and_then(|v| v.as_i64()),
-                    link_input,
-                    now,
-                );
-                let paid = r.get("paid").and_then(|v| v.as_bool()) == Some(true);
-                (r, paid)
-            } else if t.policy().is_production() {
-                (serde_json::json!({"ok": false, "error": "amount_zat_required"}), false)
-            } else {
-                let r = t.ingest_paid_leaf(&body, now);
-                let ok = r.get("ok").and_then(|v| v.as_bool()) == Some(true);
-                (r, ok)
-            };
-            if newly_paid {
-                if let Some(c) = body.get("commitment").and_then(|v| v.as_str()) {
-                    h.door.on_paid(c);
-                }
-            }
-            r
-        }
-        ("POST", "/sezs/v2/cancel") => {
-            let c = body
-                .get("commitment")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let token = body.get("refundToken").and_then(|v| v.as_str()).unwrap_or("");
-            let Some(inv) = t.invoice_by_commitment(c) else {
-                return json_response(400, serde_json::json!({"ok": false, "error": "no_payment"}), vec![]);
-            };
-            if inv.status == "paid" {
-                // A paid ticket must go through refund so the 20% processing
-                // fee cannot be avoided by cancelling it.
-                return json_response(400, serde_json::json!({"ok": false, "error": "use_refund"}), vec![]);
-            }
-            if !t.refund_token_ok(c, token) {
-                return json_response(400, serde_json::json!({"ok": false, "error": "not_owner"}), vec![]);
-            }
-            match h.door.cancel(c) {
-                Ok(()) => {
-                    let _ = t.void_invoice(&inv.id);
-                    serde_json::json!({"ok": true, "cancelled": true, "p3": h.door.p3()})
-                }
-                Err(e) => serde_json::json!({"ok": false, "error": e}),
-            }
-        }
-        ("POST", "/sezs/v2/refund") => {
-            let c = body
-                .get("commitment")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let token = body.get("refundToken").and_then(|v| v.as_str()).unwrap_or("");
-            let Some(inv) = t.invoice_by_commitment(c) else {
-                let already = h.door.refunded(c);
-                let error = if already { "already_refunded" } else { "no_payment" };
-                return json_response(if already { 409 } else { 400 }, serde_json::json!({"ok": false, "error": error}), vec![]);
-            };
-            if inv.status != "paid" {
-                return json_response(400, serde_json::json!({"ok": false, "error": "not_paid"}), vec![]);
-            }
-            if !t.refund_token_ok(c, token) {
-                return json_response(400, serde_json::json!({"ok": false, "error": "not_owner"}), vec![]);
-            }
-            match h.door.refund(c) {
-                Ok(()) => {
-                    let (refund_cents, fee_cents) = crate::ticketing::v2::refund_split(inv.amount_cents);
-                    let _ = t.void_invoice(&inv.id);
-                    serde_json::json!({
-                        "ok": true,
-                        "refunded": true,
-                        "p3": h.door.p3(),
-                        "amountCents": inv.amount_cents,
-                        "refundCents": refund_cents,
-                        "feeCents": fee_cents,
-                        "feeBps": crate::ticketing::v2::REFUND_FEE_BPS,
-                    })
-                }
-                Err(e) => serde_json::json!({"ok": false, "error": e}),
-            }
-        }
-        ("POST", "/sezs/v2/links/ambassador") => t.mint_ambassador_link(&body, now),
-        ("POST", "/sezs/v2/links/delegate") => t.delegate_child_link(&body, now),
-        ("POST", "/sezs/v2/links/share") => t.create_purchaser_share_link(&body, now),
-        ("POST", "/sezs/v2/refund/invalid-link") => t.claim_invalid_link_refund(&body, now),
+        ("POST", "/sezs/v2/seen") => t.mark_seen(
+            body.get("commitment").and_then(|v| v.as_str()).unwrap_or(""),
+            body.get("txid").and_then(|v| v.as_str()),
+            body.get("rail").and_then(|v| v.as_str()),
+            now,
+        ),
+        ("POST", "/sezs/v2/paid") => handle_ticket_paid(h, t, body, now),
+        ("POST", "/sezs/v2/cancel") => return handle_ticket_cancel(h, t, body),
+        ("POST", "/sezs/v2/refund") => return handle_ticket_refund(h, t, body),
+        ("POST", "/sezs/v2/links/ambassador") => t.mint_ambassador_link(body, now),
+        ("POST", "/sezs/v2/links/delegate") => t.delegate_child_link(body, now),
+        ("POST", "/sezs/v2/links/share") => t.create_purchaser_share_link(body, now),
+        ("POST", "/sezs/v2/refund/invalid-link") => t.claim_invalid_link_refund(body, now),
         ("GET", "/sezs/v2/links/telemetry") => t.link_telemetry(),
-        ("POST", "/sezs/v2/door/consume") | ("POST", "/sezs/door/consume") => {
-            // The v3 client sends `{consume: {commitment, proof, consent, nullifier}}`;
-            // the flat form is kept for older scripts.
-            let nested = body.get("consume");
-            let field = |k: &str| {
-                body.get(k)
-                    .or_else(|| nested.and_then(|v| v.get(k)))
-                    .and_then(|v| v.as_str())
-            };
-            let c = field("commitment")
-                .or_else(|| field("ticket"))
-                .unwrap_or("");
-            let req = DoorConsumeRequest {
-                commitment: c,
-                role: SessionRole::parse(role),
-                proof: field("proof"),
-                consent: field("consent").or_else(|| field("consentSig")),
-                nullifier: field("nullifier"),
-            };
-            match h.door.consume_with(req) {
-                Ok(()) => serde_json::json!({"ok": true, "admitted": true, "p1": h.door.p1()}),
-                Err(e) => serde_json::json!({"ok": false, "error": e.code()}),
-            }
-        }
-        ("GET", "/sezs/v2/door/config") => {
-            // The print-consent client needs the door authority key and the
-            // event origin it was instantiated with. They are deployment
-            // facts, not server secrets: a public key and a URL.
-            let mut cfg = serde_json::json!({
-                "ok": true,
-                "service": "sezs-ticketing",
-                "suite": crate::ticketing::SUITE,
-                // Prices, rails and network; never the destination.
-                "payments": t.policy().to_json(),
-                "events": set.ids(),
-            });
-            for (field, var) in [
-                ("domain", "SEZS_EVENT_DOMAIN"),
-                ("doorAuthPubkey", "SEZS_DOOR_AUTH_PUBKEY"),
-                ("eventId", "SEZS_EVENT_ID"),
-            ] {
-                if let Ok(v) = std::env::var(var) {
-                    if !v.trim().is_empty() {
-                        cfg[field] = serde_json::Value::String(v.trim().to_string());
-                    }
-                }
-            }
-            cfg
-        }
+        ("POST", "/sezs/v2/door/consume" | "/sezs/door/consume") => handle_door_consume(h, role, body),
+        ("GET", "/sezs/v2/door/config") => handle_door_config(t, set),
         _ => serde_json::json!({"ok": false, "error": "not_found"}),
-    };
-    let status = if out.get("ok").and_then(|v| v.as_bool()) == Some(true) {
-        200
-    } else if out.get("error").and_then(|v| v.as_str()) == Some("not_found") {
-        404
-    } else if matches!(
-        out.get("error").and_then(|v| v.as_str()),
-        Some("not_usher") | Some("usher_cannot_issue") | Some("usher_cannot_forge")
-    ) {
-        403
-    } else {
-        400
-    };
-    json_response(status, out, vec![])
+    })
 }
 
+fn ticket_status_code(out: &serde_json::Value) -> u16 {
+    if out.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+        return 200;
+    }
+    match out.get("error").and_then(|v| v.as_str()) {
+        Some("not_found") => 404,
+        Some("not_usher" | "usher_cannot_issue" | "usher_cannot_forge") => 403,
+        _ => 400,
+    }
+}
+
+async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Response {
+    let method = req.method().clone();
+    let uri = req.uri().clone();
+    let headers = headers_of(req.headers());
+    let path = uri.path().to_string();
+    let query = uri.query().unwrap_or("").to_string();
+    let body = if method == Method::POST {
+        let v = match read_json(req).await {
+            Ok(v) => v,
+            Err(resp) => return resp,
+        };
+        if let Some(refused) = refuse_secret_fields(&v) {
+            return json_response(400, refused, vec![]);
+        }
+        v
+    } else {
+        serde_json::json!({})
+    };
+    let full = if path.starts_with("/sezs/") { path } else { format!("/sezs{path}") };
+    if method == Method::POST && matches!(full.as_str(), "/sezs/v2/paid" | "/sezs/v2/seen") {
+        let ok = h.watcher.as_ref().is_some_and(|w| w.authorizes(&headers));
+        if !ok {
+            return json_response(404, serde_json::json!({"ok": false, "error": "not_found"}), vec![]);
+        }
+    }
+    let role = if matches!(full.as_str(), "/sezs/v2/door/consume" | "/sezs/door/consume") {
+        let contract = query_contract(&query);
+        door_role(&h.session.authority(&headers, &contract).await)
+    } else {
+        "guest"
+    };
+    if matches!(full.as_str(), "/sezs/v2/links/ambassador" | "/sezs/v2/links/telemetry") {
+        let contract = query_contract(&query);
+        let auth = h.session.authority(&headers, &contract).await;
+        if !is_coordinator(&auth) {
+            return json_response(403, serde_json::json!({"ok": false, "error": "coordinator_required"}), vec![]);
+        }
+    }
+    let t = match select_ticket_event(&h.tickets, method.as_str(), &full, &query, &body) {
+        Ok(t) => t,
+        Err(resp) => return *resp,
+    };
+    let out = match dispatch_ticket_route(&h, &t, &TicketCtx { method: method.as_str(), full: &full, query: &query, role, body: &body, now: now_ms() }) {
+        Ok(v) => v,
+        Err(resp) => return *resp,
+    };
+    json_response(ticket_status_code(&out), out, vec![])
+}
 async fn pay_dispatch(req: Request) -> Response {
     // EVM / hash-market pay rails are lab-only; production is ZEC-only.
     if std::env::var("SEZS_ENV").ok().as_deref() == Some("production") {
@@ -755,16 +712,18 @@ async fn read_json(req: Request) -> Result<Value, Response> {
 }
 
 fn auction_from_env(state_dir: &std::path::Path) -> anyhow::Result<AuctionService> {
-    let mut cfg = AuctionServiceConfig::default();
-    cfg.path = std::env::var("SEZS_AUCTION_PATH")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| state_dir.join("auctions.json"));
-    cfg.dev_coordinator = matches!(
-        std::env::var("SEZS_PAYROLL_DEV_COORDINATOR")
-            .ok()
-            .as_deref(),
-        Some("1") | Some("true") | Some("yes")
-    );
+    let cfg = AuctionServiceConfig {
+        path: std::env::var("SEZS_AUCTION_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| state_dir.join("auctions.json")),
+        dev_coordinator: matches!(
+            std::env::var("SEZS_PAYROLL_DEV_COORDINATOR")
+                .ok()
+                .as_deref(),
+            Some("1" | "true" | "yes")
+        ),
+        ..AuctionServiceConfig::default()
+    };
     AuctionService::new(cfg).map_err(|e| anyhow::anyhow!(e))
 }
 
@@ -814,17 +773,19 @@ async fn auction_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respon
 }
 
 fn payroll_from_env(state_dir: &std::path::Path) -> anyhow::Result<PayrollService> {
-    let mut cfg = PayrollServiceConfig::default();
-    cfg.path = std::env::var("SEZS_PAYROLL_PATH")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| state_dir.join("payroll.json"));
-    // Dev only: `PayrollService::new` drops this in release builds.
-    cfg.dev_coordinator = matches!(
-        std::env::var("SEZS_PAYROLL_DEV_COORDINATOR")
-            .ok()
-            .as_deref(),
-        Some("1") | Some("true") | Some("yes")
-    );
+    let mut cfg = PayrollServiceConfig {
+        path: std::env::var("SEZS_PAYROLL_PATH")
+            .map(PathBuf::from)
+            .unwrap_or_else(|_| state_dir.join("payroll.json")),
+        // Dev only: `PayrollService::new` drops this in release builds.
+        dev_coordinator: matches!(
+            std::env::var("SEZS_PAYROLL_DEV_COORDINATOR")
+                .ok()
+                .as_deref(),
+            Some("1" | "true" | "yes")
+        ),
+        ..PayrollServiceConfig::default()
+    };
     if let Ok(local) = std::env::var("SEZS_SPLASH_APP") {
         cfg.share_local = local;
     }
@@ -883,19 +844,21 @@ fn email_from_env(
     let env: Vec<(String, String)> = std::env::vars().collect();
     let env_refs: Vec<(&str, String)> = env.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
     let provider = create_email_provider_from_env(&env_refs, Some(&state_dir.join("email-outbox")));
-    let mut cfg = EmailAuthConfig::default();
-    cfg.provider = std::sync::Arc::from(provider);
-    cfg.db_path = std::env::var("SEZS_EMAIL_DB")
-        .unwrap_or_else(|_| state_dir.join("email-auth.sqlite").to_string_lossy().into());
-    cfg.state_dir = Some(state_dir.to_path_buf());
-    cfg.session_secret = std::env::var("SEZS_EMAIL_SESSION_SECRET")
-        .ok()
-        .map(|s| s.into_bytes());
-    cfg.pow_bits = std::env::var("SEZS_EMAIL_POW_BITS")
-        .ok()
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(0);
-    cfg.trust_proxy = std::env::var("SEZS_TRUST_PROXY").ok().as_deref() == Some("1");
+    let mut cfg = EmailAuthConfig {
+        provider: std::sync::Arc::from(provider),
+        db_path: std::env::var("SEZS_EMAIL_DB")
+            .unwrap_or_else(|_| state_dir.join("email-auth.sqlite").to_string_lossy().into()),
+        state_dir: Some(state_dir.to_path_buf()),
+        session_secret: std::env::var("SEZS_EMAIL_SESSION_SECRET")
+            .ok()
+            .map(|s| s.into_bytes()),
+        pow_bits: std::env::var("SEZS_EMAIL_POW_BITS")
+            .ok()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0),
+        trust_proxy: std::env::var("SEZS_TRUST_PROXY").ok().as_deref() == Some("1"),
+        ..EmailAuthConfig::default()
+    };
     cfg.cookie_path = std::env::var("SEZS_COOKIE_PATH").unwrap_or_else(|_| "/".into());
     if let Ok(origins) = std::env::var("SEZS_EMAIL_ALLOWED_ORIGINS") {
         cfg.allowed_origins = crate::email::service::parse_allowed_origins(Some(&origins));
@@ -997,7 +960,6 @@ pub struct SpawnedSezs {
     shutdown: Option<oneshot::Sender<()>>,
     join: Option<tokio::task::JoinHandle<()>>,
 }
-
 impl SpawnedSezs {
     pub async fn close(mut self) {
         if let Some(tx) = self.shutdown.take() {

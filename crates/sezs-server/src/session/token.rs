@@ -86,14 +86,8 @@ pub fn resolve_session_secret(
             return Err(SecretError::BufferTooShort);
         }
         // If the provided bytes look like UTF-8 text, derive like the Node path.
-        if let Ok(s) = std::str::from_utf8(buf) {
-            if s.chars()
-                .all(|c| c.is_ascii_graphic() || c.is_ascii_whitespace())
-            {
-                if let Some(derived) = derive_secret_bytes(s) {
-                    return Ok(derived);
-                }
-            }
+        if let Some(derived) = derive_utf8_secret(buf) {
+            return Ok(derived);
         }
         let mut out = [0u8; 32];
         out.copy_from_slice(&buf[..32]);
@@ -141,12 +135,8 @@ pub fn resolve_session_secret(
             let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
         }
         let p = dir.join("session.key");
-        if p.exists() {
-            if let Ok(text) = std::fs::read_to_string(&p) {
-                if let Some(derived) = derive_secret_bytes(&text) {
-                    return Ok(derived);
-                }
-            }
+        if let Some(derived) = load_persisted_secret(&p) {
+            return Ok(derived);
         }
         let fresh: [u8; 32] = rand::random();
         let _ = std::fs::write(&p, format!("{}\n", hex::encode(fresh)));
@@ -159,6 +149,19 @@ pub fn resolve_session_secret(
     }
 
     Ok(rand::random())
+}
+
+fn derive_utf8_secret(buf: &[u8]) -> Option<[u8; 32]> {
+    let s = std::str::from_utf8(buf).ok()?;
+    if !s.chars().all(|c| c.is_ascii_graphic() || c.is_ascii_whitespace()) {
+        return None;
+    }
+    derive_secret_bytes(s)
+}
+
+fn load_persisted_secret(path: &std::path::Path) -> Option<[u8; 32]> {
+    let text = std::fs::read_to_string(path).ok()?;
+    derive_secret_bytes(&text)
 }
 
 fn b64url(bytes: &[u8]) -> String {

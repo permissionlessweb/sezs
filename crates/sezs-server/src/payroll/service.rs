@@ -99,9 +99,11 @@ impl PayrollService {
     }
 
     pub fn with_open_gate(path: PathBuf) -> Result<Self, String> {
-        let mut cfg = PayrollServiceConfig::default();
-        cfg.path = path;
-        cfg.gate = PayrollGate::Open;
+        let cfg = PayrollServiceConfig {
+            path,
+            gate: PayrollGate::Open,
+            ..PayrollServiceConfig::default()
+        };
         Self::new(cfg)
     }
 
@@ -119,7 +121,7 @@ impl PayrollService {
                 "error": "usher_forbidden",
                 "message": "Ushers may only check in holders and use usher chat."
             })),
-            Some(r) if matches!(r, "admin" | "coordinator" | "frost_admin") => None,
+            Some("admin" | "coordinator" | "frost_admin") => None,
             Some(_) => Some(json!({
                 "error": "not_coordinator",
                 "message": "Only a registered event admin or coordinator may do this."
@@ -130,30 +132,32 @@ impl PayrollService {
     /// Coordinator gate. Authority comes from the session service (cookie →
     /// live event-contract role); request headers are never consulted.
     fn require_coordinator(&self, auth: &Authority) -> Option<HandlerOut> {
-        match self.cfg.gate {
-            PayrollGate::Open => None,
-            PayrollGate::Session => {
-                let refused = match auth {
-                    Authority::Anonymous => self.refusal_for(None),
-                    Authority::RoleQueryFailed { .. } => {
-                        return Some(out(503, json!({"ok": false, "error": "role_query_failed"})))
-                    }
-                    Authority::Member { role, .. } => {
-                        if self.cfg.dev_coordinator {
-                            None
-                        } else {
-                            self.refusal_for(Some(role.as_str()))
-                        }
-                    }
-                };
-                refused.map(|mut body| {
-                    if let Some(obj) = body.as_object_mut() {
-                        obj.insert("ok".into(), json!(false));
-                    }
-                    out(403, body)
-                })
+        if matches!(self.cfg.gate, PayrollGate::Open) {
+            return None;
+        }
+        let refused = match auth {
+            Authority::Anonymous => self.refusal_for(None),
+            Authority::RoleQueryFailed { .. } => {
+                return Some(out(503, json!({"ok": false, "error": "role_query_failed"})))
+            }
+            Authority::Member { .. } if self.cfg.dev_coordinator => None,
+            Authority::Member { role, .. } => self.refusal_for(Some(role.as_str())),
+        };
+        refused.map(|mut body| {
+            if let Some(obj) = body.as_object_mut() {
+                obj.insert("ok".into(), json!(false));
+            }
+            out(403, body)
+        })
+    }
+
+    fn persist_if_ok(&self, state: &PayrollState, r: Value) -> Value {
+        if r.get("ok") == Some(&Value::Bool(true)) {
+            if let Err(e) = self.persist(state) {
+                return json!({"ok": false, "error": e});
             }
         }
+        r
     }
 
     pub fn handle(&self, method: &str, path: &str, auth: &Authority, body: &Value) -> HandlerOut {
@@ -168,67 +172,47 @@ impl PayrollService {
                 let role = body.get("role").and_then(|v| v.as_str()).unwrap_or("");
                 let label = body.get("label").and_then(|v| v.as_str()).unwrap_or("");
                 let event_id = body.get("eventId").and_then(|v| v.as_str()).unwrap_or("");
-                let r = create_invite(state, role, label, event_id);
-                if r.get("ok") == Some(&Value::Bool(true)) {
-                    if let Err(e) = self.persist(state) {
-                        return json!({"ok": false, "error": e});
-                    }
-                    let key = r.get("key").and_then(|v| v.as_str()).unwrap_or("");
-                    json!({
-                        "ok": true,
-                        "invite": r.get("invite"),
-                        "share": share_urls(&self.cfg.share_local, &self.cfg.share_public, key),
-                        "key": key,
-                    })
-                } else {
-                    r
+                let created = create_invite(state, role, label, event_id);
+                let r = self.persist_if_ok(state, created);
+                if r.get("ok") != Some(&Value::Bool(true)) {
+                    return r;
                 }
+                let key = r.get("key").and_then(|v| v.as_str()).unwrap_or("");
+                json!({
+                    "ok": true,
+                    "invite": r.get("invite"),
+                    "share": share_urls(&self.cfg.share_local, &self.cfg.share_public, key),
+                    "key": key,
+                })
             }),
             ("POST", "/sezs/payroll/register") => {
                 let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 let r = register_with_key(&mut g, body);
-                if r.get("ok") == Some(&Value::Bool(true)) {
-                    if let Err(e) = self.persist(&g) {
-                        return out(200, json!({"ok": false, "error": e}));
-                    }
-                }
-                out(200, r)
+                out(200, self.persist_if_ok(&g, r))
             }
             ("POST", "/sezs/payroll/amounts") => self.gated(auth, |state| {
-                let r = set_amounts(state, body);
-                if r.get("ok") == Some(&Value::Bool(true)) {
-                    if let Err(e) = self.persist(state) {
-                        return json!({"ok": false, "error": e});
-                    }
-                    let mut pub_s = list_public(state);
-                    if let Some(obj) = pub_s.as_object_mut() {
-                        obj.insert("ok".into(), json!(true));
-                    }
-                    return pub_s;
+                let updated = set_amounts(state, body);
+                let r = self.persist_if_ok(state, updated);
+                if r.get("ok") != Some(&Value::Bool(true)) {
+                    return r;
                 }
-                r
+                let mut pub_s = list_public(state);
+                if let Some(obj) = pub_s.as_object_mut() {
+                    obj.insert("ok".into(), json!(true));
+                }
+                pub_s
             }),
             ("POST", "/sezs/payroll/batches") => self.gated(auth, |state| {
                 let note = body.get("note").and_then(|v| v.as_str()).unwrap_or("");
                 let r = propose_batch(state, note);
-                if r.get("ok") == Some(&Value::Bool(true)) {
-                    if let Err(e) = self.persist(state) {
-                        return json!({"ok": false, "error": e});
-                    }
-                }
-                r
+                self.persist_if_ok(state, r)
             }),
             ("POST", "/sezs/payroll/batches/frost") => self.frost(auth, body),
             ("POST", "/sezs/payroll/batches/execute") => self.gated(auth, |state| {
                 let batch_id = body.get("batchId").and_then(|v| v.as_str()).unwrap_or("");
                 let payout = body.get("payout").cloned();
                 let r = execute_batch(state, batch_id, payout);
-                if r.get("ok") == Some(&Value::Bool(true)) {
-                    if let Err(e) = self.persist(state) {
-                        return json!({"ok": false, "error": e});
-                    }
-                }
-                r
+                self.persist_if_ok(state, r)
             }),
             _ => out(404, json!({"ok": false, "error": "not_found"})),
         }

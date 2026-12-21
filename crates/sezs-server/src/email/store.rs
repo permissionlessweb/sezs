@@ -114,6 +114,19 @@ pub struct ActiveSession {
     pub mailbox: Mailbox,
 }
 
+fn ensure_private_parent(path: &Path) -> anyhow::Result<()> {
+    let Some(dir) = path.parent() else {
+        return Ok(());
+    };
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
+    Ok(())
+}
+
 pub struct EmailStore {
     conn: Mutex<Connection>,
 }
@@ -121,14 +134,7 @@ pub struct EmailStore {
 impl EmailStore {
     pub fn open(db_path: &str) -> anyhow::Result<Self> {
         if db_path != ":memory:" {
-            if let Some(dir) = Path::new(db_path).parent() {
-                std::fs::create_dir_all(dir)?;
-                #[cfg(unix)]
-                {
-                    use std::os::unix::fs::PermissionsExt;
-                    let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-                }
-            }
+            ensure_private_parent(Path::new(db_path))?;
         }
         let conn = Connection::open(db_path)?;
         conn.execute_batch(SCHEMA)?;
@@ -177,11 +183,7 @@ impl EmailStore {
              ON CONFLICT(bucket_key) DO UPDATE SET timestamps_json = excluded.timestamps_json, window_end = excluded.window_end",
             params![key, json, now + window_ms],
         );
-        if ok {
-            let _ = conn.execute("COMMIT", []);
-        } else {
-            let _ = conn.execute("COMMIT", []);
-        }
+        let _ = conn.execute("COMMIT", []);
         ok
     }
 

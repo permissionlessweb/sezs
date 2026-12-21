@@ -248,22 +248,26 @@ async fn handle_inner(
     json_resp(result.status, result.body, result.headers)
 }
 
+async fn collect_bounded_body(mut incoming: Incoming) -> Result<Vec<u8>, (u16, &'static str)> {
+    let mut data = Vec::new();
+    while let Some(frame) = incoming.frame().await {
+        let frame = frame.map_err(|_| (400, "bad_request"))?;
+        let Some(chunk) = frame.data_ref() else {
+            continue;
+        };
+        if data.len().saturating_add(chunk.len()) > MAX_BODY_BYTES {
+            return Err((413, "payload_too_large"));
+        }
+        data.extend_from_slice(chunk);
+    }
+    Ok(data)
+}
+
 async fn read_bounded_json(body: Incoming) -> Result<serde_json::Value, (u16, &'static str)> {
-    let collected =
-        tokio::time::timeout(std::time::Duration::from_millis(BODY_TIMEOUT_MS), async {
-            let mut data = Vec::new();
-            let mut incoming = body;
-            while let Some(frame) = incoming.frame().await {
-                let frame = frame.map_err(|_| (400, "bad_request"))?;
-                if let Some(chunk) = frame.data_ref() {
-                    if data.len().saturating_add(chunk.len()) > MAX_BODY_BYTES {
-                        return Err((413, "payload_too_large"));
-                    }
-                    data.extend_from_slice(chunk);
-                }
-            }
-            Ok::<Vec<u8>, (u16, &'static str)>(data)
-        })
+    let collected = tokio::time::timeout(
+        std::time::Duration::from_millis(BODY_TIMEOUT_MS),
+        collect_bounded_body(body),
+    )
         .await
         .map_err(|_| (408, "body_timeout"))??;
     let raw = String::from_utf8_lossy(&collected).trim().to_string();

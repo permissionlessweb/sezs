@@ -5,7 +5,7 @@ use super::store::{BindChallenge, Challenge, EmailStore, Mailbox, VerifyOutcome}
 use super::token::{
     issue_pow_challenge, sign_session_token, verify_pow_solution, verify_session_token,
 };
-use crate::session::passkey::{to_b64url, verify_passkey_assertion};
+use crate::session::passkey::{to_b64url, verify_passkey_assertion, PasskeyAssertion};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use rand::RngCore;
 use serde_json::{json, Value};
@@ -58,9 +58,7 @@ pub fn normalize_email(raw: &str) -> Option<String> {
     if !email.contains('@') || email.contains(' ') {
         return None;
     }
-    let Some((local_part, domain_part)) = email.split_once('@') else {
-        return None;
-    };
+    let (local_part, domain_part) = email.split_once('@')?;
     if local_part.is_empty()
         || domain_part.is_empty()
         || domain_part.contains('@')
@@ -218,8 +216,10 @@ impl EmailAuth {
     }
 
     pub fn with_memory_provider(provider: Arc<dyn EmailProvider>) -> anyhow::Result<Self> {
-        let mut cfg = EmailAuthConfig::default();
-        cfg.provider = provider;
+        let cfg = EmailAuthConfig {
+            provider,
+            ..EmailAuthConfig::default()
+        };
         Self::new(cfg)
     }
 
@@ -343,16 +343,8 @@ impl EmailAuth {
 
     fn ip_of(&self, headers: &[(String, String)], remote: &str) -> String {
         if self.cfg.trust_proxy {
-            if let Some(fwd) = header(headers, "x-forwarded-for") {
-                let first = fwd.split(',').next().unwrap_or("").trim();
-                if !first.is_empty() {
-                    return first.to_string();
-                }
-            }
-            if let Some(real) = header(headers, "x-real-ip") {
-                if !real.trim().is_empty() {
-                    return real;
-                }
+            if let Some(ip) = proxy_ip_of(headers) {
+                return ip;
             }
         }
         if remote.is_empty() {
@@ -365,15 +357,10 @@ impl EmailAuth {
     fn cookie_of(&self, headers: &[(String, String)]) -> Option<String> {
         let cookie = header(headers, "cookie")?;
         let prefix = format!("{}=", self.cfg.cookie_name);
-        for part in cookie.split(';') {
-            let p = part.trim();
-            if let Some(rest) = p.strip_prefix(&prefix) {
-                if !rest.is_empty() && rest.len() <= 640 {
-                    return Some(rest.to_string());
-                }
-            }
-        }
-        None
+        cookie.split(';').find_map(|part| {
+            let rest = part.trim().strip_prefix(&prefix)?;
+            (!rest.is_empty() && rest.len() <= 640).then(|| rest.to_string())
+        })
     }
 
     fn cookie_header(&self, token: &str, origin: &str, clear: bool) -> (String, String) {
@@ -452,14 +439,7 @@ impl EmailAuth {
                 );
             }
             if let Some(p) = pow {
-                if used.len() >= MAX_USED_POW {
-                    if let Some(first) = used.keys().next().cloned() {
-                        used.remove(&first);
-                    }
-                }
-                let salt = p.get("salt").and_then(|v| v.as_str()).unwrap_or("");
-                let exp = p.get("exp").and_then(|v| v.as_i64()).unwrap_or(0);
-                used.insert(salt.to_string(), exp);
+                record_used_pow(&mut used, p);
             }
         }
 
@@ -793,16 +773,16 @@ impl EmailAuth {
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
             let challenge_b64 = to_b64url(ch.message.as_bytes());
-            match verify_passkey_assertion(
-                &origin,
-                None,
-                &challenge_b64,
+            match verify_passkey_assertion(PasskeyAssertion {
+                origin: &origin,
+                rp_id: None,
+                challenge_b64: &challenge_b64,
                 public_key,
-                client,
-                auth,
-                sig,
-                prev_count,
-            ) {
+                client_data_json: client,
+                authenticator_data: auth,
+                signature: sig,
+                prev_sign_count: prev_count,
+            }) {
                 Ok(ok) => self.store.bind_passkey(
                     &mailbox.email_hash,
                     cred_id,
@@ -811,14 +791,10 @@ impl EmailAuth {
                     ok.sign_count,
                     now,
                 ),
-                Err(e) => {
-                    let e = if e == "passkey_invalid_rp_id" {
-                        "passkey_needs_localhost"
-                    } else {
-                        e
-                    };
-                    return out(403, json!({"ok": false, "error": e}), vec![]);
+                Err("passkey_invalid_rp_id") => {
+                    return out(403, json!({"ok": false, "error": "passkey_needs_localhost"}), vec![]);
                 }
+                Err(e) => return out(403, json!({"ok": false, "error": e}), vec![]),
             }
         };
         self.emit(json!({"kind":"bind","emailHash":mailbox.email_hash,"origin":origin,"ok":true}));
@@ -891,13 +867,33 @@ fn urlencoding(s: &str) -> String {
         .collect()
 }
 
+fn proxy_ip_of(headers: &[(String, String)]) -> Option<String> {
+    if let Some(fwd) = header(headers, "x-forwarded-for") {
+        let first = fwd.split(',').next().unwrap_or("").trim();
+        if !first.is_empty() {
+            return Some(first.to_string());
+        }
+    }
+    header(headers, "x-real-ip").filter(|real| !real.trim().is_empty())
+}
+
+fn record_used_pow(used: &mut HashMap<String, i64>, p: &Value) {
+    if used.len() >= MAX_USED_POW {
+        if let Some(first) = used.keys().next().cloned() {
+            used.remove(&first);
+        }
+    }
+    let salt = p.get("salt").and_then(|v| v.as_str()).unwrap_or("");
+    let exp = p.get("exp").and_then(|v| v.as_i64()).unwrap_or(0);
+    used.insert(salt.to_string(), exp);
+}
+
 fn header(headers: &[(String, String)], name: &str) -> Option<String> {
     headers
         .iter()
         .find(|(k, _)| k.eq_ignore_ascii_case(name))
         .map(|(_, v)| v.clone())
 }
-
 fn out(status: u16, body: Value, headers: Vec<(String, String)>) -> HandlerOut {
     HandlerOut {
         status,

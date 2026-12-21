@@ -58,6 +58,18 @@ async fn round(cfg: &Config, reporter: &Reporter) -> Result<()> {
     Ok(())
 }
 
+async fn run_loop(cfg: &Config, reporter: &Reporter) -> Result<()> {
+    loop {
+        if let Err(e) = round(cfg, reporter).await {
+            eprintln!("round failed: {e:#}");
+        }
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_secs(cfg.poll_secs)) => {}
+            _ = tokio::signal::ctrl_c() => return Ok(()),
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -86,15 +98,7 @@ async fn main() -> Result<()> {
             if cmd == "once" {
                 return round(&cfg, &reporter).await;
             }
-            loop {
-                if let Err(e) = round(&cfg, &reporter).await {
-                    eprintln!("round failed: {e:#}");
-                }
-                tokio::select! {
-                    _ = tokio::time::sleep(Duration::from_secs(cfg.poll_secs)) => {}
-                    _ = tokio::signal::ctrl_c() => return Ok(()),
-                }
-            }
+            return run_loop(&cfg, &reporter).await;
         }
         Some("status") => {
             let db = scan::open_db(&cfg)?;

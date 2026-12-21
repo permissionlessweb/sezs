@@ -177,41 +177,43 @@ impl AuctionService {
     }
 
     pub fn with_open_gate(path: PathBuf) -> Result<Self, String> {
-        let mut cfg = AuctionServiceConfig::default();
-        cfg.path = path;
-        cfg.gate = AuctionGate::Open;
+        let cfg = AuctionServiceConfig {
+            path,
+            gate: AuctionGate::Open,
+            ..AuctionServiceConfig::default()
+        };
         Self::new(cfg)
     }
 
     fn require_coordinator(&self, auth: &Authority) -> Option<HandlerOut> {
-        match self.cfg.gate {
-            AuctionGate::Open => None,
-            AuctionGate::Session => {
-                let refused = match auth {
-                    Authority::Anonymous => Some(json!({
-                        "ok": false,
-                        "error": "not_member",
-                        "message": "Sign in with a registered terp-bech32 (ADR-036) staff wallet first."
-                    })),
-                    Authority::RoleQueryFailed { .. } => {
-                        return Some(out(503, json!({"ok": false, "error": "role_query_failed"})))
-                    }
-                    Authority::Member { role, .. } => {
-                        if self.cfg.dev_coordinator
-                            || SessionRole::parse(role).is_coordinator()
-                        {
-                            None
-                        } else {
-                            Some(json!({
-                                "ok": false,
-                                "error": "not_coordinator",
-                                "message": "Only a registered event admin or coordinator may do this."
-                            }))
-                        }
-                    }
-                };
-                refused.map(|body| out(403, body))
+        if matches!(self.cfg.gate, AuctionGate::Open) {
+            return None;
+        }
+        match auth {
+            Authority::Anonymous => Some(out(
+                403,
+                json!({
+                    "ok": false,
+                    "error": "not_member",
+                    "message": "Sign in with a registered terp-bech32 (ADR-036) staff wallet first."
+                }),
+            )),
+            Authority::RoleQueryFailed { .. } => {
+                Some(out(503, json!({"ok": false, "error": "role_query_failed"})))
             }
+            Authority::Member { role, .. }
+                if self.cfg.dev_coordinator || SessionRole::parse(role).is_coordinator() =>
+            {
+                None
+            }
+            Authority::Member { .. } => Some(out(
+                403,
+                json!({
+                    "ok": false,
+                    "error": "not_coordinator",
+                    "message": "Only a registered event admin or coordinator may do this."
+                }),
+            )),
         }
     }
 

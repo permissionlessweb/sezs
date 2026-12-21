@@ -251,17 +251,7 @@ impl PriceOracle {
             let Some(url) = src.url() else {
                 continue;
             };
-            let got = async {
-                let r = client.get(url).send().await.map_err(|e| e.to_string())?;
-                if !r.status().is_success() {
-                    return Err(format!("http {}", r.status()));
-                }
-                let v: serde_json::Value = r.json().await.map_err(|e| e.to_string())?;
-                src.parse_body(&v)
-                    .and_then(usd_to_cents)
-                    .ok_or_else(|| "unparseable or out of range".to_string())
-            }
-            .await;
+            let got = fetch_source_cents(client, src, url).await;
             match got {
                 Ok(c) => {
                     self.set(c, now_ms);
@@ -290,13 +280,32 @@ impl PriceOracle {
             else {
                 return;
             };
-            loop {
-                if let Err(e) = me.refresh(&client, super::v2::now_ms()).await {
-                    eprintln!("sezs-server: ZEC price refresh failed ({e}); quotes refuse once the price is stale");
-                }
-                tokio::time::sleep(Duration::from_secs(60)).await;
-            }
+            refresh_loop(me, client).await;
         });
+    }
+}
+
+async fn fetch_source_cents(
+    client: &reqwest::Client,
+    src: &PriceSource,
+    url: &str,
+) -> Result<i64, String> {
+    let r = client.get(url).send().await.map_err(|e| e.to_string())?;
+    if !r.status().is_success() {
+        return Err(format!("http {}", r.status()));
+    }
+    let v: serde_json::Value = r.json().await.map_err(|e| e.to_string())?;
+    src.parse_body(&v)
+        .and_then(usd_to_cents)
+        .ok_or_else(|| "unparseable or out of range".to_string())
+}
+
+async fn refresh_loop(me: Arc<PriceOracle>, client: reqwest::Client) {
+    loop {
+        if let Err(e) = me.refresh(&client, super::v2::now_ms()).await {
+            eprintln!("sezs-server: ZEC price refresh failed ({e}); quotes refuse once the price is stale");
+        }
+        tokio::time::sleep(Duration::from_secs(60)).await;
     }
 }
 

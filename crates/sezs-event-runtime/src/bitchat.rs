@@ -452,12 +452,8 @@ impl NoisePayload {
             cursor = end;
             match tag {
                 0x00 => message_id = Some(s),
-                0x01 => {
-                    if s.len() > MAX_BLE_CONTENT_UTF8 {
-                        return Err(BitchatError::ContentTooLong);
-                    }
-                    content = Some(s);
-                }
+                0x01 if s.len() > MAX_BLE_CONTENT_UTF8 => return Err(BitchatError::ContentTooLong),
+                0x01 => content = Some(s),
                 _ => return Err(BitchatError::InvalidTlv("unknown BLE inner TLV tag")),
             }
         }
@@ -590,16 +586,17 @@ impl FragmentReassembler {
             entry.received += 1;
         }
 
-        if entry.received == entry.total {
-            if let Some(done) = self.active.remove(&frag_id) {
-                let mut assembled = Vec::with_capacity(done.total_bytes);
-                for part in done.parts.into_iter().flatten() {
-                    assembled.extend_from_slice(&part);
-                }
-                return Ok(Some(assembled));
-            }
+        if entry.received != entry.total {
+            return Ok(None);
         }
-        Ok(None)
+        let Some(done) = self.active.remove(&frag_id) else {
+            return Ok(None);
+        };
+        let mut assembled = Vec::with_capacity(done.total_bytes);
+        for part in done.parts.into_iter().flatten() {
+            assembled.extend_from_slice(&part);
+        }
+        Ok(Some(assembled))
     }
 
     fn evict_expired(&mut self, now_ms: u64) {

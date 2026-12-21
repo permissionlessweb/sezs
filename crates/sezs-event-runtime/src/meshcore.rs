@@ -303,14 +303,10 @@ impl RadioFrame {
                     .try_into()
                     .map_err(|_| MeshCoreError::Truncated)?;
                 let timestamp = u32::from_le_bytes(ts_bytes);
-                let text_start = if txt_type == TxtType::SignedPlain {
-                    if body.len() < 16 {
-                        return Err(MeshCoreError::Truncated);
-                    }
-                    16
-                } else {
-                    12
-                };
+                let text_start = if txt_type == TxtType::SignedPlain { 16 } else { 12 };
+                if body.len() < text_start {
+                    return Err(MeshCoreError::Truncated);
+                }
                 let text = std::str::from_utf8(&body[text_start..])
                     .map_err(|_| MeshCoreError::InvalidUtf8)?
                     .to_string();
@@ -562,7 +558,18 @@ where
         let frame = exchange(&HostCommand::SyncNextMessage)?;
         match frame {
             RadioFrame::NoMoreMsgs => break,
-            other => drained.push(other),
+            RadioFrame::Ok
+            | RadioFrame::Err { .. }
+            | RadioFrame::ContactStart { .. }
+            | RadioFrame::Contact { .. }
+            | RadioFrame::ContactEnd { .. }
+            | RadioFrame::SelfInfo { .. }
+            | RadioFrame::Sent { .. }
+            | RadioFrame::ContactMsg { .. }
+            | RadioFrame::ChannelMsg { .. }
+            | RadioFrame::PushAdvert { .. }
+            | RadioFrame::PushAck { .. }
+            | RadioFrame::PushMessagesWaiting => drained.push(frame),
         }
     }
     Ok(drained)

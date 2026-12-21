@@ -173,7 +173,7 @@ impl BlockSource for MemCache {
             .lock()
             .expect("cache lock")
             .iter()
-            .filter(|b| from_height.map_or(true, |f| h(b) >= f))
+            .filter(|b| from_height.is_none_or(|f| h(b) >= f))
             .cloned()
             .collect();
         blocks.sort_by_key(|b| b.height);
@@ -190,7 +190,7 @@ impl BlockCache for MemCache {
         let g = self.blocks.lock().expect("cache lock");
         Ok(g
             .iter()
-            .filter(|b| range.map_or(true, |r| r.block_range().contains(&h(b))))
+            .filter(|b| range.is_none_or(|r| r.block_range().contains(&h(b))))
             .map(h)
             .max())
     }
@@ -258,11 +258,11 @@ pub async fn enhance(client: &mut Client, db: &mut Db, net: WatchParams) -> Resu
             fresh = true;
             match &req {
                 TransactionDataRequest::GetStatus(txid) => {
-                    let status = fetch_tx(client, net, tip, *txid)
-                        .await?
-                        .map_or(TransactionStatus::TxidNotRecognized, |(_, m)| {
-                            m.map_or(TransactionStatus::NotInMainChain, TransactionStatus::Mined)
-                        });
+                    let status = match fetch_tx(client, net, tip, *txid).await? {
+                        None => TransactionStatus::TxidNotRecognized,
+                        Some((_, None)) => TransactionStatus::NotInMainChain,
+                        Some((_, Some(h))) => TransactionStatus::Mined(h),
+                    };
                     db.set_transaction_status(*txid, status).map_err(|e| anyhow!("{e}"))?;
                 }
                 TransactionDataRequest::Enhancement(txid) => match fetch_tx(client, net, tip, *txid).await? {

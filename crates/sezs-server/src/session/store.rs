@@ -80,6 +80,45 @@ pub struct ActiveSession {
     pub exp: i64,
 }
 
+pub struct NewChallenge<'a> {
+    pub nonce: &'a str,
+    pub kind: &'a str,
+    pub origin: &'a str,
+    pub address: Option<&'a str>,
+    pub challenge_b64: Option<&'a str>,
+    pub message: Option<&'a str>,
+    pub ts: i64,
+    pub exp: i64,
+}
+
+pub struct NewSession<'a> {
+    pub session_id: &'a str,
+    pub kind: &'a str,
+    pub subject: &'a str,
+    pub origin: &'a str,
+    pub issued_at: i64,
+    pub exp: i64,
+    pub revoke_session_id: Option<&'a str>,
+}
+
+type ChallengeRow = (String, String, String, Option<String>, Option<String>, Option<String>, i64, i64);
+
+fn ensure_session_dir(path: &Path) -> anyhow::Result<()> {
+    let Some(dir) = path.parent() else {
+        return Ok(());
+    };
+    if dir.as_os_str().is_empty() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(dir)?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
+    Ok(())
+}
+
 pub struct SessionStore {
     db: Mutex<Connection>,
 }
@@ -87,17 +126,7 @@ pub struct SessionStore {
 impl SessionStore {
     pub fn open(db_path: &str) -> anyhow::Result<Self> {
         if db_path != ":memory:" {
-            if let Some(dir) = Path::new(db_path).parent() {
-                if !dir.as_os_str().is_empty() {
-                    std::fs::create_dir_all(dir)?;
-                    #[cfg(unix)]
-                    {
-                        use std::os::unix::fs::PermissionsExt;
-                        let _ =
-                            std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
-                    }
-                }
-            }
+            ensure_session_dir(Path::new(db_path))?;
         }
         let db = Connection::open(db_path)?;
         db.execute_batch(SCHEMA)?;
@@ -153,30 +182,20 @@ impl SessionStore {
         allowed
     }
 
-    pub fn put_challenge(
-        &self,
-        nonce: &str,
-        kind: &str,
-        origin: &str,
-        address: Option<&str>,
-        challenge_b64: Option<&str>,
-        message: Option<&str>,
-        ts: i64,
-        exp: i64,
-    ) -> anyhow::Result<()> {
+    pub fn put_challenge(&self, ch: NewChallenge<'_>) -> anyhow::Result<()> {
         let db = self.db.lock().map_err(|_| anyhow::anyhow!("db lock"))?;
         db.execute(
             "INSERT INTO challenges (nonce, kind, origin, address, challenge_b64, message, ts, exp)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
             params![
-                nonce,
-                kind,
-                origin,
-                address,
-                challenge_b64,
-                message,
-                ts,
-                exp
+                ch.nonce,
+                ch.kind,
+                ch.origin,
+                ch.address,
+                ch.challenge_b64,
+                ch.message,
+                ch.ts,
+                ch.exp
             ],
         )?;
         Ok(())
@@ -185,7 +204,7 @@ impl SessionStore {
     pub fn take_challenge(&self, nonce: &str, now: i64) -> Option<Challenge> {
         let mut db = self.db.lock().ok()?;
         let tx = db.transaction().ok()?;
-        let row: Option<(String, String, String, Option<String>, Option<String>, Option<String>, i64, i64)> = tx
+        let row: Option<ChallengeRow> = tx
             .query_row(
                 "SELECT nonce, kind, origin, address, challenge_b64, message, ts, exp FROM challenges WHERE nonce = ?1",
                 params![nonce],
@@ -286,28 +305,19 @@ impl SessionStore {
         }
     }
 
-    pub fn create_session(
-        &self,
-        session_id: &str,
-        kind: &str,
-        subject: &str,
-        origin: &str,
-        issued_at: i64,
-        exp: i64,
-        revoke_session_id: Option<&str>,
-    ) -> anyhow::Result<()> {
+    pub fn create_session(&self, s: NewSession<'_>) -> anyhow::Result<()> {
         let mut db = self.db.lock().map_err(|_| anyhow::anyhow!("db lock"))?;
         let tx = db.transaction()?;
-        if let Some(prev) = revoke_session_id {
+        if let Some(prev) = s.revoke_session_id {
             let _ = tx.execute(
                 "UPDATE sessions SET revoked_at = ?1 WHERE session_id = ?2 AND revoked_at IS NULL",
-                params![issued_at, prev],
+                params![s.issued_at, prev],
             );
         }
         tx.execute(
             "INSERT INTO sessions (session_id, kind, subject, origin, issued_at, exp, revoked_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, NULL)",
-            params![session_id, kind, subject, origin, issued_at, exp],
+            params![s.session_id, s.kind, s.subject, s.origin, s.issued_at, s.exp],
         )?;
         tx.commit()?;
         Ok(())
