@@ -2,7 +2,7 @@
 //! enhancement (to read memos), and memo-matched receipts from the wallet DB.
 
 use crate::config::{check_private_dir, read_private, Config, Net};
-use crate::memo::{commitment_of, memo_text};
+use crate::memo::{commitment_of, link_tag_of, memo_text};
 use crate::report::Hit;
 use anyhow::{anyhow, ensure, Context, Result};
 use rand::{rand_core::UnwrapErr, rngs::SysRng};
@@ -309,40 +309,92 @@ pub fn hits(cfg: &Config, tip: u32, min_conf: u32) -> Result<Vec<Hit>> {
     hits_from(&conn, tip, min_conf)
 }
 
+fn has_diversifier_column(conn: &rusqlite::Connection) -> bool {
+    let Ok(mut stmt) = conn.prepare("PRAGMA table_info(v_received_outputs)") else {
+        return false;
+    };
+    stmt.query_map([], |r| r.get::<_, String>(1))
+        .map(|rows| rows.flatten().any(|name| name == "diversifier"))
+        .unwrap_or(false)
+}
+
+fn parse_diversifier_value(val: rusqlite::types::Value) -> Option<String> {
+    match val {
+        rusqlite::types::Value::Blob(bytes) if bytes.len() == 11 => Some(hex::encode(bytes)),
+        rusqlite::types::Value::Text(s) => {
+            let t = s.trim().to_ascii_lowercase();
+            (t.len() == 22 && t.chars().all(|c| c.is_ascii_hexdigit())).then_some(t)
+        }
+        _ => None,
+    }
+}
+
 pub fn hits_from(conn: &rusqlite::Connection, tip: u32, min_conf: u32) -> Result<Vec<Hit>> {
-    let mut stmt = conn.prepare(
-        "SELECT t.txid, t.mined_height, ro.value, ro.memo
+    let with_div = has_diversifier_column(conn);
+    let sql = if with_div {
+        "SELECT t.txid, t.mined_height, ro.value, ro.memo, ro.diversifier
          FROM v_received_outputs ro
          JOIN transactions t ON t.id_tx = ro.transaction_id
-         WHERE ro.is_change = 0 AND ro.memo IS NOT NULL AND t.mined_height IS NOT NULL",
-    )?;
-    let mut sums: BTreeMap<(String, String), (u64, u32)> = BTreeMap::new();
+         WHERE ro.is_change = 0 AND ro.memo IS NOT NULL AND t.mined_height IS NOT NULL"
+    } else {
+        "SELECT t.txid, t.mined_height, ro.value, ro.memo, NULL
+         FROM v_received_outputs ro
+         JOIN transactions t ON t.id_tx = ro.transaction_id
+         WHERE ro.is_change = 0 AND ro.memo IS NOT NULL AND t.mined_height IS NOT NULL"
+    };
+    let mut stmt = conn.prepare(sql)?;
+    struct HitAccum {
+        amount_zat: u64,
+        height: u32,
+        link_tag: Option<String>,
+        diversifier: Option<String>,
+    }
+    let mut sums: BTreeMap<(String, String), HitAccum> = BTreeMap::new();
     let rows = stmt.query_map([], |r| {
         Ok((
             r.get::<_, Vec<u8>>(0)?,
             r.get::<_, u32>(1)?,
             r.get::<_, i64>(2)?,
             r.get::<_, Vec<u8>>(3)?,
+            r.get::<_, rusqlite::types::Value>(4)?,
         ))
     })?;
     for row in rows {
-        let (txid, height, value, memo) = row?;
+        let (txid, height, value, memo, div_val) = row?;
         if height + min_conf > tip + 1 {
             continue;
         }
-        let Some(c) = memo_text(&memo).as_deref().and_then(commitment_of) else {
+        let Some(text) = memo_text(&memo) else {
             continue;
         };
-        let e = sums.entry((txid_hex(&txid), c)).or_insert((0, height));
-        e.0 += u64::try_from(value).unwrap_or(0);
+        let Some(c) = commitment_of(&text) else {
+            continue;
+        };
+        let tag = link_tag_of(&text);
+        let div = parse_diversifier_value(div_val);
+        let e = sums.entry((txid_hex(&txid), c)).or_insert(HitAccum {
+            amount_zat: 0,
+            height,
+            link_tag: None,
+            diversifier: None,
+        });
+        e.amount_zat += u64::try_from(value).unwrap_or(0);
+        if e.link_tag.is_none() {
+            e.link_tag = tag;
+        }
+        if e.diversifier.is_none() {
+            e.diversifier = div;
+        }
     }
     Ok(sums
         .into_iter()
-        .map(|((txid, commitment), (amount_zat, height))| Hit {
+        .map(|((txid, commitment), acc)| Hit {
             commitment,
             txid,
-            amount_zat,
-            height,
+            amount_zat: acc.amount_zat,
+            height: acc.height,
+            link_tag: acc.link_tag,
+            diversifier: acc.diversifier,
         })
         .collect())
 }
@@ -398,7 +450,32 @@ mod tests {
         assert_eq!(hits[0].commitment, C);
         assert_eq!(hits[0].txid, "01".repeat(32));
         assert_eq!(hits[0].height, 100);
+        assert_eq!(hits[0].link_tag, None);
+        assert_eq!(hits[0].diversifier, None);
         assert_eq!(hits_from(&c, 107, 3).unwrap().len(), 2);
+    }
+
+    #[test]
+    fn extracts_memo_link_tag_and_optional_diversifier() {
+        let c = rusqlite::Connection::open_in_memory().unwrap();
+        c.execute_batch(
+            "CREATE TABLE transactions (id_tx INTEGER PRIMARY KEY, txid BLOB, mined_height INTEGER);
+             CREATE TABLE v_received_outputs (transaction_id INTEGER, value INTEGER, is_change INTEGER, memo BLOB, diversifier BLOB);",
+        )
+        .unwrap();
+        let tx1 = vec![9u8; 32];
+        let div = vec![0xABu8; 11];
+        c.execute("INSERT INTO transactions VALUES (1, ?1, 200)", [&tx1]).unwrap();
+        let m = memo(&format!("sezs1:{C};l:0123456789abcdef"));
+        c.execute(
+            "INSERT INTO v_received_outputs VALUES (1, 100000000, 0, ?1, ?2)",
+            rusqlite::params![m, div],
+        )
+        .unwrap();
+        let hits = hits_from(&c, 205, 3).unwrap();
+        assert_eq!(hits.len(), 1);
+        assert_eq!(hits[0].link_tag.as_deref(), Some("0123456789abcdef"));
+        assert_eq!(hits[0].diversifier.as_deref(), Some("ababababababababababab"));
     }
 
     #[test]

@@ -1,5 +1,11 @@
 //! Ticket v2 payment backend (splash ticket-v2.mjs). The backend never sees a ticket secret.
 
+use super::referrals::{
+    link_tag_from_memo, verify_redpallas_payload, ClaimError, DiversifierTag, FanOut,
+    IngestOutcome, InvalidLinkReason, InvalidPaymentInput, LinkInput, LinkValidity, MintSpec,
+    OwnershipProof, ReferralGateMode, ReferralLedger, RefundSchedule, ShieldedAddress,
+    DEFAULT_LINK_TTL_MS, SHARE_AUTH_DOMAIN,
+};
 use super::leaves::{
     hex32, is_canonical_leaf, load_tree, merge_leaves, merge_payments, save_tree, Payment,
 };
@@ -37,9 +43,7 @@ pub const V2_CORRELATOR_KEYS: &[&str] = &[
 /// Split a paid amount into (refund_cents, fee_cents). Floor division keeps
 /// the fee from exceeding its stated rate by a rounding cent.
 pub fn refund_split(amount_cents: i64) -> (i64, i64) {
-    let amount = amount_cents.max(0);
-    let fee = (amount * REFUND_FEE_BPS) / 10_000;
-    (amount - fee, fee)
+    RefundSchedule::VoluntaryBuyer80.split_i64(amount_cents)
 }
 
 /// Recompute the circuit commitment from a guest-supplied secret.
@@ -156,6 +160,9 @@ pub struct Invoice {
     /// Total zatoshis the watcher has seen for this invoice.
     #[serde(default, rename = "receivedZat")]
     pub received_zat: u64,
+    /// Optional 16-hex referral link tag bound at invoice creation.
+    #[serde(default, rename = "linkTag", skip_serializing_if = "Option::is_none")]
+    pub link_tag: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -201,6 +208,7 @@ impl V2State {
 
 pub struct TicketV2 {
     inner: Mutex<V2State>,
+    referrals: Mutex<ReferralLedger>,
     session_root: Option<PathBuf>,
     policy: Arc<PaymentPolicy>,
 }
@@ -220,8 +228,15 @@ impl TicketV2 {
         if let Some(root) = session_root.as_deref() {
             hydrate_into(&mut s, root);
         }
+        let gate_mode = if std::env::var("SEZS_REQUIRE_REFERRAL_LINKS").ok().as_deref() == Some("1")
+        {
+            ReferralGateMode::Required
+        } else {
+            ReferralGateMode::WhenConfigured
+        };
         Self {
             inner: Mutex::new(s),
+            referrals: Mutex::new(ReferralLedger::new(gate_mode)),
             session_root,
             policy,
         }
@@ -305,11 +320,59 @@ impl TicketV2 {
             }
             return serde_json::json!({"ok": true, "invoice": public_invoice(&g.invoices[idx]), "reused": true});
         }
-        let dest = self.policy.dest_for(rail);
+        let (bound_tag, dest_override) = {
+            let mut rl = self.referrals.lock().unwrap_or_else(|e| e.into_inner());
+            let ttl = rl.pending_invoice_ttl_ms;
+            for inv in &mut g.invoices {
+                if inv.status == "pending"
+                    && inv.received_zat == 0
+                    && now.saturating_sub(inv.issued_at) >= ttl
+                {
+                    inv.status = "expired".into();
+                }
+            }
+            let active_pending = g
+                .invoices
+                .iter()
+                .filter(|i| i.status == "pending")
+                .count();
+            if active_pending >= rl.max_pending_invoices {
+                return serde_json::json!({"ok": false, "error": "pending_invoice_cap_reached"});
+            }
+            let link_input = extract_link_input(body);
+            let rate_bucket = link_input
+                .link_tag
+                .or(link_input.diversifier)
+                .or_else(|| link_input.cert_fragment.map(|s| &s[..s.len().min(16)]))
+                .unwrap_or("global");
+            if !rl.check_invoice_rate(rate_bucket, now) {
+                return serde_json::json!({"ok": false, "error": "rate_limited"});
+            }
+            if rl.is_gate_active() || !link_input.is_empty() {
+                match rl.validate_link(link_input, &event_id, now, true) {
+                    LinkValidity::Valid {
+                        tag, dest_override, ..
+                    } => (Some(tag.to_hex()), dest_override),
+                    other => {
+                        let reason = validity_to_reason(&other);
+                        return serde_json::json!({
+                            "ok": false,
+                            "error": reason.as_str(),
+                        });
+                    }
+                }
+            } else {
+                (None, None)
+            }
+        };
+        let dest = dest_override.unwrap_or_else(|| self.policy.dest_for(rail));
         if !self.policy.dest_ok(rail, &dest) {
             return serde_json::json!({"ok": false, "error": "bad_dest"});
         }
-        let memo = memo_of(&c);
+        let memo = match bound_tag.as_deref() {
+            Some(tag) => format!("sezs1:{c};l:{tag}"),
+            None => memo_of(&c),
+        };
         let amount_cents = self.policy.pricing.cents_for(rail, channel);
         let quote = if rail == "zec" {
             match self.policy.oracle.quote_zat(amount_cents, now) {
@@ -353,6 +416,7 @@ impl TicketV2 {
             zec_usd_cents: quote.map(|q| q.1),
             quote_expires_at: quote.map(|_| now + self.policy.pricing.quote_ttl_ms),
             received_zat: 0,
+            link_tag: bound_tag,
         };
         g.invoices.push(inv.clone());
         // Persist at issue: a payment that lands after a restart must still
@@ -454,19 +518,72 @@ impl TicketV2 {
         height: Option<i64>,
         now: i64,
     ) -> serde_json::Value {
+        self.record_zec_payment_with_link(raw, txid, amount_zat, height, LinkInput::default(), now)
+    }
+
+    pub fn record_zec_payment_with_link(
+        &self,
+        raw: &str,
+        txid: &str,
+        amount_zat: u64,
+        height: Option<i64>,
+        link_input: LinkInput<'_>,
+        now: i64,
+    ) -> serde_json::Value {
         let txid = txid.trim();
         if txid.is_empty() || txid.len() > 128 || !txid.chars().all(|c| c.is_ascii_hexdigit()) {
             return serde_json::json!({"ok": false, "error": "bad_txid"});
         }
         let mut g = self.inner.lock().expect("v2 lock");
-        let Some(c) = hex32(raw).or_else(|| hex32(&raw.replace("sezs1:", ""))) else {
+        let memo_tag = link_tag_from_memo(raw).map(|t| t.to_hex());
+        let raw_c = raw.split(';').next().unwrap_or(raw);
+        let Some(c) = hex32(raw_c).or_else(|| hex32(&raw_c.replace("sezs1:", ""))) else {
             return serde_json::json!({"ok": false, "error": "bad_commitment"});
         };
-        let Some(idx) = g
+        let invoice_idx = g
             .invoices
             .iter()
-            .position(|i| i.commitment == c && i.status != "void")
-        else {
+            .position(|i| i.commitment == c && i.status != "void");
+        let invoice_link_tag = invoice_idx.and_then(|idx| g.invoices[idx].link_tag.clone());
+        let effective_tag = link_input
+            .link_tag
+            .map(str::to_string)
+            .or(memo_tag)
+            .or(invoice_link_tag.clone());
+        let effective_input = LinkInput {
+            cert_fragment: link_input.cert_fragment,
+            link_tag: effective_tag.as_deref(),
+            diversifier: link_input.diversifier,
+        };
+        let admitted_link_hash = {
+            let mut rl = self.referrals.lock().unwrap_or_else(|e| e.into_inner());
+            if rl.is_gate_active() || !effective_input.is_empty() {
+                let consume = invoice_link_tag.is_none();
+                match rl.validate_link(effective_input, &g.event_id, now, consume) {
+                    LinkValidity::Valid { link_hash, .. } => Some(link_hash),
+                    other => {
+                        let (reason, link_hash, parent_hash) = validity_to_invalid_meta(&other);
+                        if let Some(idx) = invoice_idx {
+                            g.invoices[idx].status = "invalid_link_refund_eligible".into();
+                            persist(&g, self.session_root.as_deref());
+                        }
+                        let outcome = rl.record_invalid_link_payment(InvalidPaymentInput {
+                            commitment: &c,
+                            txid,
+                            amount_zat,
+                            reason,
+                            link_hash,
+                            parent_hash,
+                            now_ms: now,
+                        });
+                        return ingest_outcome_json(&outcome);
+                    }
+                }
+            } else {
+                None
+            }
+        };
+        let Some(idx) = invoice_idx else {
             return serde_json::json!({"ok": false, "error": "unknown_invoice"});
         };
         if g.invoices[idx].rail != "zec" {
@@ -524,6 +641,12 @@ impl TicketV2 {
         }
         g.rebuild_root();
         persist(&g, self.session_root.as_deref());
+        if let Some(lh) = admitted_link_hash {
+            self.referrals
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .record_admitted(lh);
+        }
         serde_json::json!({
             "ok": true,
             "paid": true,
@@ -574,13 +697,70 @@ impl TicketV2 {
     }
 
     pub fn ingest_paid_leaf(&self, hit: &serde_json::Value, now: i64) -> serde_json::Value {
-        let c = hit.get("commitment").and_then(|v| v.as_str()).unwrap_or("");
+        let raw_c = hit.get("commitment").and_then(|v| v.as_str()).unwrap_or("");
+        let memo_tag = link_tag_from_memo(raw_c).map(|t| t.to_hex());
+        let c = raw_c.split(';').next().unwrap_or(raw_c);
         let amt = hit.get("amountCents").and_then(|v| v.as_i64());
         let txid = hit.get("txid").and_then(|v| v.as_str());
         let rail = hit.get("rail").and_then(|v| v.as_str());
         let height = hit.get("height").and_then(|v| v.as_i64());
+        let hit_link = extract_link_input(hit);
+        let invoice_tag = self
+            .invoice_by_commitment(c)
+            .and_then(|i| i.link_tag);
+        let effective_tag = hit_link
+            .link_tag
+            .map(str::to_string)
+            .or(memo_tag)
+            .or(invoice_tag.clone());
+        let effective_input = LinkInput {
+            cert_fragment: hit_link.cert_fragment,
+            link_tag: effective_tag.as_deref(),
+            diversifier: hit_link.diversifier,
+        };
+        let admitted_link_hash = {
+            let event_id = self.event_id();
+            let mut rl = self.referrals.lock().unwrap_or_else(|e| e.into_inner());
+            if rl.is_gate_active() || !effective_input.is_empty() {
+                let consume = invoice_tag.is_none();
+                match rl.validate_link(effective_input, &event_id, now, consume) {
+                    LinkValidity::Valid { link_hash, .. } => Some(link_hash),
+                    other => {
+                        let (reason, link_hash, parent_hash) = validity_to_invalid_meta(&other);
+                        let clean_c = c
+                            .trim()
+                            .to_ascii_lowercase()
+                            .trim_start_matches("0x")
+                            .trim_start_matches("sezs1:")
+                            .to_string();
+                        let amount_zat = hit
+                            .get("amountZat")
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or_else(|| amt.unwrap_or(0).max(0) as u64);
+                        let outcome = rl.record_invalid_link_payment(InvalidPaymentInput {
+                            commitment: &clean_c,
+                            txid: txid.unwrap_or("lab-ingest"),
+                            amount_zat,
+                            reason,
+                            link_hash,
+                            parent_hash,
+                            now_ms: now,
+                        });
+                        return ingest_outcome_json(&outcome);
+                    }
+                }
+            } else {
+                None
+            }
+        };
         let marked = self.mark_paid(c, amt, now, txid, rail, height);
         if marked.get("ok").and_then(|v| v.as_bool()) == Some(true) {
+            if let Some(lh) = admitted_link_hash {
+                self.referrals
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .record_admitted(lh);
+            }
             return marked;
         }
         // Rebuilding a leaf without a live invoice is a lab recovery path.
@@ -645,6 +825,7 @@ impl TicketV2 {
                 zec_usd_cents: None,
                 quote_expires_at: None,
                 received_zat: 0,
+                link_tag: None,
             });
         }
         g.rebuild_root();
@@ -785,7 +966,440 @@ impl TicketV2 {
         inv.status = "void".into();
         Some(inv.clone())
     }
+    pub fn set_referral_gate_mode(&self, mode: ReferralGateMode) {
+        self.referrals
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .set_gate_mode(mode);
+    }
+
+    pub fn configure_referral_limits(
+        &self,
+        max_pending: usize,
+        pending_ttl_ms: i64,
+        rate_window_ms: i64,
+        rate_max: usize,
+        scalper_threshold: u32,
+    ) {
+        let mut rl = self.referrals.lock().unwrap_or_else(|e| e.into_inner());
+        rl.max_pending_invoices = max_pending;
+        rl.pending_invoice_ttl_ms = pending_ttl_ms;
+        rl.rate_window_ms = rate_window_ms;
+        rl.rate_max_requests = rate_max;
+        rl.scalper_burst_threshold = scalper_threshold;
+    }
+
+    /// Organizer mints a depth-0 RedPallas ambassador root checkout link.
+    pub fn mint_ambassador_link(&self, body: &serde_json::Value, now: i64) -> serde_json::Value {
+        let event_id = self.event_id();
+        let fan_out_raw = body.get("fanOut").and_then(|v| v.as_u64()).unwrap_or(5);
+        let Ok(fan_out) = u16::try_from(fan_out_raw).map_err(|_| ()).and_then(|n| FanOut::new(n).map_err(|_| ())) else {
+            return serde_json::json!({"ok": false, "error": "invalid_fan_out"});
+        };
+        let max_uses = body
+            .get("maxUses")
+            .and_then(|v| v.as_u64())
+            .and_then(|n| u16::try_from(n).ok())
+            .unwrap_or(10);
+        let ttl_ms = body
+            .get("ttlMs")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(DEFAULT_LINK_TTL_MS);
+        let diversifier = match body.get("diversifier").and_then(|v| v.as_str()) {
+            Some(raw) if !raw.trim().is_empty() => match DiversifierTag::parse_hex(raw) {
+                Ok(d) => Some(d),
+                Err(e) => return serde_json::json!({"ok": false, "error": e.as_str()}),
+            },
+            _ => None,
+        };
+        let dest_override = body
+            .get("destOverride")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let base_url = body
+            .get("baseUrl")
+            .and_then(|v| v.as_str())
+            .unwrap_or("https://sezs.local/checkout");
+        let res = self
+            .referrals
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .mint_ambassador_root(MintSpec {
+                event_id: &event_id,
+                fan_out,
+                max_uses,
+                ttl_ms,
+                diversifier,
+                dest_override,
+                base_url,
+                now_ms: now,
+            });
+        match res {
+            Ok(minted) => serde_json::json!({"ok": true, "link": minted}),
+            Err(e) => serde_json::json!({"ok": false, "error": e.as_str()}),
+        }
+    }
+
+    /// Delegate a 1-hop child checkout link from a depth-0 ambassador root or purchaser share.
+    pub fn delegate_child_link(&self, body: &serde_json::Value, now: i64) -> serde_json::Value {
+        let event_id = self.event_id();
+        let Some(parent_ref) = body
+            .get("parent")
+            .or_else(|| body.get("parentCert"))
+            .or_else(|| body.get("parentHash"))
+            .or_else(|| body.get("parentTag"))
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            return serde_json::json!({"ok": false, "error": "missing_parent"});
+        };
+        let max_uses = body
+            .get("maxUses")
+            .and_then(|v| v.as_u64())
+            .and_then(|n| u16::try_from(n).ok())
+            .unwrap_or(1);
+        let ttl_ms = body
+            .get("ttlMs")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(DEFAULT_LINK_TTL_MS);
+        let diversifier = match body.get("diversifier").and_then(|v| v.as_str()) {
+            Some(raw) if !raw.trim().is_empty() => match DiversifierTag::parse_hex(raw) {
+                Ok(d) => Some(d),
+                Err(e) => return serde_json::json!({"ok": false, "error": e.as_str()}),
+            },
+            _ => None,
+        };
+        let dest_override = body
+            .get("destOverride")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let base_url = body
+            .get("baseUrl")
+            .and_then(|v| v.as_str())
+            .unwrap_or("https://sezs.local/checkout");
+        let Ok(fan_out) = FanOut::new(1) else {
+            return serde_json::json!({"ok": false, "error": "invalid_fan_out"});
+        };
+        let res = self
+            .referrals
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .mint_child(
+                parent_ref,
+                MintSpec {
+                    event_id: &event_id,
+                    fan_out,
+                    max_uses,
+                    ttl_ms,
+                    diversifier,
+                    dest_override,
+                    base_url,
+                    now_ms: now,
+                },
+            );
+        match res {
+            Ok(minted) => serde_json::json!({"ok": true, "link": minted}),
+            Err(e) => serde_json::json!({"ok": false, "error": e.as_str()}),
+        }
+    }
+
+    /// Paid ticket purchaser creates a shareable, privately linkable checkout link.
+    pub fn create_purchaser_share_link(
+        &self,
+        body: &serde_json::Value,
+        now: i64,
+    ) -> serde_json::Value {
+        let Some(c) = body
+            .get("commitment")
+            .and_then(|v| v.as_str())
+            .and_then(hex32)
+        else {
+            return serde_json::json!({"ok": false, "error": "bad_commitment"});
+        };
+        let Some(inv) = self.invoice_by_commitment(&c) else {
+            return serde_json::json!({"ok": false, "error": "unknown_invoice"});
+        };
+        if inv.status != "paid" {
+            return serde_json::json!({"ok": false, "error": "not_paid"});
+        }
+        // Authorize via RefundToken or RedPallasAuth (never raw ticket preimage for live tickets).
+        let authorized = if let Some(tok) = body.get("refundToken").and_then(|v| v.as_str()) {
+            self.refund_token_ok(&c, tok)
+        } else if let Some(proof_val) = body.get("proof") {
+            match serde_json::from_value::<OwnershipProof>(proof_val.clone()) {
+                Ok(OwnershipProof::RefundToken { token }) => self.refund_token_ok(&c, &token),
+                Ok(OwnershipProof::RedPallasAuth { vk, sig }) => {
+                    verify_redpallas_payload(SHARE_AUTH_DOMAIN, &c, &inv.event_id, &vk, &sig)
+                }
+                Ok(OwnershipProof::CommitmentPreimage { .. }) | Err(_) => false,
+            }
+        } else {
+            false
+        };
+        if !authorized {
+            return serde_json::json!({"ok": false, "error": "not_owner"});
+        }
+        let fan_out_raw = body.get("fanOut").and_then(|v| v.as_u64()).unwrap_or(3);
+        let Ok(fan_out) = u16::try_from(fan_out_raw).map_err(|_| ()).and_then(|n| FanOut::new(n).map_err(|_| ())) else {
+            return serde_json::json!({"ok": false, "error": "invalid_fan_out"});
+        };
+        let max_uses = body
+            .get("maxUses")
+            .and_then(|v| v.as_u64())
+            .and_then(|n| u16::try_from(n).ok())
+            .unwrap_or(3);
+        let ttl_ms = body
+            .get("ttlMs")
+            .and_then(|v| v.as_i64())
+            .unwrap_or(DEFAULT_LINK_TTL_MS);
+        let diversifier = match body.get("diversifier").and_then(|v| v.as_str()) {
+            Some(raw) if !raw.trim().is_empty() => match DiversifierTag::parse_hex(raw) {
+                Ok(d) => Some(d),
+                Err(e) => return serde_json::json!({"ok": false, "error": e.as_str()}),
+            },
+            _ => None,
+        };
+        let dest_override = body
+            .get("destOverride")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_string);
+        let base_url = body
+            .get("baseUrl")
+            .and_then(|v| v.as_str())
+            .unwrap_or("https://sezs.local/checkout");
+        let res = self
+            .referrals
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .mint_purchaser_share(
+                &c,
+                MintSpec {
+                    event_id: &inv.event_id,
+                    fan_out,
+                    max_uses,
+                    ttl_ms,
+                    diversifier,
+                    dest_override,
+                    base_url,
+                    now_ms: now,
+                },
+            );
+        match res {
+            Ok(minted) => serde_json::json!({"ok": true, "link": minted}),
+            Err(e) => serde_json::json!({"ok": false, "error": e.as_str()}),
+        }
+    }
+
+    /// Buyer claims 95% refund for an invalid/spoofed/exhausted link payment.
+    pub fn claim_invalid_link_refund(
+        &self,
+        body: &serde_json::Value,
+        now: i64,
+    ) -> serde_json::Value {
+        let Some(c) = body
+            .get("commitment")
+            .and_then(|v| v.as_str())
+            .and_then(hex32)
+        else {
+            return serde_json::json!({"ok": false, "error": ClaimError::BadCommitment.as_str()});
+        };
+        let raw_addr = body
+            .get("refundAddress")
+            .and_then(|v| v.as_str())
+            .unwrap_or("");
+        let refund_addr = match ShieldedAddress::parse(raw_addr) {
+            Ok(addr) => addr,
+            Err(e) => return serde_json::json!({"ok": false, "error": e.as_str()}),
+        };
+        let proof = if let Some(p) = body.get("proof") {
+            match serde_json::from_value::<OwnershipProof>(p.clone()) {
+                Ok(parsed) => parsed,
+                Err(_) => {
+                    return serde_json::json!({
+                        "ok": false,
+                        "error": ClaimError::InvalidCommitmentProof.as_str()
+                    });
+                }
+            }
+        } else if let Some(tok) = body.get("refundToken").and_then(|v| v.as_str()) {
+            OwnershipProof::RefundToken {
+                token: tok.to_string(),
+            }
+        } else {
+            return serde_json::json!({
+                "ok": false,
+                "error": ClaimError::InvalidCommitmentProof.as_str()
+            });
+        };
+        let inv_hash = self
+            .invoice_by_commitment(&c)
+            .map(|i| i.refund_token_hash);
+        let event_id = self.event_id();
+        let res = self
+            .referrals
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .claim_invalid_link_refund(
+                &c,
+                &proof,
+                refund_addr,
+                inv_hash.as_deref(),
+                &event_id,
+                now,
+            );
+        match res {
+            Ok(claim) => serde_json::json!({
+                "ok": true,
+                "claim": claim,
+                "feeBps": RefundSchedule::InvalidLinkSlashed95.fee_bps(),
+            }),
+            Err(e) => serde_json::json!({"ok": false, "error": e.as_str()}),
+        }
+    }
+
+    /// Coordinator-gated link-level scalper telemetry (zero buyer PII).
+    pub fn link_telemetry(&self) -> serde_json::Value {
+        let items = self
+            .referrals
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .telemetry_summary();
+        let flagged = items.iter().filter(|t| t.flagged_scalper_enabler).count();
+        serde_json::json!({
+            "ok": true,
+            "eventId": self.event_id(),
+            "linkCount": items.len(),
+            "flaggedCount": flagged,
+            "links": items,
+        })
+    }
 }
+
+fn extract_link_input(body: &serde_json::Value) -> LinkInput<'_> {
+    LinkInput {
+        cert_fragment: body
+            .get("link")
+            .or_else(|| body.get("linkCert"))
+            .and_then(|v| v.as_str()),
+        link_tag: body.get("linkTag").and_then(|v| v.as_str()),
+        diversifier: body.get("diversifier").and_then(|v| v.as_str()),
+    }
+}
+
+fn validity_to_reason(v: &LinkValidity) -> InvalidLinkReason {
+    match v {
+        LinkValidity::Valid { .. } | LinkValidity::Missing => InvalidLinkReason::MissingLink,
+        LinkValidity::Malformed => InvalidLinkReason::MalformedLink,
+        LinkValidity::InvalidSignature => InvalidLinkReason::InvalidSignature,
+        LinkValidity::Unknown => InvalidLinkReason::UnknownLink,
+        LinkValidity::Expired { .. } => InvalidLinkReason::ExpiredLink,
+        LinkValidity::Exhausted { .. } => InvalidLinkReason::ExhaustedLink,
+        LinkValidity::Revoked { .. } => InvalidLinkReason::RevokedLink,
+    }
+}
+
+fn validity_to_invalid_meta(
+    v: &LinkValidity,
+) -> (
+    InvalidLinkReason,
+    Option<super::referrals::LinkHash>,
+    Option<super::referrals::LinkHash>,
+) {
+    match v {
+        LinkValidity::Valid { .. } | LinkValidity::Missing => {
+            (InvalidLinkReason::MissingLink, None, None)
+        }
+        LinkValidity::Malformed => (InvalidLinkReason::MalformedLink, None, None),
+        LinkValidity::InvalidSignature => (InvalidLinkReason::InvalidSignature, None, None),
+        LinkValidity::Unknown => (InvalidLinkReason::UnknownLink, None, None),
+        LinkValidity::Expired {
+            link_hash,
+            parent_hash,
+        } => (InvalidLinkReason::ExpiredLink, Some(*link_hash), *parent_hash),
+        LinkValidity::Exhausted {
+            link_hash,
+            parent_hash,
+        } => (
+            InvalidLinkReason::ExhaustedLink,
+            Some(*link_hash),
+            *parent_hash,
+        ),
+        LinkValidity::Revoked {
+            link_hash,
+            parent_hash,
+        } => (InvalidLinkReason::RevokedLink, Some(*link_hash), *parent_hash),
+    }
+}
+
+fn ingest_outcome_json(outcome: &IngestOutcome) -> serde_json::Value {
+    match outcome {
+        IngestOutcome::Admitted {
+            commitment,
+            leaf_count,
+            root,
+        } => serde_json::json!({
+            "ok": true,
+            "paid": true,
+            "admitted": true,
+            "commitment": commitment,
+            "leafCount": leaf_count,
+            "root": root,
+        }),
+        IngestOutcome::AlreadyPaid { commitment } => serde_json::json!({
+            "ok": true,
+            "already": true,
+            "paid": false,
+            "commitment": commitment,
+        }),
+        IngestOutcome::Underpaid {
+            commitment,
+            received_zat,
+            quoted_zat,
+        } => serde_json::json!({
+            "ok": true,
+            "paid": false,
+            "underpaid": true,
+            "commitment": commitment,
+            "receivedZat": received_zat,
+            "amountZat": quoted_zat,
+        }),
+        IngestOutcome::InvalidLinkRefundEligible {
+            commitment,
+            reason,
+            amount_zat,
+            refund_zat,
+            fee_zat,
+            link_hash,
+            parent_hash,
+        } => serde_json::json!({
+            "ok": true,
+            "paid": false,
+            "admitted": false,
+            "invalidLinkRefundEligible": true,
+            "commitment": commitment,
+            "reason": reason.as_str(),
+            "amountZat": amount_zat,
+            "refundZat": refund_zat,
+            "feeZat": fee_zat,
+            "feeBps": RefundSchedule::InvalidLinkSlashed95.fee_bps(),
+            "schedule": RefundSchedule::InvalidLinkSlashed95,
+            "linkHash": link_hash,
+            "parentHash": parent_hash,
+        }),
+        IngestOutcome::Rejected(err) => serde_json::json!({
+            "ok": false,
+            "error": format!("{err:?}").to_lowercase(),
+        }),
+    }
+}
+
 
 fn public_invoice(i: &Invoice) -> serde_json::Value {
     let phase = if i.status == "paid" {
@@ -797,7 +1411,7 @@ fn public_invoice(i: &Invoice) -> serde_json::Value {
     } else {
         "waiting"
     };
-    serde_json::json!({
+    let mut out = serde_json::json!({
         "id": i.id,
         "rail": i.rail,
         "sku": i.sku,
@@ -816,7 +1430,11 @@ fn public_invoice(i: &Invoice) -> serde_json::Value {
         "receivedZat": i.received_zat,
         "zecUsdCents": i.zec_usd_cents,
         "quoteExpiresAt": i.quote_expires_at,
-    })
+    });
+    if let Some(ref tag) = i.link_tag {
+        out["linkTag"] = serde_json::json!(tag);
+    }
+    out
 }
 
 fn hydrate_into(s: &mut V2State, root: &Path) {

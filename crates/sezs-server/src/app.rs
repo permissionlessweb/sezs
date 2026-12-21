@@ -182,6 +182,11 @@ impl SezsService for SezsApp {
             .route("/v2/seen", post(ticket_dispatch))
             .route("/v2/cancel", post(ticket_dispatch))
             .route("/v2/refund", post(ticket_dispatch))
+            .route("/v2/refund/invalid-link", post(ticket_dispatch))
+            .route("/v2/links/ambassador", post(ticket_dispatch))
+            .route("/v2/links/delegate", post(ticket_dispatch))
+            .route("/v2/links/share", post(ticket_dispatch))
+            .route("/v2/links/telemetry", get(ticket_dispatch))
             .route("/v2/door/consume", post(ticket_dispatch))
             .route("/v2/door/config", get(ticket_dispatch))
             .route("/door/consume", post(ticket_dispatch))
@@ -338,6 +343,20 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
     } else {
         "guest"
     };
+    if matches!(
+        full.as_str(),
+        "/sezs/v2/links/ambassador" | "/sezs/v2/links/telemetry"
+    ) {
+        let contract = query_contract(&query);
+        let auth = h.session.authority(&headers, &contract).await;
+        if !is_coordinator(&auth) {
+            return json_response(
+                403,
+                serde_json::json!({"ok": false, "error": "coordinator_required"}),
+                vec![],
+            );
+        }
+    }
     // Pick the event this request is about (one tree per event, B5).
     let qparam = |k: &str| -> Option<String> {
         query
@@ -357,6 +376,34 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
             None if set.is_multi() => {
                 return json_response(400, serde_json::json!({"ok": false, "error": "event_required", "events": set.ids()}), vec![])
             }
+            None => set.default_event(),
+        },
+        ("POST", "/sezs/v2/links/ambassador" | "/sezs/v2/links/delegate") => {
+            match body.get("eventId").and_then(|v| v.as_str()) {
+                Some(id) => match set.by_event(id) {
+                    Some(t) => t,
+                    None => {
+                        return json_response(
+                            400,
+                            serde_json::json!({"ok": false, "error": "wrong_event"}),
+                            vec![],
+                        )
+                    }
+                },
+                None => set.default_event(),
+            }
+        }
+        ("GET", "/sezs/v2/links/telemetry") => match qparam("eventId").or_else(|| qparam("event")) {
+            Some(id) => match set.by_event(&id) {
+                Some(t) => t,
+                None => {
+                    return json_response(
+                        400,
+                        serde_json::json!({"ok": false, "error": "wrong_event"}),
+                        vec![],
+                    )
+                }
+            },
             None => set.default_event(),
         },
         ("GET", "/sezs/v2/leaves") => match qparam("eventId").or_else(|| qparam("event")) {
@@ -437,11 +484,20 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
         ("POST", "/sezs/v2/paid") => {
             // The watcher reports zatoshis; cents-only reports are lab tooling.
             let (r, newly_paid) = if let Some(zat) = body.get("amountZat").and_then(|v| v.as_u64()) {
-                let r = t.record_zec_payment(
+                let link_input = crate::ticketing::referrals::LinkInput {
+                    cert_fragment: body
+                        .get("link")
+                        .or_else(|| body.get("linkCert"))
+                        .and_then(|v| v.as_str()),
+                    link_tag: body.get("linkTag").and_then(|v| v.as_str()),
+                    diversifier: body.get("diversifier").and_then(|v| v.as_str()),
+                };
+                let r = t.record_zec_payment_with_link(
                     body.get("commitment").and_then(|v| v.as_str()).unwrap_or(""),
                     body.get("txid").and_then(|v| v.as_str()).unwrap_or(""),
                     zat,
                     body.get("height").and_then(|v| v.as_i64()),
+                    link_input,
                     now,
                 );
                 let paid = r.get("paid").and_then(|v| v.as_bool()) == Some(true);
@@ -519,6 +575,11 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
                 Err(e) => serde_json::json!({"ok": false, "error": e}),
             }
         }
+        ("POST", "/sezs/v2/links/ambassador") => t.mint_ambassador_link(&body, now),
+        ("POST", "/sezs/v2/links/delegate") => t.delegate_child_link(&body, now),
+        ("POST", "/sezs/v2/links/share") => t.create_purchaser_share_link(&body, now),
+        ("POST", "/sezs/v2/refund/invalid-link") => t.claim_invalid_link_refund(&body, now),
+        ("GET", "/sezs/v2/links/telemetry") => t.link_telemetry(),
         ("POST", "/sezs/v2/door/consume") | ("POST", "/sezs/door/consume") => {
             // The v3 client sends `{consume: {commitment, proof, ...}}`; the
             // flat form is kept for the older scripts.
@@ -621,6 +682,10 @@ fn door_role(auth: &Authority) -> &'static str {
         Some("usher" | "coordinator" | "admin" | "frost_admin") => "usher",
         _ => "guest",
     }
+}
+
+fn is_coordinator(auth: &Authority) -> bool {
+    matches!(auth.role(), Some("coordinator" | "admin" | "frost_admin"))
 }
 
 /// `?contract=` selects which allowed event contract the role is read from;
