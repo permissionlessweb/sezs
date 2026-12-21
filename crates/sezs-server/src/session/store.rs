@@ -1,7 +1,7 @@
 //! SQLite WAL store for challenges, passkeys, sessions, and rate limits.
 
 use rusqlite::{params, Connection, OptionalExtension};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Mutex;
 
 const SCHEMA: &str = r#"
@@ -82,8 +82,6 @@ pub struct ActiveSession {
 
 pub struct SessionStore {
     db: Mutex<Connection>,
-    #[allow(dead_code)]
-    db_path: PathBuf,
 }
 
 impl SessionStore {
@@ -106,7 +104,6 @@ impl SessionStore {
         tighten_mode(db_path);
         Ok(Self {
             db: Mutex::new(db),
-            db_path: PathBuf::from(db_path),
         })
     }
 

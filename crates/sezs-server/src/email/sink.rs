@@ -66,10 +66,10 @@ impl MemorySink {
         }
     }
     pub fn last(&self) -> Option<EmailMessage> {
-        self.inbox.lock().unwrap().last().cloned()
+        self.inbox.lock().unwrap_or_else(|e| e.into_inner()).last().cloned()
     }
     pub fn len(&self) -> usize {
-        self.inbox.lock().unwrap().len()
+        self.inbox.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 }
 
@@ -88,7 +88,7 @@ impl EmailProvider for MemorySink {
             },
             &self.from,
         );
-        self.inbox.lock().unwrap().push(mail);
+        self.inbox.lock().unwrap_or_else(|e| e.into_inner()).push(mail);
         Ok(())
     }
 }
@@ -125,7 +125,7 @@ impl EmailProvider for FileSink {
             },
             &self.from,
         );
-        let mut seq = self.seq.lock().unwrap();
+        let mut seq = self.seq.lock().unwrap_or_else(|e| e.into_inner());
         let n = *seq;
         *seq += 1;
         drop(seq);

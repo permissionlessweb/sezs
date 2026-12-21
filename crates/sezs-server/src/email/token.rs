@@ -113,7 +113,7 @@ fn b64url_decode(s: &str) -> Option<Vec<u8>> {
 }
 
 fn hmac_b64(secret: &[u8], input: &str) -> String {
-    let mut mac = HmacSha256::new_from_slice(secret).expect("hmac");
+    let Ok(mut mac) = HmacSha256::new_from_slice(secret) else { return String::new(); };
     mac.update(input.as_bytes());
     b64url(&mac.finalize().into_bytes())
 }
@@ -264,7 +264,9 @@ pub fn verify_pow_solution(
         return false;
     }
     let payload = format!("pow1|{origin}|{ip_hash}|{bits}|{exp}|{salt}");
-    let mut mac = HmacSha256::new_from_slice(secret).expect("hmac");
+    let Ok(mut mac) = HmacSha256::new_from_slice(secret) else {
+        return false;
+    };
     mac.update(payload.as_bytes());
     let expected = mac.finalize().into_bytes();
     let Some(got) = b64url_decode(sig) else {

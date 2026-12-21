@@ -8,12 +8,13 @@
 use super::machine::{
     Auction, AuctionError, SpendPreview, BIDDER_SHARES, COSIGNER_SHARES, SEATS, THRESHOLD,
 };
+use crate::session::roles::SessionRole;
 use crate::session::service::Authority;
 use serde_json::{json, Value};
 use std::fs;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, PoisonError};
 
 const DEV_OVERRIDES_ALLOWED: bool = cfg!(debug_assertions);
 
@@ -190,14 +191,14 @@ impl AuctionService {
                     Authority::Anonymous => Some(json!({
                         "ok": false,
                         "error": "not_member",
-                        "message": "Sign in with a ZID or passkey first."
+                        "message": "Sign in with a registered terp-bech32 (ADR-036) staff wallet first."
                     })),
                     Authority::RoleQueryFailed { .. } => {
                         return Some(out(503, json!({"ok": false, "error": "role_query_failed"})))
                     }
                     Authority::Member { role, .. } => {
                         if self.cfg.dev_coordinator
-                            || matches!(role.as_str(), "admin" | "coordinator" | "frost_admin")
+                            || SessionRole::parse(role).is_coordinator()
                         {
                             None
                         } else {
@@ -232,12 +233,12 @@ impl AuctionService {
         }
         match (method, id, action.as_deref()) {
             ("GET", None, None) => {
-                let book = self.book.lock().unwrap();
+                let book = self.book.lock().unwrap_or_else(PoisonError::into_inner);
                 let list: Vec<_> = book.auctions.iter().map(view).collect();
                 out(200, json!({"ok": true, "auctions": list}))
             }
             ("GET", Some(id), None) => {
-                let book = self.book.lock().unwrap();
+                let book = self.book.lock().unwrap_or_else(PoisonError::into_inner);
                 match book.auctions.iter().find(|a| a.id == id) {
                     Some(a) => out(200, json!({"ok": true, "auction": view(a)})),
                     None => out(404, json!({"ok": false, "error": "not_found"})),
@@ -266,11 +267,12 @@ impl AuctionService {
             .unwrap_or(0);
         match Auction::create(event_id, artist, close, window, fee) {
             Ok(a) => {
-                let mut book = self.book.lock().unwrap();
+                let mut book = self.book.lock().unwrap_or_else(PoisonError::into_inner);
                 let view = view(&a);
                 book.auctions.push(a);
                 if let Err(e) = save(&self.cfg.path, &book) {
-                    return out(200, json!({"ok": false, "error": e}));
+                    book.auctions.pop();
+                    return out(500, json!({"ok": false, "error": "store_write_failed", "detail": e}));
                 }
                 out(200, json!({"ok": true, "auction": view}))
             }
@@ -279,10 +281,12 @@ impl AuctionService {
     }
 
     fn act(&self, id: &str, action: &str, body: &Value) -> HandlerOut {
-        let mut book = self.book.lock().unwrap();
-        let Some(a) = book.auctions.iter_mut().find(|a| a.id == id) else {
+        let mut book = self.book.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(idx) = book.auctions.iter().position(|a| a.id == id) else {
             return out(404, json!({"ok": false, "error": "not_found"}));
         };
+        let prior = book.auctions[idx].clone();
+        let a = &mut book.auctions[idx];
         let result = match action {
             "artist-key" => {
                 let key = body
@@ -355,9 +359,10 @@ impl AuctionService {
         };
         match result {
             Ok(()) => {
-                let snapshot = view(a);
+                let snapshot = view(&book.auctions[idx]);
                 if let Err(e) = save(&self.cfg.path, &book) {
-                    return out(200, json!({"ok": false, "error": e}));
+                    book.auctions[idx] = prior;
+                    return out(500, json!({"ok": false, "error": "store_write_failed", "detail": e}));
                 }
                 out(200, json!({"ok": true, "auction": snapshot}))
             }

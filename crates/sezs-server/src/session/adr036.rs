@@ -31,7 +31,7 @@ pub fn adr036_sign_doc(signer: &str, data: &[u8]) -> serde_json::Value {
 }
 
 pub fn sign_doc_bytes(signer: &str, data: &[u8]) -> Vec<u8> {
-    serde_json::to_vec(&adr036_sign_doc(signer, data)).expect("sign doc json")
+    serde_json::to_vec(&adr036_sign_doc(signer, data)).unwrap_or_default()
 }
 
 fn pubkey_hash(pubkey: &[u8]) -> [u8; 20] {

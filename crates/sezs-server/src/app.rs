@@ -5,11 +5,11 @@ use crate::email::{create_email_provider_from_env, EmailAuth, EmailAuthConfig};
 use crate::payroll::{PayrollService, PayrollServiceConfig};
 use crate::secret_fields::refuse_secret_fields;
 use crate::session::http::refuse_non_loopback;
-use crate::session::roles::{parse_contracts, MainnetRoleReader};
+use crate::session::roles::{parse_contracts, MainnetRoleReader, SessionRole};
 use crate::session::service::{
     parse_allowed_origins, Authority, SessionService, SessionServiceConfig,
 };
-use crate::ticketing::door::Door;
+use crate::ticketing::door::{Door, DoorAdmissionMode, DoorConsumeRequest};
 use crate::ticketing::events::TicketSet;
 use crate::ticketing::payments::PaymentPolicy;
 use crate::ticketing::v2::{now_ms, TicketV2};
@@ -87,7 +87,10 @@ impl SezsApp {
         Ok(Self {
             session: Arc::new(session),
             tickets: Arc::new(tickets),
-            door: Arc::new(Door::new()),
+            door: Arc::new(
+                Door::open(&state_dir.join("door-admissions.sqlite"), DoorAdmissionMode::from_env())
+                    .map_err(|e| anyhow::anyhow!("door db: {}", e.code()))?,
+            ),
             email: email_from_env(&state_dir)?,
             payroll: Some(Arc::new(payroll_from_env(&state_dir)?)),
             auction: Some(Arc::new(auction_from_env(&state_dir)?)),
@@ -115,7 +118,14 @@ impl SezsApp {
     /// Open the payment watcher channel with this bearer token (tests; production
     /// reads `SEZS_WATCHER_TOKEN_FILE`).
     pub fn with_watcher_token(mut self, token: &str) -> Self {
-        self.watcher = Some(Arc::new(WatcherToken::new(token).expect("watcher token")));
+        if let Ok(wt) = WatcherToken::new(token) {
+            self.watcher = Some(Arc::new(wt));
+        }
+        self
+    }
+
+    pub fn with_door(mut self, door: Door) -> Self {
+        self.door = Arc::new(door);
         self
     }
 
@@ -520,17 +530,27 @@ async fn ticket_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respons
             }
         }
         ("POST", "/sezs/v2/door/consume") | ("POST", "/sezs/door/consume") => {
-            // The v3 client sends `{consume: {commitment, proof, ...}}`; the
-            // flat form is kept for the older scripts.
-            let c = body
-                .get("commitment")
-                .or_else(|| body.get("ticket"))
-                .or_else(|| body.get("consume").and_then(|v| v.get("commitment")))
-                .and_then(|v| v.as_str())
+            // The v3 client sends `{consume: {commitment, proof, consent, nullifier}}`;
+            // the flat form is kept for older scripts.
+            let nested = body.get("consume");
+            let field = |k: &str| {
+                body.get(k)
+                    .or_else(|| nested.and_then(|v| v.get(k)))
+                    .and_then(|v| v.as_str())
+            };
+            let c = field("commitment")
+                .or_else(|| field("ticket"))
                 .unwrap_or("");
-            match h.door.consume(c, role) {
+            let req = DoorConsumeRequest {
+                commitment: c,
+                role: SessionRole::parse(role),
+                proof: field("proof"),
+                consent: field("consent").or_else(|| field("consentSig")),
+                nullifier: field("nullifier"),
+            };
+            match h.door.consume_with(req) {
                 Ok(()) => serde_json::json!({"ok": true, "admitted": true, "p1": h.door.p1()}),
-                Err(e) => serde_json::json!({"ok": false, "error": e}),
+                Err(e) => serde_json::json!({"ok": false, "error": e.code()}),
             }
         }
         ("GET", "/sezs/v2/door/config") => {
@@ -710,7 +730,20 @@ async fn auction_dispatch(State(h): State<Arc<Handles>>, req: Request) -> Respon
     } else {
         format!("/sezs{path}")
     };
-    let auth = h.session.authority(&headers, &query_contract(&query)).await;
+    let watcher_note_ok = method == "POST"
+        && full.ends_with("/note")
+        && h.watcher.as_ref().is_some_and(|w| w.authorizes(&headers));
+    let auth = if watcher_note_ok {
+        Authority::Member {
+            role: "coordinator".into(),
+            subject: "sezs-zec-watcher".into(),
+            kind: "watcher".into(),
+            source: "watcher_token".into(),
+            live: true,
+        }
+    } else {
+        h.session.authority(&headers, &query_contract(&query)).await
+    };
     let result = auction.handle(&method, &full, &auth, &body);
     json_response(result.status, result.body, vec![])
 }
@@ -798,6 +831,7 @@ fn email_from_env(
         .and_then(|s| s.parse().ok())
         .unwrap_or(0);
     cfg.trust_proxy = std::env::var("SEZS_TRUST_PROXY").ok().as_deref() == Some("1");
+    cfg.cookie_path = std::env::var("SEZS_COOKIE_PATH").unwrap_or_else(|_| "/".into());
     if let Ok(origins) = std::env::var("SEZS_EMAIL_ALLOWED_ORIGINS") {
         cfg.allowed_origins = crate::email::service::parse_allowed_origins(Some(&origins));
     }

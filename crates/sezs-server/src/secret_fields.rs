@@ -63,7 +63,10 @@ fn walk(v: &serde_json::Value, path: &str, depth: u32, max_depth: u32) -> Option
             }
             None
         }
-        _ => None,
+        serde_json::Value::Null
+        | serde_json::Value::Bool(_)
+        | serde_json::Value::Number(_)
+        | serde_json::Value::String(_) => None,
     }
 }
 

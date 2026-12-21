@@ -167,7 +167,7 @@ fn b64url(bytes: &[u8]) -> String {
 }
 
 fn hmac_b64(secret: &[u8], input: &str) -> String {
-    let mut mac = HmacSha256::new_from_slice(secret).expect("hmac key");
+    let Ok(mut mac) = HmacSha256::new_from_slice(secret) else { return String::new(); };
     mac.update(input.as_bytes());
     b64url(&mac.finalize().into_bytes())
 }
