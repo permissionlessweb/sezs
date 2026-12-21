@@ -18,6 +18,13 @@ pub fn commitment_of(text: &str) -> Option<String> {
     (hex.len() == 64 && hex.chars().all(|c| c.is_ascii_hexdigit())).then(|| hex.to_ascii_lowercase())
 }
 
+/// Optional 16-hex referral link tag from `sezs1:<64 hex>;l:<16 hex>`.
+pub fn link_tag_of(text: &str) -> Option<String> {
+    let i = text.find(";l:")?;
+    let tag: String = text[i + 3..].chars().take(16).collect();
+    (tag.len() == 16 && tag.chars().all(|c| c.is_ascii_hexdigit())).then(|| tag.to_ascii_lowercase())
+}
+
 /// Auction memo type tag. Parsers compare this literal.
 ///
 /// It is hex(SHA-256("sezs.auction.memo.v2")[..16]). The hash input is only
@@ -79,6 +86,17 @@ mod tests {
         assert_eq!(bid_of(&format!("sezsb1:{auction}:{tag}")), None);
         assert_eq!(bid_of(&format!("note {text}")), None);
         assert!(!AUCTION_MEMO_TAG.contains('s'));
+    }
+
+    #[test]
+    fn extracts_referral_link_tag_from_ticket_memo() {
+        let tag = "0123456789abcdef";
+        let text = format!("sezs1:{C};l:{tag}");
+        assert_eq!(commitment_of(&text).as_deref(), Some(C));
+        assert_eq!(link_tag_of(&text).as_deref(), Some(tag));
+        assert_eq!(link_tag_of(&format!("sezs1:{C}")), None);
+        assert_eq!(link_tag_of(&format!("sezs1:{C};l:short")), None);
+        assert_eq!(link_tag_of(&format!("sezs1:{C};l:zzzzzzzzzzzzzzzz")), None);
     }
 
     #[test]

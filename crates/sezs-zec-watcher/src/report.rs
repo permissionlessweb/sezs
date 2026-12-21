@@ -13,6 +13,10 @@ pub struct Hit {
     pub txid: String,
     pub amount_zat: u64,
     pub height: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_tag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub diversifier: Option<String>,
 }
 
 impl Hit {
@@ -70,6 +74,12 @@ pub fn classify(status: u16, body: &serde_json::Value) -> Outcome {
     if status == 200 && ok {
         let what = if body.get("paid").and_then(|v| v.as_bool()) == Some(true) {
             "paid"
+        } else if body
+            .get("invalidLinkRefundEligible")
+            .and_then(|v| v.as_bool())
+            == Some(true)
+        {
+            "invalid_link_refund_eligible"
         } else if body.get("underpaid").and_then(|v| v.as_bool()) == Some(true) {
             "underpaid"
         } else {
@@ -114,13 +124,19 @@ impl Reporter {
     }
 
     pub async fn report(&self, hit: &Hit) -> Outcome {
-        let body = serde_json::json!({
+        let mut body = serde_json::json!({
             "commitment": hit.commitment,
             "txid": hit.txid,
             "amountZat": hit.amount_zat,
             "height": hit.height,
             "rail": "zec",
         });
+        if let Some(ref tag) = hit.link_tag {
+            body["linkTag"] = serde_json::json!(tag);
+        }
+        if let Some(ref div) = hit.diversifier {
+            body["diversifier"] = serde_json::json!(div);
+        }
         let res = self
             .client
             .post(format!("{}/sezs/v2/paid", self.server))
@@ -209,6 +225,10 @@ mod tests {
         assert_eq!(classify(200, &json!({"ok": true, "paid": true})), Outcome::Done("paid".into()));
         assert_eq!(classify(200, &json!({"ok": true, "paid": false, "underpaid": true})), Outcome::Done("underpaid".into()));
         assert_eq!(classify(200, &json!({"ok": true, "already": true})), Outcome::Done("already".into()));
+        assert_eq!(
+            classify(200, &json!({"ok": true, "paid": false, "invalidLinkRefundEligible": true})),
+            Outcome::Done("invalid_link_refund_eligible".into())
+        );
         assert_eq!(classify(400, &json!({"ok": false, "error": "unknown_invoice"})), Outcome::Rejected("unknown_invoice".into()));
         assert_eq!(classify(400, &json!({"ok": false, "error": "tree_full"})), Outcome::Retry("tree_full".into()));
         assert_eq!(classify(502, &json!(null)), Outcome::Retry("http 502".into()));
