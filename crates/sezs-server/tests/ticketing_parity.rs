@@ -161,8 +161,19 @@ fn paid_leaves_persist_and_rebuild_after_restart() {
 
 #[test]
 fn ingest_paid_leaf_rebuilds_without_a_live_invoice() {
-    let s = fresh();
+    // Default policy fails closed on orphan paid leaves.
+    let closed = fresh();
     let c = test_commitment(8);
+    let denied = closed.ingest_paid_leaf(
+        &serde_json::json!({"commitment":c,"txid":"tx-rebuild","rail":"zec","height":12,"amountCents":2000}),
+        now_ms(),
+    );
+    assert_eq!(denied["ok"], false, "{denied}");
+    assert_eq!(denied["error"], "unknown_invoice");
+    assert_eq!(closed.leaves()["leafCount"], 0);
+
+    // Explicit lab-test opt-in allows rebuilding an orphan paid leaf.
+    let s = fresh().with_ingest_policy(sezs_server::ticketing::v2::IngestPolicy::AllowOrphanForLabTest);
     let r = s.ingest_paid_leaf(
         &serde_json::json!({"commitment":c,"txid":"tx-rebuild","rail":"zec","height":12,"amountCents":2000}),
         now_ms(),

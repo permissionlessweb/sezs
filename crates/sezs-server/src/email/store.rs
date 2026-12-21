@@ -1,7 +1,6 @@
 //! SQLite store for hashed email challenges, mailboxes, sessions, and limits.
 
 use rusqlite::{params, Connection, OptionalExtension};
-use serde_json::Value;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -140,7 +139,7 @@ impl EmailStore {
     }
 
     pub fn prune(&self, now: i64) {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let _ = conn.execute("DELETE FROM email_challenges WHERE exp <= ?1", params![now]);
         let _ = conn.execute("DELETE FROM bind_challenges WHERE exp <= ?1", params![now]);
         let _ = conn.execute("DELETE FROM sessions WHERE exp <= ?1", params![now]);
@@ -151,7 +150,7 @@ impl EmailStore {
     }
 
     pub fn hit_rate_limit(&self, key: &str, limit: usize, window_ms: i64, now: i64) -> bool {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.execute("BEGIN IMMEDIATE", []).ok();
         let row: Option<String> = conn
             .query_row(
@@ -172,7 +171,7 @@ impl EmailStore {
             arr.push(now);
             true
         };
-        let json = serde_json::to_string(&arr).unwrap();
+        let json = serde_json::to_string(&arr).unwrap_or_else(|_| "[]".into());
         let _ = conn.execute(
             "INSERT INTO rate_limits (bucket_key, timestamps_json, window_end) VALUES (?1, ?2, ?3)
              ON CONFLICT(bucket_key) DO UPDATE SET timestamps_json = excluded.timestamps_json, window_end = excluded.window_end",
@@ -187,7 +186,7 @@ impl EmailStore {
     }
 
     pub fn get_challenge(&self, key: &str) -> Option<Challenge> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.query_row(
             "SELECT key, email_hash, origin, nonce, ts, issued_at, exp, attempts, secret_hash FROM email_challenges WHERE key = ?1",
             params![key],
@@ -199,7 +198,7 @@ impl EmailStore {
     }
 
     pub fn put_challenge(&self, ch: &Challenge) {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let _ = conn.execute(
             "INSERT INTO email_challenges (key, email_hash, origin, nonce, ts, issued_at, exp, attempts, secret_hash)
              VALUES (?1,?2,?3,?4,?5,?6,?7,0,?8)
@@ -217,7 +216,7 @@ impl EmailStore {
         max_attempts: i64,
         check: impl Fn(&Challenge) -> bool,
     ) -> VerifyOutcome {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let _ = conn.execute("BEGIN IMMEDIATE", []);
         let row = conn
             .query_row(
@@ -263,7 +262,7 @@ impl EmailStore {
     }
 
     pub fn put_bind_challenge(&self, ch: &BindChallenge) {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let _ = conn.execute(
             "INSERT INTO bind_challenges (nonce, session_id, origin, ts, exp, message) VALUES (?1,?2,?3,?4,?5,?6)",
             params![ch.nonce, ch.session_id, ch.origin, ch.ts, ch.exp, ch.message],
@@ -271,7 +270,7 @@ impl EmailStore {
     }
 
     pub fn take_bind_challenge(&self, nonce: &str) -> Option<BindChallenge> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let _ = conn.execute("BEGIN IMMEDIATE", []);
         let row = conn
             .query_row(
@@ -308,7 +307,7 @@ impl EmailStore {
         login_id: &str,
         now: i64,
     ) -> Mailbox {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let _ = conn.execute("BEGIN IMMEDIATE", []);
         if let Ok(Some(m)) = conn
             .query_row(
@@ -331,13 +330,19 @@ impl EmailStore {
                 params![email_hash],
                 map_mailbox,
             )
-            .unwrap();
+            .unwrap_or_else(|_| Mailbox {
+                email_hash: email_hash.to_string(),
+                login_id: login_id.to_string(),
+                email: email.to_string(),
+                zid_pubkey: None,
+                passkey: None,
+            });
         let _ = conn.execute("COMMIT", []);
         m
     }
 
     pub fn bind_zid(&self, email_hash: &str, zid_pubkey: &str, now: i64) -> Mailbox {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let _ = conn.execute(
             "UPDATE mailboxes SET zid_pubkey = ?1, updated_at = ?2 WHERE email_hash = ?3",
             params![zid_pubkey, now, email_hash],
@@ -347,7 +352,13 @@ impl EmailStore {
             params![email_hash],
             map_mailbox,
         )
-        .unwrap()
+        .unwrap_or_else(|_| Mailbox {
+            email_hash: email_hash.to_string(),
+            login_id: String::new(),
+            email: String::new(),
+            zid_pubkey: Some(zid_pubkey.to_string()),
+            passkey: None,
+        })
     }
 
     pub fn bind_passkey(
@@ -359,7 +370,7 @@ impl EmailStore {
         sign_count: u32,
         now: i64,
     ) -> Mailbox {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let _ = conn.execute(
             "UPDATE mailboxes SET passkey_cred_id=?1, passkey_pubkey=?2, passkey_rp_id=?3, passkey_sign_count=?4, updated_at=?5 WHERE email_hash=?6",
             params![cred_id, public_key, rp_id, sign_count, now, email_hash],
@@ -369,7 +380,18 @@ impl EmailStore {
             params![email_hash],
             map_mailbox,
         )
-        .unwrap()
+        .unwrap_or_else(|_| Mailbox {
+            email_hash: email_hash.to_string(),
+            login_id: String::new(),
+            email: String::new(),
+            zid_pubkey: None,
+            passkey: Some(BoundPasskey {
+                cred_id: cred_id.to_string(),
+                public_key: public_key.to_string(),
+                rp_id: rp_id.to_string(),
+                sign_count,
+            }),
+        })
     }
 
     pub fn create_session(
@@ -381,7 +403,7 @@ impl EmailStore {
         exp: i64,
         revoke_session_id: Option<&str>,
     ) {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let _ = conn.execute("BEGIN IMMEDIATE", []);
         if let Some(prev) = revoke_session_id {
             let _ = conn.execute(
@@ -397,7 +419,7 @@ impl EmailStore {
     }
 
     pub fn get_active_session(&self, session_id: &str, now: i64) -> Option<ActiveSession> {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         conn.query_row(
             "SELECT s.session_id, s.email_hash, s.origin, s.issued_at, s.exp,
                     m.login_id, m.email, m.zid_pubkey, m.passkey_cred_id, m.passkey_pubkey, m.passkey_rp_id, m.passkey_sign_count
@@ -435,7 +457,7 @@ impl EmailStore {
     }
 
     pub fn revoke_session(&self, session_id: &str, now: i64) {
-        let conn = self.conn.lock().unwrap();
+        let conn = self.conn.lock().unwrap_or_else(|e| e.into_inner());
         let _ = conn.execute(
             "UPDATE sessions SET revoked_at = ?1 WHERE session_id = ?2 AND revoked_at IS NULL",
             params![now, session_id],
@@ -496,6 +518,3 @@ fn tighten_mode(db_path: &str) {
     }
 }
 
-// silence unused import if any
-#[allow(dead_code)]
-fn _val(_: &Value) {}

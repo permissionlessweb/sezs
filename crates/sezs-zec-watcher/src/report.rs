@@ -21,6 +21,38 @@ impl Hit {
     }
 }
 
+/// One confirmed auction bid memo (`64eca326e18e27e66a3fc8ed146d55c0:<auction>:<tag>`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BidHit {
+    pub auction_id: String,
+    pub bidder_tag: String,
+    pub txid: String,
+    pub amount_zat: u64,
+    pub height: u32,
+}
+
+impl BidHit {
+    pub fn key(&self) -> String {
+        format!("bid:{}:{}:{}", self.txid, self.auction_id, self.bidder_tag)
+    }
+}
+
+/// Discriminated union of confirmed Zcash receipts discovered by the watcher.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScanHit {
+    Ticket(Hit),
+    Bid(BidHit),
+}
+
+impl ScanHit {
+    pub fn key(&self) -> String {
+        match self {
+            Self::Ticket(h) => h.key(),
+            Self::Bid(b) => b.key(),
+        }
+    }
+}
+
 /// What to do after the server answered a report.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
@@ -46,7 +78,15 @@ pub fn classify(status: u16, body: &serde_json::Value) -> Outcome {
         return Outcome::Done(what.into());
     }
     match err.as_str() {
-        "unknown_invoice" | "bad_commitment" | "bad_txid" | "wrong_rail" | "no_quote" => {
+        "unknown_invoice"
+        | "bad_commitment"
+        | "bad_txid"
+        | "wrong_rail"
+        | "no_quote"
+        | "not_found"
+        | "bad_memo"
+        | "bad_bidder_tag"
+        | "not_bidding" => {
             Outcome::Rejected(err)
         }
         "" => Outcome::Retry(format!("http {status}")),
@@ -94,6 +134,40 @@ impl Reporter {
                 let v = r.json::<serde_json::Value>().await.unwrap_or(serde_json::Value::Null);
                 if status == 404 && v.get("error").and_then(|e| e.as_str()) == Some("not_found") {
                     return Outcome::Retry("watcher channel closed (token mismatch or SEZS_WATCHER_TOKEN_FILE unset on the server)".into());
+                }
+                classify(status, &v)
+            }
+            Err(e) => Outcome::Retry(format!("server unreachable: {e}")),
+        }
+    }
+
+    pub async fn report_bid(&self, bid: &BidHit) -> Outcome {
+        let memo = format!(
+            "{}:{}:{}",
+            crate::memo::AUCTION_MEMO_TAG,
+            bid.auction_id,
+            bid.bidder_tag
+        );
+        let body = serde_json::json!({
+            "txid": bid.txid,
+            "bidderTag": bid.bidder_tag,
+            "amountZat": bid.amount_zat,
+            "height": bid.height,
+            "memo": memo,
+        });
+        let res = self
+            .client
+            .post(format!("{}/sezs/auctions/{}/note", self.server, bid.auction_id))
+            .bearer_auth(self.token.as_str())
+            .json(&body)
+            .send()
+            .await;
+        match res {
+            Ok(r) => {
+                let status = r.status().as_u16();
+                let v = r.json::<serde_json::Value>().await.unwrap_or(serde_json::Value::Null);
+                if status == 403 {
+                    return Outcome::Retry("watcher rejected on auction note (token mismatch or SEZS_WATCHER_TOKEN_FILE unset)".into());
                 }
                 classify(status, &v)
             }

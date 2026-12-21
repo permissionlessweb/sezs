@@ -7,7 +7,7 @@
 
 use anyhow::{bail, Result};
 use sezs_zec_watcher::config::{check_private_dir, read_private, Config};
-use sezs_zec_watcher::report::{Outcome, Reported, Reporter};
+use sezs_zec_watcher::report::{Outcome, Reported, Reporter, ScanHit};
 use sezs_zec_watcher::scan;
 use std::time::Duration;
 use zcash_client_backend::data_api::WalletRead;
@@ -23,12 +23,21 @@ async fn round(cfg: &Config, reporter: &Reporter) -> Result<()> {
         .map(u32::from)
         .unwrap_or(0);
     let mut reported = Reported::load(&cfg.reported_file())?;
-    let hits = scan::hits(cfg, scanned.min(tip), cfg.min_conf)?;
+    let hits = scan::scan_hits(cfg, scanned.min(tip), cfg.min_conf)?;
     let mut changed = false;
     let fresh: Vec<_> = hits.iter().filter(|h| !reported.keys.contains(&h.key())).collect();
     for hit in fresh {
-        let tag = format!("tx {} commitment {}… {} zat at {}", hit.txid, &hit.commitment[..12], hit.amount_zat, hit.height);
-        match reporter.report(hit).await {
+        let (tag, outcome) = match hit {
+            ScanHit::Ticket(t) => (
+                format!("tx {} commitment {}… {} zat at {}", t.txid, &t.commitment[..12], t.amount_zat, t.height),
+                reporter.report(t).await,
+            ),
+            ScanHit::Bid(b) => (
+                format!("tx {} auction {}… bidder {}… {} zat at {}", b.txid, &b.auction_id[..12], &b.bidder_tag[..12], b.amount_zat, b.height),
+                reporter.report_bid(b).await,
+            ),
+        };
+        match outcome {
             Outcome::Done(what) => {
                 println!("reported {tag}: {what}");
                 reported.keys.insert(hit.key());

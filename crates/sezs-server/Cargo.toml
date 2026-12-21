@@ -58,3 +58,6 @@ regex = "1"
 ed25519-dalek = { version = "2", features = ["rand_core"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
 tempfile = "3"
+
+[lints]
+workspace = true

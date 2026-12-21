@@ -36,10 +36,10 @@ impl Clock {
         }
     }
     pub fn set(&self, t: i64) {
-        *self.inner.lock().unwrap() = Some(t);
+        *self.inner.lock().unwrap_or_else(|e| e.into_inner()) = Some(t);
     }
     pub fn now(&self) -> i64 {
-        self.inner.lock().unwrap().unwrap_or_else(super_now)
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).unwrap_or_else(super_now)
     }
 }
 
@@ -58,8 +58,17 @@ pub fn normalize_email(raw: &str) -> Option<String> {
     if !email.contains('@') || email.contains(' ') {
         return None;
     }
-    let re = regex::Regex::new(r"^[^\s@]+@[^\s@]+\.[^\s@]+$").unwrap();
-    if !re.is_match(&email) {
+    let Some((local_part, domain_part)) = email.split_once('@') else {
+        return None;
+    };
+    if local_part.is_empty()
+        || domain_part.is_empty()
+        || domain_part.contains('@')
+        || !domain_part.contains('.')
+        || domain_part.starts_with('.')
+        || domain_part.ends_with('.')
+        || email.chars().any(char::is_whitespace)
+    {
         return None;
     }
     let local = email.split('@').next().unwrap_or("");
@@ -124,6 +133,7 @@ pub struct EmailAuthConfig {
     pub state_dir: Option<PathBuf>,
     pub session_secret: Option<Vec<u8>>,
     pub cookie_name: String,
+    pub cookie_path: String,
     pub clock: Clock,
     pub otp_ttl_ms: i64,
     pub bind_ttl_ms: i64,
@@ -152,6 +162,7 @@ impl Default for EmailAuthConfig {
             state_dir: None,
             session_secret: None,
             cookie_name: "sezs_splash".into(),
+            cookie_path: "/".into(),
             clock: Clock::system(),
             otp_ttl_ms: OTP_TTL_MS,
             bind_ttl_ms: BIND_TTL_MS,
@@ -217,7 +228,7 @@ impl EmailAuth {
     }
 
     pub fn events(&self) -> Vec<Value> {
-        self.cfg.events.lock().unwrap().clone()
+        self.cfg.events.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn record_of(&self, token: &str) -> Option<Value> {
@@ -265,17 +276,17 @@ impl EmailAuth {
     }
 
     fn emit(&self, e: Value) {
-        self.cfg.events.lock().unwrap().push(e);
+        self.cfg.events.lock().unwrap_or_else(|e| e.into_inner()).push(e);
     }
 
     fn prune_fast(&self, now: i64) {
         let window = self.cfg.window_ms;
-        let mut g = self.fast.lock().unwrap();
+        let mut g = self.fast.lock().unwrap_or_else(|e| e.into_inner());
         g.retain(|_, v| {
             v.retain(|ts| now - *ts < window);
             !v.is_empty()
         });
-        let mut pow = self.used_pow.lock().unwrap();
+        let mut pow = self.used_pow.lock().unwrap_or_else(|e| e.into_inner());
         pow.retain(|_, exp| *exp > now);
         self.store.prune(now);
     }
@@ -283,7 +294,7 @@ impl EmailAuth {
     fn fast_peek_count(&self, key: &str, now: i64) -> usize {
         self.fast
             .lock()
-            .unwrap()
+            .unwrap_or_else(|e| e.into_inner())
             .get(key)
             .map(|v| {
                 v.iter()
@@ -294,7 +305,7 @@ impl EmailAuth {
     }
 
     fn fast_hit(&self, key: &str, limit: usize, now: i64) -> bool {
-        let mut g = self.fast.lock().unwrap();
+        let mut g = self.fast.lock().unwrap_or_else(|e| e.into_inner());
         let mut arr = g.get(key).cloned().unwrap_or_default();
         arr.retain(|ts| now - *ts < self.cfg.window_ms);
         if arr.len() >= limit {
@@ -371,7 +382,12 @@ impl EmailAuth {
         } else {
             ""
         };
-        let attrs = format!("Path=/; HttpOnly; SameSite=Strict{secure}");
+        let path = if self.cfg.cookie_path.starts_with('/') {
+            self.cfg.cookie_path.as_str()
+        } else {
+            "/"
+        };
+        let attrs = format!("Path={path}; HttpOnly; SameSite=Strict{secure}");
         let val = if clear {
             format!("{}=; Max-Age=0; {attrs}", self.cfg.cookie_name)
         } else {
@@ -418,7 +434,7 @@ impl EmailAuth {
         };
         if need_bits > 0 {
             let pow = body.get("pow");
-            let mut used = self.used_pow.lock().unwrap();
+            let mut used = self.used_pow.lock().unwrap_or_else(|e| e.into_inner());
             let ok = pow
                 .map(|p| {
                     let salt = p.get("salt").and_then(|v| v.as_str()).unwrap_or("");
@@ -520,7 +536,7 @@ impl EmailAuth {
             .unwrap_or("")
             .trim()
             .to_string();
-        if !regex::Regex::new(r"^\d{6}$").unwrap().is_match(&code) {
+        if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
             return out(400, json!({"ok": false, "error": "bad_code"}), vec![]);
         }
         let hash = email_hash_of(&email);
@@ -761,7 +777,9 @@ impl EmailAuth {
             } else {
                 0
             };
-            let assertion = assertion.unwrap();
+            let Some(assertion) = assertion else {
+                return out(400, json!({"ok": false, "error": "bad_assertion"}), vec![]);
+            };
             let client = assertion
                 .get("clientDataJSON")
                 .and_then(|v| v.as_str())
@@ -832,7 +850,10 @@ fn verify_zid(public_key_hex: &str, message: &str, signature_hex: &str) -> bool 
     if pub_bytes.len() != 32 || sig_bytes.len() != 64 {
         return false;
     }
-    let Ok(vk) = VerifyingKey::from_bytes(pub_bytes.as_slice().try_into().unwrap()) else {
+    let Ok(pk_arr): Result<[u8; 32], _> = pub_bytes.as_slice().try_into() else {
+        return false;
+    };
+    let Ok(vk) = VerifyingKey::from_bytes(&pk_arr) else {
         return false;
     };
     let Ok(sig) = Signature::from_slice(&sig_bytes) else {

@@ -283,11 +283,13 @@ impl PriceOracle {
         };
         let me = self.clone();
         handle.spawn(async move {
-            let client = reqwest::Client::builder()
+            let Ok(client) = reqwest::Client::builder()
                 .timeout(Duration::from_secs(8))
                 .user_agent("sezs-server")
                 .build()
-                .expect("http client");
+            else {
+                return;
+            };
             loop {
                 if let Err(e) = me.refresh(&client, super::v2::now_ms()).await {
                     eprintln!("sezs-server: ZEC price refresh failed ({e}); quotes refuse once the price is stale");

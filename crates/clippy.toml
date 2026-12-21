@@ -1,0 +1,6 @@
+# AI-proof strict lint thresholds (SEZs hardening gate)
+cognitive-complexity-threshold = 15
+excessive-nesting-threshold = 4
+max-fn-params-bools = 1
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true

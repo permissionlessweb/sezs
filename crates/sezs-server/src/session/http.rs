@@ -11,7 +11,7 @@ use hyper::service::service_fn;
 use hyper::{Request, Response, StatusCode};
 use hyper_util::rt::TokioIo;
 use std::net::SocketAddr;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 use tokio::sync::oneshot;
@@ -297,5 +297,3 @@ pub fn refuse_non_loopback(host: &str) -> bool {
         && std::env::var("SEZS_ALLOW_NON_LOOPBACK").ok().as_deref() != Some("1")
 }
 
-#[allow(dead_code)]
-fn _keep_path(_: &Path) {}

@@ -26,7 +26,7 @@ export const canDoor = (role) => {
 export const canUsherChat = canDoor
 
 export const refusalFor = (role) => {
-  if (!role) return { error: 'not_member', message: 'Sign in with a ZID or passkey first.' }
+  if (!role) return { error: 'not_member', message: 'Sign in with a registered terp-bech32 (ADR-036) staff wallet first.' }
   if (role === 'usher') {
     return {
       error: 'usher_forbidden',

@@ -4,6 +4,63 @@ use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
+/// Canonical server-derived session role. Single source of truth across
+/// auction, payroll, and door authorization.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionRole {
+    Admin,
+    Coordinator,
+    FrostAdmin,
+    Usher,
+    Guest,
+}
+
+impl SessionRole {
+    pub fn parse(raw: &str) -> Self {
+        match raw {
+            "admin" => Self::Admin,
+            "coordinator" => Self::Coordinator,
+            "frost_admin" => Self::FrostAdmin,
+            "usher" => Self::Usher,
+            _ => Self::Guest,
+        }
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Admin => "admin",
+            Self::Coordinator => "coordinator",
+            Self::FrostAdmin => "frost_admin",
+            Self::Usher => "usher",
+            Self::Guest => "guest",
+        }
+    }
+
+    pub fn is_coordinator(self) -> bool {
+        match self {
+            Self::Admin | Self::Coordinator | Self::FrostAdmin => true,
+            Self::Usher | Self::Guest => false,
+        }
+    }
+
+    pub fn is_usher(self) -> bool {
+        match self {
+            Self::Usher => true,
+            Self::Admin | Self::Coordinator | Self::FrostAdmin | Self::Guest => false,
+        }
+    }
+}
+
+/// Fast, allocation-free check for a terp bech32 address (prefix terp1 + >=20 lowercase alnum).
+pub fn is_terp_address(s: &str) -> bool {
+    s.strip_prefix("terp1").is_some_and(|rest| {
+        rest.len() >= 20
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+    })
+}
+
 const BECH32_CONTRACT_RE: &str = r"^terp1[qpzry9x8gf2tvdw0s3jn54khce6mua7l]{38,58}$";
 
 #[derive(Debug, Clone)]
@@ -171,11 +228,7 @@ impl MainnetRoleReader {
     }
 
     pub async fn resolve_address_role(&self, address: &str, requested: &str) -> AddressRole {
-        if address.is_empty()
-            || !regex::Regex::new(r"^terp1[a-z0-9]{20,}$")
-                .unwrap()
-                .is_match(address)
-        {
+        if !is_terp_address(address) {
             return AddressRole {
                 role: Some("guest".into()),
                 source: "session".into(),
@@ -289,7 +342,7 @@ fn addrs_of(v: Option<&Value>) -> Vec<String> {
                     }
                 }
             }
-            _ => {}
+            Value::Null | Value::Bool(_) | Value::Number(_) => {}
         }
     }
     if let Some(v) = v {

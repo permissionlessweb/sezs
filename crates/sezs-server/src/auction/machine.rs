@@ -247,7 +247,7 @@ pub fn refund_due(sum: u64, notes: u64) -> u64 {
 }
 
 fn absorb(hasher: &mut Sha256, text: &str) {
-    let len = u64::try_from(text.len()).expect("field fits u64");
+    let len = text.len() as u64;
     hasher.update(len.to_be_bytes());
     hasher.update(text.as_bytes());
 }
@@ -303,12 +303,12 @@ pub fn statement_id(
     absorb(&mut hasher, bidder);
     hasher.update(amount_zat.to_be_bytes());
     hasher.update(gas_zat.to_be_bytes());
-    let count = u64::try_from(ids.len()).expect("note count fits");
+    let count = ids.len() as u64;
     hasher.update(count.to_be_bytes());
     for id in ids {
         absorb(&mut hasher, id);
     }
-    let legs_n = u64::try_from(legs.len()).expect("leg count fits");
+    let legs_n = legs.len() as u64;
     hasher.update(legs_n.to_be_bytes());
     for (role, amount) in legs {
         absorb(&mut hasher, role);
@@ -585,7 +585,12 @@ impl Auction {
     fn skipped_now(&self) -> BTreeSet<String> {
         match &self.phase {
             Phase::WinnerChosen { skipped, .. } => skipped.clone(),
-            _ => BTreeSet::new(),
+            Phase::Creating
+            | Phase::Open
+            | Phase::Bidding
+            | Phase::Closed
+            | Phase::Settled { .. }
+            | Phase::Failed => BTreeSet::new(),
         }
     }
 
@@ -623,7 +628,7 @@ impl Auction {
                 winner == bidder && *payout == Payout::Paid
             }
             Phase::Settled { winner } => winner == bidder,
-            _ => false,
+            Phase::Creating | Phase::Open | Phase::Bidding | Phase::Closed | Phase::Failed => false,
         }
     }
 
@@ -650,7 +655,11 @@ impl Auction {
                 winner, refunds, ..
             } => bidder != winner && refunds.pending.contains(bidder),
             Phase::Failed => self.sum(bidder) > 0,
-            _ => false,
+            Phase::Creating
+            | Phase::Open
+            | Phase::Bidding
+            | Phase::Closed
+            | Phase::Settled { .. } => false,
         };
         if ok {
             Ok(())
@@ -714,7 +723,11 @@ impl Auction {
                 refunds.done.insert(bidder.to_string());
             }
             Phase::Failed => {}
-            _ => return Err(AuctionError::NotLoser),
+            Phase::Creating
+            | Phase::Open
+            | Phase::Bidding
+            | Phase::Closed
+            | Phase::Settled { .. } => return Err(AuctionError::NotLoser),
         }
         self.refund_paid
             .insert(bidder.to_string(), preview.amount_zat);
@@ -735,7 +748,12 @@ impl Auction {
                 until_height,
                 ..
             } => (winner.clone(), *payout, *until_height),
-            _ => return Err(AuctionError::BadPhase),
+            Phase::Creating
+            | Phase::Open
+            | Phase::Bidding
+            | Phase::Closed
+            | Phase::Settled { .. }
+            | Phase::Failed => return Err(AuctionError::BadPhase),
         };
         if payout == Payout::TransferApproved {
             return Err(AuctionError::Already);
@@ -792,7 +810,12 @@ impl Auction {
                 until_height,
                 ..
             } => (winner.clone(), *payout, *until_height),
-            _ => return Err(AuctionError::BadPhase),
+            Phase::Creating
+            | Phase::Open
+            | Phase::Bidding
+            | Phase::Closed
+            | Phase::Settled { .. }
+            | Phase::Failed => return Err(AuctionError::BadPhase),
         };
         if payout == Payout::Paid {
             return Err(AuctionError::BadPhase);

@@ -4,7 +4,7 @@ use super::adr036::verify_adr036;
 use super::passkey::{
     from_b64_any_pub, resolve_rp_id_for_origin, to_b64url, verify_passkey_assertion,
 };
-use super::roles::MainnetRoleReader;
+use super::roles::{is_terp_address, MainnetRoleReader, SessionRole};
 use super::store::SessionStore;
 use super::token::{
     process_env, resolve_session_secret, sign_session_token, verify_session_token, SessionClaims,
@@ -20,7 +20,6 @@ const CHALLENGE_TTL_MS: i64 = 2 * 60 * 1000;
 const SESSION_TTL_MS: i64 = 12 * 60 * 60 * 1000;
 const WINDOW_MS: i64 = 15 * 60 * 1000;
 const MAX_FAST_BUCKETS: usize = 10_000;
-const CRED_ID_RE: &str = r"^[A-Za-z0-9_-]{16,512}$";
 
 #[derive(Clone)]
 pub struct HandlerResult {
@@ -52,7 +51,15 @@ impl Authority {
     pub fn role(&self) -> Option<&str> {
         match self {
             Authority::Member { role, .. } => Some(role.as_str()),
-            _ => None,
+            Authority::Anonymous | Authority::RoleQueryFailed { .. } => None,
+        }
+    }
+
+    /// Canonical typed role derived from this authority.
+    pub fn role_enum(&self) -> SessionRole {
+        match self {
+            Authority::Member { role, .. } => SessionRole::parse(role),
+            Authority::Anonymous | Authority::RoleQueryFailed { .. } => SessionRole::Guest,
         }
     }
 }
@@ -489,9 +496,7 @@ impl SessionService {
                     .unwrap_or("")
                     .trim()
                     .to_string();
-                if !regex::Regex::new(r"^terp1[a-z0-9]{20,}$")
-                    .unwrap()
-                    .is_match(&address)
+                if !is_terp_address(&address)
                 {
                     return self.json_ok(
                         400,
@@ -550,9 +555,7 @@ impl SessionService {
             );
         }
         let nonce = body.get("nonce").and_then(|v| v.as_str()).unwrap_or("");
-        if !regex::Regex::new(r"^[0-9a-f]{32}$")
-            .unwrap()
-            .is_match(nonce)
+        if nonce.len() != 32 || !nonce.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
         {
             return self.json_ok(
                 400,
@@ -628,7 +631,10 @@ impl SessionService {
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
                 .trim();
-            if !regex::Regex::new(CRED_ID_RE).unwrap().is_match(cred_id) {
+            if !(8..=256).contains(&cred_id.len())
+                || !cred_id
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'=' || b == b'+' || b == b'/') {
                 return self.json_ok(
                     400,
                     serde_json::json!({"ok": false, "error": "bad_cred_id"}),

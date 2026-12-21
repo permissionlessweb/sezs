@@ -463,8 +463,11 @@ pub fn looks_shielded_zec(s: &str) -> bool {
 }
 
 fn re_transparent_t(lower: &str) -> bool {
-    let t_form = regex::Regex::new(r"^t[1-9a-z]").unwrap();
-    t_form.is_match(lower) && !lower.starts_with("tex1")
+    let b = lower.as_bytes();
+    b.len() >= 2
+        && b[0] == b't'
+        && (matches!(b[1], b'1'..=b'9' | b'a'..=b'z'))
+        && !lower.starts_with("tex1")
 }
 
 /// Transparent ZEC (`t1`, `t3`, `tm`). Not a TEX address (`tex1`).
@@ -512,9 +515,22 @@ pub fn payment_address<'a>(p: &'a Participant, purpose: PayPurpose) -> Result<&'
 }
 
 fn regex_is(lower: &str) -> bool {
-    let a = regex::Regex::new(r"^(u|uregtest|utest|zs|zregtestsapling|u1)[a-z0-9]+$").unwrap();
-    let b = regex::Regex::new(r"^(u1|uregtest1|utest1|zs1)").unwrap();
-    a.is_match(lower) || b.is_match(lower)
+    if lower.starts_with("u1")
+        || lower.starts_with("uregtest1")
+        || lower.starts_with("utest1")
+        || lower.starts_with("zs1")
+    {
+        return true;
+    }
+    const PREFIXES: &[&str] = &["u", "uregtest", "utest", "zs", "zregtestsapling", "u1"];
+    PREFIXES.iter().any(|p| {
+        lower.strip_prefix(p).is_some_and(|rest| {
+            !rest.is_empty()
+                && rest
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        })
+    })
 }
 
 pub fn register_with_key(state: &mut PayrollState, body: &Value) -> Value {
@@ -700,7 +716,7 @@ pub fn propose_batch(state: &mut PayrollState, note: &str) -> Value {
     if items.iter().any(|i| i.amount.is_empty() || i.amount == "0") {
         return serde_json::json!({"ok": false, "error": "missing_amounts"});
     }
-    let items_v = serde_json::to_value(&items).unwrap();
+    let items_v = serde_json::to_value(&items).unwrap_or(serde_json::Value::Array(vec![]));
     let digest = batch_digest(&items_v, &state.splits);
     let batch = Batch {
         id: new_id("pay"),

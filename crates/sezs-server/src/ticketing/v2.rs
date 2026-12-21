@@ -9,7 +9,7 @@ use rand::Rng;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, PoisonError};
 
 pub const SUITE: &str = "P128Pow5T3";
 pub const TREE_DEPTH: u32 = 10;
@@ -158,6 +158,38 @@ pub struct Invoice {
     pub received_zat: u64,
 }
 
+/// Explicit policy for `ingest_paid_leaf` when a watcher hit has no live invoice.
+/// Fails closed (`RequireLiveInvoice`) by default everywhere.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum IngestPolicy {
+    /// Fail closed: refuse any paid leaf without a matching live invoice.
+    #[default]
+    RequireLiveInvoice,
+    /// Explicit lab/test override: allow rebuilding an orphan leaf.
+    /// Always refused when `SEZS_ENV=production`.
+    AllowOrphanForLabTest,
+}
+
+impl IngestPolicy {
+    pub fn from_env() -> Self {
+        let is_prod = std::env::var("SEZS_ENV")
+            .ok()
+            .is_some_and(|v| v.eq_ignore_ascii_case("production"));
+        if is_prod {
+            return Self::RequireLiveInvoice;
+        }
+        let allow = matches!(
+            std::env::var("SEZS_ALLOW_ORPHAN_PAID_LEAF").ok().as_deref(),
+            Some("1") | Some("true") | Some("yes")
+        );
+        if allow {
+            Self::AllowOrphanForLabTest
+        } else {
+            Self::RequireLiveInvoice
+        }
+    }
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Envelope {
     #[serde(rename = "invoiceId")]
@@ -169,6 +201,8 @@ pub struct Envelope {
     pub pq_epoch: i64,
     #[serde(default, rename = "pq_suite")]
     pub pq_suite: Option<String>,
+    #[serde(default, rename = "postQuantum")]
+    pub post_quantum: bool,
     pub origin: Option<String>,
     #[serde(rename = "storedAt")]
     pub stored_at: i64,
@@ -203,6 +237,7 @@ pub struct TicketV2 {
     inner: Mutex<V2State>,
     session_root: Option<PathBuf>,
     policy: Arc<PaymentPolicy>,
+    ingest_policy: IngestPolicy,
 }
 
 impl TicketV2 {
@@ -224,7 +259,13 @@ impl TicketV2 {
             inner: Mutex::new(s),
             session_root,
             policy,
+            ingest_policy: IngestPolicy::from_env(),
         }
+    }
+
+    pub fn with_ingest_policy(mut self, ingest_policy: IngestPolicy) -> Self {
+        self.ingest_policy = ingest_policy;
+        self
     }
 
     pub fn policy(&self) -> &PaymentPolicy {
@@ -232,7 +273,7 @@ impl TicketV2 {
     }
 
     pub fn event_id(&self) -> String {
-        self.inner.lock().expect("v2 lock").event_id.clone()
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner).event_id.clone()
     }
 
     pub fn issue_invoice(&self, body: &serde_json::Value, now: i64) -> serde_json::Value {
@@ -252,7 +293,7 @@ impl TicketV2 {
         if !extra.is_empty() {
             return serde_json::json!({"ok": false, "error": "v2_no_correlators", "fields": extra});
         }
-        let mut g = self.inner.lock().expect("v2 lock");
+        let mut g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let rail = body.get("rail").and_then(|v| v.as_str()).unwrap_or("");
         if !self.policy.rail_enabled(rail) {
             return serde_json::json!({"ok": false, "error": "bad_rail"});
@@ -374,7 +415,7 @@ impl TicketV2 {
         rail: Option<&str>,
         height: Option<i64>,
     ) -> serde_json::Value {
-        let mut g = self.inner.lock().expect("v2 lock");
+        let mut g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(c) = hex32(raw).or_else(|| hex32(&raw.replace("sezs1:", ""))) else {
             return serde_json::json!({"ok": false, "error": "bad_commitment"});
         };
@@ -458,7 +499,7 @@ impl TicketV2 {
         if txid.is_empty() || txid.len() > 128 || !txid.chars().all(|c| c.is_ascii_hexdigit()) {
             return serde_json::json!({"ok": false, "error": "bad_txid"});
         }
-        let mut g = self.inner.lock().expect("v2 lock");
+        let mut g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(c) = hex32(raw).or_else(|| hex32(&raw.replace("sezs1:", ""))) else {
             return serde_json::json!({"ok": false, "error": "bad_commitment"});
         };
@@ -542,7 +583,7 @@ impl TicketV2 {
         rail: Option<&str>,
         now: i64,
     ) -> serde_json::Value {
-        let mut g = self.inner.lock().expect("v2 lock");
+        let mut g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(c) = hex32(raw).or_else(|| hex32(&raw.replace("sezs1:", ""))) else {
             return serde_json::json!({"ok": false, "error": "bad_commitment"});
         };
@@ -583,12 +624,19 @@ impl TicketV2 {
         if marked.get("ok").and_then(|v| v.as_bool()) == Some(true) {
             return marked;
         }
-        // Rebuilding a leaf without a live invoice is a lab recovery path.
-        // In production a payment counts only against an invoice we issued.
-        if std::env::var("SEZS_ENV").ok().as_deref() == Some("production") {
-            return marked;
+        // Fail closed on orphan paid leaves unless explicitly opted in for lab tests.
+        match self.ingest_policy {
+            IngestPolicy::RequireLiveInvoice => return marked,
+            IngestPolicy::AllowOrphanForLabTest => {
+                if std::env::var("SEZS_ENV")
+                    .ok()
+                    .is_some_and(|v| v.eq_ignore_ascii_case("production"))
+                {
+                    return marked;
+                }
+            }
         }
-        let mut g = self.inner.lock().expect("v2 lock");
+        let mut g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let hex = c
             .trim()
             .to_ascii_lowercase()
@@ -653,7 +701,7 @@ impl TicketV2 {
     }
 
     pub fn leaves(&self) -> serde_json::Value {
-        let g = self.inner.lock().expect("v2 lock");
+        let g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let last = g.published.last().cloned();
         serde_json::json!({
             "ok": true,
@@ -671,10 +719,10 @@ impl TicketV2 {
         if let Some(refused) = refuse_secret_fields(body) {
             return refused;
         }
-        if body.get("commitment").is_some() && !body.get("commitment").unwrap().is_null() {
+        if body.get("commitment").is_some_and(|v| !v.is_null()) {
             return serde_json::json!({"ok": false, "error": "v2_envelope_by_invoice_only"});
         }
-        let mut g = self.inner.lock().expect("v2 lock");
+        let mut g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let id = body.get("invoiceId").and_then(|v| v.as_str()).unwrap_or("");
         if !g.invoices.iter().any(|i| i.id == id) {
             return serde_json::json!({"ok": false, "error": "unknown_invoice"});
@@ -686,19 +734,25 @@ impl TicketV2 {
         else {
             return serde_json::json!({"ok": false, "error": "bad_ciphertext"});
         };
+        let ephemeral_pubkey = body
+            .get("ephemeral_pubkey")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        let post_quantum = body
+            .get("postQuantum")
+            .and_then(|v| v.as_bool())
+            .unwrap_or_else(|| ephemeral_pubkey.is_empty());
         g.envelopes.push(Envelope {
             invoice_id: id.to_string(),
             ciphertext: ct.to_string(),
-            ephemeral_pubkey: body
-                .get("ephemeral_pubkey")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string(),
+            ephemeral_pubkey,
             pq_epoch: body.get("pq_epoch").and_then(|v| v.as_i64()).unwrap_or(0),
             pq_suite: body
                 .get("pq_suite")
                 .and_then(|v| v.as_str())
                 .map(|s| s.to_string()),
+            post_quantum,
             origin: body
                 .get("origin")
                 .and_then(|v| v.as_str())
@@ -710,7 +764,7 @@ impl TicketV2 {
     }
 
     pub fn get_envelopes(&self, invoice_id: &str) -> serde_json::Value {
-        let g = self.inner.lock().expect("v2 lock");
+        let g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         if hex32(invoice_id).is_some() {
             return serde_json::json!({"ok": false, "error": "v2_envelope_by_invoice_only"});
         }
@@ -727,7 +781,7 @@ impl TicketV2 {
     }
 
     pub fn record_publish(&self, rec: serde_json::Value) {
-        let mut g = self.inner.lock().expect("v2 lock");
+        let mut g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         g.published.push(rec);
         if g.published.len() > 200 {
             let n = g.published.len() - 200;
@@ -737,11 +791,11 @@ impl TicketV2 {
     }
 
     pub fn snapshot_leaves(&self) -> Vec<String> {
-        self.inner.lock().expect("v2 lock").leaves.clone()
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner).leaves.clone()
     }
 
     pub fn invoice_by_commitment(&self, c: &str) -> Option<Invoice> {
-        let g = self.inner.lock().expect("v2 lock");
+        let g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let c = hex32(c)?;
         g.invoices
             .iter()
@@ -755,7 +809,7 @@ impl TicketV2 {
         if token.trim().is_empty() {
             return false;
         }
-        let g = self.inner.lock().expect("v2 lock");
+        let g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(c) = hex32(commitment) else {
             return false;
         };
@@ -772,7 +826,7 @@ impl TicketV2 {
     pub fn invoice_by_id(&self, id: &str) -> Option<Invoice> {
         self.inner
             .lock()
-            .expect("v2 lock")
+            .unwrap_or_else(PoisonError::into_inner)
             .invoices
             .iter()
             .find(|i| i.id == id)
@@ -780,7 +834,7 @@ impl TicketV2 {
     }
 
     pub fn void_invoice(&self, id: &str) -> Option<Invoice> {
-        let mut g = self.inner.lock().expect("v2 lock");
+        let mut g = self.inner.lock().unwrap_or_else(PoisonError::into_inner);
         let inv = g.invoices.iter_mut().find(|i| i.id == id)?;
         inv.status = "void".into();
         Some(inv.clone())

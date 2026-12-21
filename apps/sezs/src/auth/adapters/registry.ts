@@ -137,27 +137,44 @@ const builtin = (): WalletAdapter[] => [
       { label: 'PRF', value: 'The authenticator seals the browser key after user verification. No plaintext fallback.' },
     ],
   },
-  {
-    id: 'email',
-    title: 'Email',
-    available: () => typeof process === 'undefined' || process.env.NEXT_PUBLIC_SEZS_HIDE_EMAIL !== '1',
-    logo: '/wallets/passkey.svg',
-    blurb: 'Mobile-friendly',
-    docs: '/guides/general/wallets/',
-    walletKind: 'email',
-    profile: {
-      gets: { signin: 'yes', account: 'no', devices: 'yes' },
-      needs: ['inbox'],
-      kept: 'Your inbox',
-      sees: 'Email address',
-    },
-    facts: [
-      { label: 'What', value: 'Email sign-in (magic link or code)' },
-      { label: 'Identity', value: 'Verified mailbox, bindable to a passkey or ZID' },
-      { label: 'API', value: '/sezs/auth/email' },
-      { label: 'Status', value: 'Email sign-in is not available on this build.' },
-    ],
-  },
+  (() => {
+    const emailFlag = (v: string | undefined): boolean =>
+      v === '1' || v === 'true' || v === 'yes'
+    const isEmailEnabled = (): boolean => {
+      if (typeof process === 'undefined') return true
+      if (process.env.NEXT_PUBLIC_SEZS_HIDE_EMAIL === '1') return false
+      const explicit = process.env.SEZS_EMAIL_ENABLE ?? process.env.NEXT_PUBLIC_SEZS_EMAIL_ENABLE
+      if (explicit === undefined) return true
+      return emailFlag(explicit.toLowerCase())
+    }
+    const enabled = isEmailEnabled()
+    return {
+      id: 'email' as const,
+      title: 'Email',
+      available: isEmailEnabled,
+      logo: '/wallets/passkey.svg',
+      blurb: 'Mobile-friendly',
+      docs: '/guides/general/wallets/',
+      walletKind: 'email' as const,
+      profile: {
+        gets: { signin: 'yes' as const, account: 'no' as const, devices: 'yes' as const },
+        needs: ['inbox'],
+        kept: 'Your inbox',
+        sees: 'Email address',
+      },
+      facts: [
+        { label: 'What', value: 'Email sign-in (magic link or code)' },
+        { label: 'Identity', value: 'Verified mailbox, bindable to a passkey or ZID' },
+        { label: 'API', value: '/sezs/auth/email' },
+        {
+          label: 'Status',
+          value: enabled
+            ? 'Available when SEZS_EMAIL_ENABLE=1 is set on the server.'
+            : 'Disabled (set SEZS_EMAIL_ENABLE=1 and unset NEXT_PUBLIC_SEZS_HIDE_EMAIL).',
+        },
+      ],
+    }
+  })(),
 ]
 
 let extra: WalletAdapter[] = []

@@ -2,8 +2,8 @@
 //! enhancement (to read memos), and memo-matched receipts from the wallet DB.
 
 use crate::config::{check_private_dir, read_private, Config, Net};
-use crate::memo::{commitment_of, memo_text};
-use crate::report::Hit;
+use crate::memo::{bid_of, commitment_of, memo_text};
+use crate::report::{BidHit, Hit, ScanHit};
 use anyhow::{anyhow, ensure, Context, Result};
 use rand::{rand_core::UnwrapErr, rngs::SysRng};
 use std::collections::{BTreeMap, BTreeSet};
@@ -309,14 +309,33 @@ pub fn hits(cfg: &Config, tip: u32, min_conf: u32) -> Result<Vec<Hit>> {
     hits_from(&conn, tip, min_conf)
 }
 
+pub fn scan_hits(cfg: &Config, tip: u32, min_conf: u32) -> Result<Vec<ScanHit>> {
+    let conn = rusqlite::Connection::open_with_flags(
+        cfg.wallet_db(),
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    scan_hits_from(&conn, tip, min_conf)
+}
+
 pub fn hits_from(conn: &rusqlite::Connection, tip: u32, min_conf: u32) -> Result<Vec<Hit>> {
+    Ok(scan_hits_from(conn, tip, min_conf)?
+        .into_iter()
+        .filter_map(|h| match h {
+            ScanHit::Ticket(t) => Some(t),
+            ScanHit::Bid(_) => None,
+        })
+        .collect())
+}
+
+pub fn scan_hits_from(conn: &rusqlite::Connection, tip: u32, min_conf: u32) -> Result<Vec<ScanHit>> {
     let mut stmt = conn.prepare(
         "SELECT t.txid, t.mined_height, ro.value, ro.memo
          FROM v_received_outputs ro
          JOIN transactions t ON t.id_tx = ro.transaction_id
          WHERE ro.is_change = 0 AND ro.memo IS NOT NULL AND t.mined_height IS NOT NULL",
     )?;
-    let mut sums: BTreeMap<(String, String), (u64, u32)> = BTreeMap::new();
+    let mut ticket_sums: BTreeMap<(String, String), (u64, u32)> = BTreeMap::new();
+    let mut bid_sums: BTreeMap<(String, String, String), (u64, u32)> = BTreeMap::new();
     let rows = stmt.query_map([], |r| {
         Ok((
             r.get::<_, Vec<u8>>(0)?,
@@ -330,21 +349,39 @@ pub fn hits_from(conn: &rusqlite::Connection, tip: u32, min_conf: u32) -> Result
         if height + min_conf > tip + 1 {
             continue;
         }
-        let Some(c) = memo_text(&memo).as_deref().and_then(commitment_of) else {
+        let Some(text) = memo_text(&memo) else {
             continue;
         };
-        let e = sums.entry((txid_hex(&txid), c)).or_insert((0, height));
-        e.0 += u64::try_from(value).unwrap_or(0);
+        let zat = u64::try_from(value).unwrap_or(0);
+        if let Some(c) = commitment_of(&text) {
+            let e = ticket_sums.entry((txid_hex(&txid), c)).or_insert((0, height));
+            e.0 += zat;
+        } else if let Some((auction_id, bidder_tag)) = bid_of(&text) {
+            let e = bid_sums
+                .entry((txid_hex(&txid), auction_id, bidder_tag))
+                .or_insert((0, height));
+            e.0 += zat;
+        }
     }
-    Ok(sums
-        .into_iter()
-        .map(|((txid, commitment), (amount_zat, height))| Hit {
+    let mut out = Vec::with_capacity(ticket_sums.len() + bid_sums.len());
+    for ((txid, commitment), (amount_zat, height)) in ticket_sums {
+        out.push(ScanHit::Ticket(Hit {
             commitment,
             txid,
             amount_zat,
             height,
-        })
-        .collect())
+        }));
+    }
+    for ((txid, auction_id, bidder_tag), (amount_zat, height)) in bid_sums {
+        out.push(ScanHit::Bid(BidHit {
+            auction_id,
+            bidder_tag,
+            txid,
+            amount_zat,
+            height,
+        }));
+    }
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -412,6 +449,39 @@ mod tests {
         let conn = rusqlite::Connection::open(&path).unwrap();
         assert!(hits_from(&conn, 3_000_000, 3).unwrap().is_empty());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extracts_auction_bid_memos_alongside_tickets() {
+        let c = fake_wallet();
+        let tx1 = vec![0xaa; 32];
+        let tx2 = vec![0xbb; 32];
+        c.execute("INSERT INTO transactions VALUES (1, ?1, 100)", [&tx1]).unwrap();
+        c.execute("INSERT INTO transactions VALUES (2, ?1, 101)", [&tx2]).unwrap();
+        let auction = "11".repeat(16);
+        let bidder = "22".repeat(32);
+        let bid_memo = memo(&format!("{}:{auction}:{bidder}", crate::memo::AUCTION_MEMO_TAG));
+        let ticket_memo = memo(&format!("sezs1:{C}"));
+        c.execute(
+            "INSERT INTO v_received_outputs VALUES (1, 125000, 0, ?1)",
+            rusqlite::params![bid_memo],
+        )
+        .unwrap();
+        c.execute(
+            "INSERT INTO v_received_outputs VALUES (2, 500000, 0, ?1)",
+            rusqlite::params![ticket_memo],
+        )
+        .unwrap();
+        let all = scan_hits_from(&c, 106, 3).unwrap();
+        assert_eq!(all.len(), 2, "{all:?}");
+        assert!(all.iter().any(|h| matches!(
+            h,
+            ScanHit::Bid(b) if b.auction_id == auction && b.bidder_tag == bidder && b.amount_zat == 125_000
+        )));
+        assert!(all.iter().any(|h| matches!(
+            h,
+            ScanHit::Ticket(t) if t.commitment == C && t.amount_zat == 500_000
+        )));
     }
 
     #[test]

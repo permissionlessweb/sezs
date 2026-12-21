@@ -113,7 +113,7 @@ impl PayrollService {
         match role {
             None => Some(json!({
                 "error": "not_member",
-                "message": "Sign in with a ZID or passkey first."
+                "message": "Sign in with a registered terp-bech32 (ADR-036) staff wallet first."
             })),
             Some("usher") => Some(json!({
                 "error": "usher_forbidden",
@@ -185,7 +185,7 @@ impl PayrollService {
                 }
             }),
             ("POST", "/sezs/payroll/register") => {
-                let mut g = self.state.lock().unwrap();
+                let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
                 let r = register_with_key(&mut g, body);
                 if r.get("ok") == Some(&Value::Bool(true)) {
                     if let Err(e) = self.persist(&g) {
@@ -238,7 +238,7 @@ impl PayrollService {
         if let Some(denied) = self.require_coordinator(auth) {
             return denied;
         }
-        let mut g = self.state.lock().unwrap();
+        let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
         out(200, f(&mut g))
     }
 
@@ -247,7 +247,7 @@ impl PayrollService {
             return denied;
         }
         let batch_id = body.get("batchId").and_then(|v| v.as_str()).unwrap_or("");
-        let mut g = self.state.lock().unwrap();
+        let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
         let digest = match g.batches.iter().find(|x| x.id == batch_id) {
             Some(b) => b.digest.clone(),
             None => return out(200, json!({"ok": false, "error": "unknown_batch"})),
@@ -279,7 +279,7 @@ impl PayrollService {
         // Unify with hash-market roster/memo policy (itl_frost prefixes).
         let commit = itl_frost::roster_commit(0, FROST_T, FROST_N, &vk_hex, &[]);
         let memo = itl_frost::spend_memo_roster(&commit);
-        let mut g = self.state.lock().unwrap();
+        let mut g = self.state.lock().unwrap_or_else(|e| e.into_inner());
         mark_signing(&mut g, batch_id, Some(session_id));
         let acc = accept_signature(&mut g, batch_id, &signature.to_string(), &vk.to_string());
         if acc.get("ok") != Some(&Value::Bool(true)) {
