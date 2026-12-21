@@ -54,7 +54,7 @@ pub fn hex_encode(bytes: &[u8]) -> String {
 }
 
 pub fn decode_hex(text: &str) -> Result<Vec<u8>, &'static str> {
-    if text.len() % 2 != 0 || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
+    if !text.len().is_multiple_of(2) || !text.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err("hex");
     }
     let mut out = Vec::with_capacity(text.len() / 2);
