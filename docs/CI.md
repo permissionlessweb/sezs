@@ -206,8 +206,10 @@ available; the removed Node desk).
    mechanical commit before enabling the gate.
 4. `cargo clippy` reports ~45 pre-existing warnings; the CI step is
    `continue-on-error` until that reaches zero, then flip it to `-D warnings`.
-5. SEZS-0007 (private auction) has no implementation and no wire messages; do
-   not add an e2e for it until the spec unblocks.
+5. SEZS-0007 (private auction) now specifies the implemented auction book.
+   `crates/sezs-server/tests/auction_http.rs` covers the HTTP book; there is
+   no chain e2e because spend routes return `chain_unavailable` until the
+   frostd PCZT exists.
 6. `src/auth/e2e-{node,http}.mjs`, `src/gallery/e2e-node.mjs` and
    `src/event/door-e2e.mjs` need the front end on `:3051`. They are excluded
    from the unit set (`*.test.mjs` only) and are not yet in CI.

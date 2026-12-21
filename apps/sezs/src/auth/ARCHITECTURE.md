@@ -1,84 +1,80 @@
 # SEZS secrets + sign-in
 
-Sign-in on this branch is **Zafu ZID** (site-scoped ed25519 via `@zafu/zid`) or a **browser secp256k1 key sealed to a passkey PRF** (fail closed if PRF is unavailable). A passkey alone is not sign-in. Sign-in is not paid. Keplr is not a login option.
+Last reviewed against `feat/unified` on 2026-12-21. The normative
+specifications are [SEZS-0010 "Session"](../../../../docs/specs/sezs-0010-ticketing-process.md)
+and [SEZS-0012 Email Process](../../../../docs/specs/sezs-0012-email-process.md).
+If this file and those documents disagree, the specifications win.
 
-An email front end is present in the sign-in modal, but the self-hosted runtime is not on this branch. It lives on `sezs/email-auth-runtime`. See `docs/ZAFU-ZID-LOGIN.md` and `docs/specs/EMAIL-AUTH-GAP.md`.
+Sign-in is served by `sezs-server` (`crates/sezs-server/src/session/` and
+`crates/sezs-server/src/email/`). The static Next export cannot set
+cookies; the server sets the HttpOnly cookie.
+
+## Sign-in methods
+
+| Method | Challenge `kind` | Session `kind` | Proof | Can hold a staff role? |
+| --- | --- | --- | --- | --- |
+| Zafu ZID | `zid` | `ed25519/zid` | Site-scoped ed25519 signature over the domain-separated challenge | No. Always `guest`. |
+| Passkey | `passkey` | `p256/passkey` | WebAuthn P-256 assertion. The browser key is sealed to the passkey PRF and fails closed if PRF is unavailable. | No. Always `guest`. |
+| Chain wallet (ADR-036) | `adr036` | `terp-bech32` | ADR-036 `signArbitrary` secp256k1 signature by a `terp1...` address | Yes. The live event-contract `roles {}` view maps curators/coordinators to `coordinator` and ushers to `usher`. |
+| Email | - | `email` | One-time 6-digit code or link, mounted only when `SEZS_EMAIL_ENABLE` is set | No. Always `guest`, even after binding a passkey or ZID. |
+
+Role is derived on the server from the HttpOnly session cookie only. A
+request header never grants a role. See SEZS-0010 "Role derivation".
 
 Shared cellar passwords are gone. The desk does not take a password.
-
-Static Next (`output: 'export'`) cannot `Set-Cookie`. The HttpOnly session cookie is issued by the **existing HashMerchant frost inbox** on `127.0.0.1:19091` after an ADR-036 wallet signature. Not the mail gateway. Not a second proxy.
 
 ```mermaid
 flowchart TB
   subgraph signin [Sign-in]
     Z[Zafu ZID ed25519]
-    B[Browser key + passkey PRF]
+    P[Passkey P-256 + PRF-sealed browser key]
+    A[Chain wallet ADR-036 secp256k1]
+    E[Email code or link]
   end
-  subgraph device [This tab]
-    SS["sessionStorage device facts — not role"]
-    WA[WebAuthn on this hostname]
+  subgraph backend [sezs-server]
+    S["/sezs/session/*"]
+    M["/sezs/auth/email/*"]
+    DB["SQLite WAL: challenges, passkeys, sessions, rate limits"]
+    R["event contract roles view (terp-bech32 only)"]
   end
-  subgraph pages [Pages]
-    T["/tickets"]
-    D["/desk"]
-    A["/admin"]
-    K["/keys"]
-  end
-  subgraph backend [Existing splash and store]
-    S["splash HTTP — /sezs/session and /sezs/auth/email"]
-    DB["self-hosted SQLite — hashed codes, binds, revoked sessions"]
-  end
-  Z -->|ZID challenge + ed25519| S
-  B --> WA
-  WA --> SS
-  E --> S
+  Z --> S
+  P --> S
+  A --> S
+  E --> M
   S --> DB
-  S -->|Set-Cookie HttpOnly SameSite=Strict| Cookie[sezs_splash]
-  SS --> T
-  SS --> D
-  A -->|GET /sezs/session/me credentials| S
-  K --> T
+  M --> DB
+  S --> R
+  S -->|Set-Cookie HttpOnly SameSite=Strict| C1[sezs_session]
+  M -->|Set-Cookie HttpOnly SameSite=Strict| C2[sezs_splash]
 ```
 
-```mermaid
-sequenceDiagram
-  actor Person
-  participant Tickets as /tickets
-  participant Splash as splash
-  participant Store as SQLite
+## Lifetimes and limits
 
-  alt Zafu ZID
-    Person->>Tickets: Log in with Zafu
-    Tickets->>Splash: POST /sezs/session/challenge
-    Splash-->>Tickets: origin-bound nonce
-    Tickets->>Tickets: @zafu/zid sign(challengeHex)
-    Tickets->>Splash: POST /sezs/session/verify
-    Splash-->>Tickets: Set-Cookie
-  else passkey + browser key
-    Person->>Tickets: passkey assertion, UV required
-    Note over Tickets: PRF unwraps the sealed browser key. Fail closed if PRF is missing.
-  else email
-    Person->>Tickets: request a code or open the link
-    Tickets->>Splash: POST /sezs/auth/email/request
-    Splash->>Store: hashed challenge
-    Person->>Tickets: verify OTP or landing ?email_code=
-    Tickets->>Splash: POST /sezs/auth/email/verify
-    Splash->>Store: burn challenge, write session
-    Splash-->>Tickets: Set-Cookie
-  end
+| Item | Value |
+| --- | --- |
+| Session challenge | 2 minutes, single-use |
+| Session | 12 hours |
+| Email code | 10 minutes, 5 attempts |
+| Email bind challenge | 2 minutes |
+| Rate-limit window | 15 minutes |
 
-  Person->>Tickets: GET /sezs/session/me
-  Splash-->>Tickets: role from bound identity, not from email alone
-```
+Full tables are in SEZS-0010 and SEZS-0012.
 
-Staff rights still come from a bound `ed25519/zid`, `p256/passkey`, or `terp-bech32`. Email alone stays guest. Nginx rate limits live in the single existing nginx include `apps/sezs/nginx/sezs-email-auth.inc`. Optional proof-of-work can precede `/request`.
+## Cookies
 
-## What is still not a server
+| | Session | Email |
+| --- | --- | --- |
+| Name | `SEZS_COOKIE_NAME`, default `sezs_session` | `sezs_splash` |
+| Path | `SEZS_COOKIE_PATH`, default `/` | `/` (ignores `SEZS_COOKIE_PATH`) |
+
+## Known gaps
 
 | Surface | Fact |
 | --- | --- |
-| Cookie | Issued after a verified ZID (or leftover ADR-36) signature, or a verified email challenge. Browser-key tabs have no ADR-36 here (the key stays sealed). Splash or email-auth down ⇒ role stays guest. |
-| Admin allowlist | `SEZS_ADMIN_CREDS` / `SEZS_USHER_CREDS` on the splash process. Unset ⇒ nobody is admin. `NEXT_PUBLIC_*` is not read. |
-| nginx | Email-auth include is opt-in in the single existing nginx. Do not add a second proxy. |
+| Staff roles | Only ADR-036 (`terp-bech32`) sessions can be coordinator or usher. A ZID or passkey user who is staff on chain still shows `guest`. |
+| Email availability | `src/auth/adapters/registry.ts` shows "Email sign-in is not available on this build." regardless of `SEZS_EMAIL_ENABLE`. |
+| Cookie path | Email ignores `SEZS_COOKIE_PATH`; names differ between session and email. |
+| Auth e2e in CI | `src/auth/e2e-node.mjs` and `e2e-http.mjs` are not in CI (`docs/CI.md` gap 6). |
+| nginx | Email-auth include `apps/sezs/nginx/sezs-email-auth.inc` is opt-in in the single existing nginx. Do not add a second proxy. |
 | CSP nonce | Not applied. Would need a body rewrite of Next scripts. |
 | Email unbind | Binding exists. Unbind and secondary-factor rotation are still open. |

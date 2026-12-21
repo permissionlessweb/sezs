@@ -5,7 +5,7 @@ Owners: SEZS contributors <noreply@permissionless.money>
 Status: Draft
 Category: Protocol / Interface
 Created: 2026-11-24
-Last-Updated: 2026-11-25
+Last-Updated: 2026-12-21
 License: Apache-2.0
 ```
 
@@ -76,18 +76,46 @@ current spends attest; changing them requires a compatibility window
 
 ### HTTP
 
+The `/sezs/frost/*` job routes are **retired**. `sezs-server` does not
+mount them:
+
 - `POST /sezs/frost/jobs`
 - `GET  /sezs/frost/jobs/{id}`
 - `POST /sezs/frost/jobs/{id}/share`
 - `POST /sezs/frost/jobs/{id}/broadcast`
+- `/sezs/frost/admin-set`
+
+They MUST answer 404. `crates/sezs-server/tests/session_parity.rs` and the
+`user-journeys` end-to-end suite assert that 404, and `docs/E2E-FLOWS.md`
+records the retirement. Earlier revisions listed these routes as live.
+
+Payroll HTTP used by the desk, mounted by `sezs-server`:
+
+- `GET  /sezs/payroll/state`
+- `POST /sezs/payroll/invites`
+- `POST /sezs/payroll/register`
+- `POST /sezs/payroll/amounts`
+- `POST /sezs/payroll/batches`
+- `POST /sezs/payroll/batches/frost`
+- `POST /sezs/payroll/batches/execute`
+
+Every payroll route takes its authority from the session cookie
+([SEZS-0010](sezs-0010-ticketing-process.md) "Role derivation"), never from
+a request header. Coordinator-level routes require `admin`,
+`coordinator`, or `frost_admin`.
+
+`POST /sezs/payroll/batches/frost` runs an **in-process, simulated**
+2-of-3 ceremony over the batch digest (no second frost-inbox bind, no child
+process). It is a local stand-in, not a ceremony among separate share
+holders. It stays until a real multi-signer path exists: the Zigner QR /
+FROST inbox flow for multi-admin approval (SZ-17, SZ-02) and the zafu
+`frostd` PCZT are planned and not built. Auction spends are in the same
+position ([SEZS-0007](sezs-0007-private-auction.md)): the auction book
+previews spends and returns `chain_unavailable`.
 
 Admin group-key rotation is a separate in-process flow
 (`rotate_frost_pubkey`, t-of-n of admin seats). It MUST NOT empty the
 current verifying key; the old key stays until the new one is applied.
-Payroll HTTP used by the desk (`/sezs/payroll/*`) MUST be kept or
-mapped: state, invites, register, amounts, batches, frost ceremony,
-execute.
-
 Default execute is fail-closed until a payout adapter is provided.
 Session-coordinator routes require an authenticated login session
 ([SEZS-0010](sezs-0010-ticketing-process.md)).
@@ -109,7 +137,7 @@ a second payroll FROST, keeps one inbox and one roster rule.
 
 - Source of truth: hash-market `onboard_authz` FROST module
 - Desk routes: [`crates/sezs-server`](https://github.com/permissionlessweb/sezs/tree/main/crates/sezs-server)
-  `/sezs/payroll/*` and `/sezs/frost/*`
+  `/sezs/payroll/*` (`/sezs/frost/*` is retired)
 - Ceremony helper: [`crates/sezs-frost-payroll`](https://github.com/permissionlessweb/sezs/tree/main/crates/sezs-frost-payroll)
 
 ## Open Issues
@@ -123,3 +151,8 @@ a second payroll FROST, keeps one inbox and one roster rule.
   restated here.
 - Whether the same FROST set is reused for gallery escrow
   ([SEZS-0006](sezs-0006-virtual-gallery.md)) is not decided.
+- The simulated in-process ceremony does not prove threshold custody.
+  The multi-admin Zigner QR / FROST inbox path and the frostd PCZT are not
+  built.
+- The admin spend-request inbox over auctions is modeled in
+  `docs/specs/quint/spend_request.qnt`; it is not the bid escrow.

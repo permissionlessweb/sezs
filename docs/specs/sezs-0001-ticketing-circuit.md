@@ -5,7 +5,7 @@ Owners: SEZS contributors <noreply@permissionless.money>
 Status: Draft
 Category: Circuit
 Created: 2026-11-24
-Last-Updated: 2026-11-25
+Last-Updated: 2026-12-21
 License: Apache-2.0
 ```
 
@@ -129,3 +129,16 @@ On-chain verification of a bundle against a published root is specified in
 - A public-chain fee and latency measurement for ushers has not been run.
 - Desktop prove-time measurements exist; physical-phone timings have not
   been published in this repository.
+- Post-quantum: Halo2 IPA on Pasta is not post-quantum. The hash-based
+  Ligerito/Flock ticket proof (`circuits/ligerito-tree`), the
+  Tachyon-style PCD tracks (`circuits/tachyon-pcd`,
+  `circuits/tachyon-pcd-blake3`), and the QMDB/JMT tree backends are
+  next-generation work. `feat/circuits-workspace` specifies a
+  Ligerito-only door (`circuits/docs/ligerito-only.md` on that branch).
+  Whether these get new SEZS numbers, and how guest consent moves from
+  RedPallas to Bonsai (`circuits/consent-bonsai`), is not decided. PQ
+  ticket flows outside the circuit (sealed envelopes, consent, account
+  authenticators) are summarized in
+  [SEZS-0010](sezs-0010-ticketing-process.md) "Post-quantum ticket flows".
+- The backend door route `POST /sezs/v2/door/consume` does not verify a
+  bundle from this circuit; see SEZS-0010 "Door admission".

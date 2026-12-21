@@ -5,7 +5,7 @@ Owners: SEZS contributors <noreply@permissionless.money>
 Status: Draft
 Category: Interface
 Created: 2026-11-24
-Last-Updated: 2026-11-25
+Last-Updated: 2026-12-21
 License: Apache-2.0
 ```
 
@@ -76,15 +76,66 @@ establishes a session. `logout` ends it.
 ### Adapter
 
 The adapter has one required method: send a message (from, to, subject,
-body). In development, the adapter MUST be a local file or in-memory
-sink with no network egress. Production plugs a single adapter behind
-the same interface. SMTP, IMAP, and vendor SDKs, if used, live only in
-that adapter.
+body). Production plugs a single adapter behind the same interface. SMTP,
+IMAP, and vendor SDKs, if used, live only in that adapter.
+
+The email routes are mounted in `sezs-server` only when
+`SEZS_EMAIL_ENABLE` is `1`, `true`, or `yes`; otherwise they answer 404.
+
+`SEZS_EMAIL_PROVIDER` selects the adapter (`crates/sezs-server/src/email/sink.rs`):
+
+| Provider | Behaviour |
+| --- | --- |
+| unset | `file` outside production; `none` in production (`SEZS_ENV` or `NODE_ENV` = `production`). |
+| `file` | Writes each message to the outbox directory (`SEZS_EMAIL_OUTBOX_DIR`, default `<state_dir>/email-outbox`, files mode 0600). Ignored in production. |
+| `smtp` | `SmtpSink` (lettre) sends to the MTA at `SEZS_EMAIL_SMTP_URL`: `smtp://host:port`, `smtp://host:port?tls=required`, or `smtps://host:port`, optional `user:pass@`. Plain SMTP is allowed only to a loopback MTA. A bad URL falls back to the unavailable adapter, and email sign-in then fails. |
+| other / `none` | Unavailable adapter; `request` fails with `delivery_unavailable`. |
+
+A delivery failure MUST NOT leave a usable challenge.
+
+Development and local end-to-end behaviour:
+
+- Unit tests and local dev use the file or memory sink, with no network
+  egress.
+- The no-mock local end-to-end environment (`feat/e2e-ephemeral-env`,
+  `docs/E2E-ENV.md`) runs `SEZS_EMAIL_PROVIDER=smtp` against real local
+  MTAs: the usher's MTA delivers to a guest MX, with per-guest
+  subdomains. This is a local SMTP hop, not a vendor service.
+
+Earlier revisions said the development adapter MUST be a file or memory
+sink with no network egress. That rule still holds for unit tests. For
+the local end-to-end environment, allowing SMTP to a loopback or
+environment-local MTA is the recorded default in the open question E5;
+confirming it is Austin's call (see Open Issues).
+
 
 ### Binding
 
 `bind-challenge` and `bind` attach a verified passkey or ZID to the
 email session, or refuse. They MUST NOT silently invent a binding.
+
+### Lifetimes and rate limits
+
+Implemented defaults (`crates/sezs-server/src/email/service.rs`):
+
+| Parameter | Value |
+| --- | --- |
+| One-time code / link lifetime | 10 minutes |
+| Bind challenge lifetime | 2 minutes |
+| Email session lifetime | 12 hours |
+| Rate-limit window | 15 minutes |
+| Resend cooldown per address | 30 seconds |
+| Code attempts per challenge | 5 |
+| `request` per address and origin | 3 per window |
+| `request` per IP | 30 per window |
+| `verify` per address and origin | 5 per window |
+| `verify` per IP | 60 per window |
+| `bind` per session | 5 per window |
+| Proof of work | `SEZS_EMAIL_POW_BITS` (default 0 = off); adaptive threshold default 0 = off; a PoW challenge lives 2 minutes and is single-use |
+
+Email requests require an allowed origin and a non-empty `x-sezs-csrf`
+header. Unlike the Session process, the email process does not accept
+`x-sezs-frost` as the CSRF header. The code is 6 digits.
 
 ### Rate limits and store
 
@@ -92,6 +143,36 @@ The store MAY be the same SQLite WAL as Session
 ([SEZS-0010](sezs-0010-ticketing-process.md)). Rate limits MUST cover
 request and verify. Persisted challenge files, if any, MUST be created
 with restrictive permissions.
+
+### Sessions, cookies, and roles
+
+An email session is a separate session object from the Session process.
+`GET /sezs/auth/email/session` returns `kind: "email"` and always
+`role: "guest"`, `live: false`. Binding a passkey (`p256/passkey`) or ZID
+(`ed25519/zid`) records the binding but does not grant a staff role,
+because roles come only from a `terp-bech32` address
+([SEZS-0010](sezs-0010-ticketing-process.md) "Role derivation").
+
+The email cookie differs from the session cookie:
+
+| | Session process | Email process |
+| --- | --- | --- |
+| Cookie name | `SEZS_COOKIE_NAME`, default `sezs_session` | fixed `sezs_splash` |
+| `Path` | `SEZS_COOKIE_PATH`, default `/` | fixed `/` |
+| `Secure` | when origin is `https://`, or `SEZS_COOKIE_SECURE` | when origin is `https://` |
+| Signing secret | `SEZS_SESSION_SECRET` | `SEZS_EMAIL_SESSION_SECRET` (required in production) |
+
+Because the names differ, an email sign-in and a ZID/passkey/ADR-036
+sign-in set different cookies. Because the email `Path` ignores
+`SEZS_COOKIE_PATH`, a deployment served under a base path (for example
+`/alpha/sezs`) with `SEZS_COOKIE_PATH` set gets session and email cookies
+on different paths. Logout of one does not clear the other.
+
+Invariant (target): every sign-in method on one deployment MUST set and
+clear its cookie with the same `Path`, and the relationship between the
+email cookie and the session cookie (same cookie or separate) MUST be
+specified. Aligning them is a code fix, not done here.
+
 
 ## Rationale
 
@@ -111,3 +192,23 @@ decision and makes the process testable with a memory sink.
   surfaces, follows the standing rule that email stays hidden on the
   alpha. The default product surface does not expose it; the process
   MAY mount `/sezs/auth/email/*` when email sign-in is explicitly enabled.
+- SMTP in the local end-to-end environment versus the no-network dev rule
+  (E5) needs confirmation.
+- Cookie name and `Path` alignment between email and session (above).
+- Email unbind and secondary-factor rotation are not implemented.
+
+### Stability fixes needed (code and CI)
+
+These are recorded for implementers. None is fixed by this document.
+
+1. Make the email cookie honour `SEZS_COOKIE_PATH` and decide whether it
+   shares the session cookie name (`crates/sezs-server/src/email/service.rs`).
+2. Wire the auth end-to-end tests `apps/sezs/src/auth/e2e-node.mjs` and
+   `e2e-http.mjs` (`pnpm test:auth`) into CI. They need the front end on
+   `:3051` and are not in CI (`docs/CI.md` gap 6).
+3. The email adapter entry in `apps/sezs/src/auth/adapters/registry.ts`
+   shows the status "Email sign-in is not available on this build." even
+   though the server mounts email when `SEZS_EMAIL_ENABLE` is set. The
+   status SHOULD reflect server availability.
+4. `apps/sezs/src/auth/ARCHITECTURE.md` described a removed runtime; it is
+   rewritten in this revision to match the server.
