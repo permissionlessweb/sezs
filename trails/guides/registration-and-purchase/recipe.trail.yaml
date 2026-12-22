@@ -3,10 +3,10 @@
 # functional replay, visual-model critique at the named checkpoints, and the
 # recorded walkthrough + timestamped transcript.
 #
-# SEZs annotations live ONLY under config.metadata.sezs (Trailblaze never reads
-# metadata at runtime, and a step's keys are reserved schema). Step ids are
-# positional: metadata.sezs.steps[i] annotates trail[i], and each id matches
-# docs/guides/narration/registration-and-purchase.yaml.
+# SEZs annotations use flat string-only config.metadata keys (sezs.*) so both
+# older Trailblaze string-map pins and newer pins accept the file unchanged.
+# Step indices are positional: sezs.step.<i>.* annotates trail[i], and each id
+# matches docs/guides/narration/registration-and-purchase.yaml.
 #
 #   just guide-visual-qa GUIDE=registration-and-purchase
 #
@@ -19,30 +19,33 @@ config:
   description: Registration and ticket purchase
   tags: [guide, sezs, visual-qa]
   metadata:
-    sezs:
-      guide: registration-and-purchase
-      viewports: desktop,mobile
-      steps:
-        - id: purchase-02
-          critique: tickets
-        - id: purchase-03
-        - id: purchase-04
-          critique: checkout-modal
-        - id: purchase-05
-          requires: splash
-          critique: invoice
-        - id: purchase-06
-          requires: splash
-        - id: purchase-07
-          requires: splash
-          critique: paid
-        - id: purchase-08
-          critique: ticket-card
-        - id: purchase-09
-          requires: register-key
-        - id: purchase-10
-          requires: register-key,payout-addresses
-          critique: register
+    sezs.guide: registration-and-purchase
+    sezs.viewports: desktop,mobile
+    sezs.step.0.id: purchase-02
+    sezs.step.0.critique: tickets
+    sezs.step.0.focus: checkout-payment
+    sezs.step.1.id: purchase-03
+    sezs.step.2.id: purchase-04
+    sezs.step.2.critique: checkout-modal
+    sezs.step.2.focus: checkout-payment
+    sezs.step.3.id: purchase-05
+    sezs.step.3.requires: splash
+    sezs.step.3.critique: invoice
+    sezs.step.3.focus: checkout-payment
+    sezs.step.4.id: purchase-06
+    sezs.step.4.requires: splash
+    sezs.step.5.id: purchase-07
+    sezs.step.5.requires: splash
+    sezs.step.5.critique: paid
+    sezs.step.5.focus: checkout-payment
+    sezs.step.6.id: purchase-08
+    sezs.step.6.critique: ticket-card
+    sezs.step.6.focus: checkout-payment
+    sezs.step.7.id: purchase-09
+    sezs.step.7.requires: register-key
+    sezs.step.8.id: purchase-10
+    sezs.step.8.requires: register-key,payout-addresses
+    sezs.step.8.critique: register
 
 trail:
   - step: Open Tickets and look at the event and the ticket tiers.

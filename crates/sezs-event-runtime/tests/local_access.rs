@@ -130,3 +130,54 @@ fn identity_file_is_owner_read_write_and_the_node_id_is_stable() {
     let bytes = std::fs::read(&path).unwrap();
     assert_eq!(bytes.len(), 32);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn bitchat_virtual_ble_sim_runs_real_noise_xx_handshake_and_private_commands() {
+    let identity = NodeIdentity::generate();
+    let server = spawn_runtime(RuntimeConfig::loopback(0, identity))
+        .await
+        .expect("bind");
+    let base = format!("http://{}", server.local);
+    let client = reqwest::Client::new();
+
+    let status = client
+        .get(format!("{base}/v1/bitchat/sim/status"))
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+    assert_eq!(status["ok"], true);
+    assert_eq!(status["capability"], "bitchat_ble_sim");
+    assert_eq!(status["messageCount"], 0);
+
+    // Private command over virtual Noise XX DM succeeds (would be refused on PublicMesh).
+    let dm = client
+        .post(format!("{base}/v1/bitchat/sim/dm"))
+        .json(&serde_json::json!({
+            "peerAlias": "guest-alice",
+            "text": "ticket buy sezs-night"
+        }))
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+    assert_eq!(dm["ok"], true, "{dm}");
+    assert_eq!(dm["privacy"], "NoiseXxDm");
+    assert_eq!(dm["transport"], "BitchatBle");
+    assert!(dm["packetBytes"].as_u64().unwrap_or(0) >= 256);
+
+    let after = client
+        .get(format!("{base}/v1/bitchat/sim/status"))
+        .send()
+        .await
+        .unwrap()
+        .json::<serde_json::Value>()
+        .await
+        .unwrap();
+    assert_eq!(after["messageCount"], 1);
+    assert_eq!(after["peers"].as_array().map(|a| a.len()), Some(1));
+}

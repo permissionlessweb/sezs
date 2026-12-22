@@ -122,6 +122,9 @@ def capabilities(backend: str) -> set[str]:
         caps.add("email")
     if os.environ.get("SEZS_TRAIL_EMAIL_CODE"):
         caps.add("email-code")
+    runtime_url = os.environ.get("SEZS_EVENT_RUNTIME", "http://127.0.0.1:3062").rstrip("/")
+    if http_ok(f"{runtime_url}/v1/bitchat/sim/status"):
+        caps.add("bitchat_ble_sim")
     for name, cap in (
         ("SEZS_TRAIL_TICKET_URI", "ticket-uri"),
         ("SEZS_TRAIL_REGISTER_KEY", "register-key"),

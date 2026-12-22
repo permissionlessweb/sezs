@@ -1,5 +1,5 @@
-# Unified Trailblaze trail for the email sign-in guide (see
-# registration-and-purchase/recipe.trail.yaml for the annotation rules).
+# Unified Trailblaze trail for the email sign-in guide (flat config.metadata
+# sezs.* keys for compatibility with strict string-map Trailblaze pins).
 #
 # Reading the one-time code needs the dev mailbox: set SEZS_TRAIL_EMAIL and
 # SEZS_TRAIL_EMAIL_CODE. Without them the dependent steps are explicit skips.
@@ -12,21 +12,19 @@ config:
   description: Sign in with email
   tags: [guide, sezs, visual-qa]
   metadata:
-    sezs:
-      guide: email-sign-in
-      viewports: desktop,mobile
-      steps:
-        - id: email-02
-          critique: keys
-        - id: email-03
-          requires: email
-          critique: email-form
-        - id: email-04
-          requires: email
-          critique: code-form
-        - id: email-05
-          requires: email,email-code
-          critique: signed-in
+    sezs.guide: email-sign-in
+    sezs.viewports: desktop,mobile
+    sezs.step.0.id: email-02
+    sezs.step.0.critique: keys
+    sezs.step.1.id: email-03
+    sezs.step.1.requires: email
+    sezs.step.1.critique: email-form
+    sezs.step.2.id: email-04
+    sezs.step.2.requires: email
+    sezs.step.2.critique: code-form
+    sezs.step.3.id: email-05
+    sezs.step.3.requires: email,email-code
+    sezs.step.3.critique: signed-in
 
 trail:
   - step: Open the keys page and find the email sign-in option.
