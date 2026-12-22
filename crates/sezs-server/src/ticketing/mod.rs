@@ -1,4 +1,5 @@
 pub mod door;
+pub mod egress;
 pub mod events;
 pub mod leaves;
 pub mod lifecycle;

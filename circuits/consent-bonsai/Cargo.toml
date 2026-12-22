@@ -1,6 +1,6 @@
 [package]
 name = "sezs-circuit-consent-bonsai"
-description = "Event-key guest consent for both circuit tracks: pure Bonsai (ZPQ-SHA2-160), regular key, stateless verify. The spend secret is not a seed. The CosmWasm host function is a different instance."
+description = "Event-key guest consent and the usher egress frame. from_seeds signs any three 20-byte seeds. The CosmWasm host function is a different instance."
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

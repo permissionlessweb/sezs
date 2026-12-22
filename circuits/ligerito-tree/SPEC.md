@@ -47,8 +47,8 @@ Rows: `4 + D` BLAKE3 and `D` swap rows (14 + 10 at depth 10). The BLAKE3 and swa
 
 ## 3. Privacy and soundness notes
 
-- **The leaf index is private.** The swap reads a private bit word, so the circuit shape is identical for every leaf
-  (test `shape_does_not_depend_on_index_or_secret`). The headstash claim wires the index into the shape and publishes it; that
+- **The leaf index is not a public input.** The swap reads a private bit word, so the circuit shape is identical for every leaf
+  (test `shape_does_not_depend_on_index_or_secret`). That test is not a simulator. The headstash claim wires the index into the shape and publishes it; that
   would break SEZS-0001's unlinkability, so we do not copy it.
 - `sku` is private but bound inside `C`; a wrong `sku` cannot open the root (test `wrong_sku_cannot_open_the_root`).
 - Flags double as domain separation for the leaf, the nullifier, the key binding, and consent. They reuse BLAKE3 flag bit
@@ -79,3 +79,11 @@ Rows: `4 + D` BLAKE3 and `D` swap rows (14 + 10 at depth 10). The BLAKE3 and swa
 
 1. Node hash is QMDB's level-keyed BLAKE3 (flags 27). Leaves stay our `C`. No QMDB fork.
 2. 116–124 KB proofs are acceptable on chain, and verifier gas is part of the work.
+
+## 7. Session chain (2026-12-08 13:49)
+
+This crate is the ticket relation for the session-chain demo. Ragu and Halo2 stay in the repo and are not this path. The design is `circuits/docs/ligerito-only.md`. The VM is not changed in this commit.
+
+Veil (`rotkonetworks/ligerito`, `ligerito-veil`) signs a 256-bit prefix. The upstream file claims `real_view` equals `sim_view` for two secrets. That test was not run here. It is not a simulator for this Flock witness. Veil does not check `C`, `N`, `ck`, or the path. A veil signature on the public words is not a membership proof. `Udr128`, `FastUdr128`, and `Slim128` are one signature. That signature is not the membership show. A second opening of the same secret is what a failed door still needs. `Multi4Udr128` stops at four because `4 * 123 = 492` stays within `k = 510`.
+
+The host that would replace the 178082816-byte upload is specified and not built: capability `ligerito_ticket`, no key argument. It does not call `bonsai_verify` and it does not see the 40-byte event key. The contract still has to require the key stored at print. Chain gas is unmeasured. Laptop numbers stay in `circuits/docs/bench-results.md`. No phone was run.
