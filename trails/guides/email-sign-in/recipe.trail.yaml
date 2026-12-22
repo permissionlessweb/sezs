@@ -1,0 +1,66 @@
+# Unified Trailblaze trail for the email sign-in guide (see
+# registration-and-purchase/recipe.trail.yaml for the annotation rules).
+#
+# Reading the one-time code needs the dev mailbox: set SEZS_TRAIL_EMAIL and
+# SEZS_TRAIL_EMAIL_CODE. Without them the dependent steps are explicit skips.
+#
+#   SEZS_TRAIL_EMAIL=guest@example.test SEZS_TRAIL_EMAIL_CODE=123456 \
+#     just guide-visual-qa GUIDE=email-sign-in
+config:
+  id: sezs/guides/email-sign-in
+  target: sezs
+  description: Sign in with email
+  tags: [guide, sezs, visual-qa]
+  metadata:
+    sezs:
+      guide: email-sign-in
+      viewports: desktop,mobile
+      steps:
+        - id: email-02
+          critique: keys
+        - id: email-03
+          requires: email
+          critique: email-form
+        - id: email-04
+          requires: email
+          critique: code-form
+        - id: email-05
+          requires: email,email-code
+          critique: signed-in
+
+trail:
+  - step: Open the keys page and find the email sign-in option.
+    recording:
+      web:
+        - web_navigate:
+            url: /keys
+        - web_verifyElementVisible:
+            ref: "css=[data-sezs='signin-email']"
+
+  - step: Choose sign in with email.
+    recording:
+      web:
+        - web_click:
+            ref: "css=[data-sezs='signin-email']"
+        - web_verifyElementVisible:
+            ref: "css=[data-sezs='email-signin-email']"
+
+  - step: Enter the email address and ask for a one-time code.
+    recording:
+      web:
+        - web_type:
+            ref: "css=[data-sezs='email-signin-email']"
+            text: "{{env.SEZS_TRAIL_EMAIL}}"
+        - web_click:
+            ref: "css=[data-sezs='email-signin-submit']"
+        - web_verifyElementVisible:
+            ref: "css=[data-sezs='email-signin-code']"
+
+  - step: Enter the one-time code and finish signing in.
+    recording:
+      web:
+        - web_type:
+            ref: "css=[data-sezs='email-signin-code']"
+            text: "{{env.SEZS_TRAIL_EMAIL_CODE}}"
+        - web_click:
+            ref: "css=[data-sezs='email-signin-submit']"

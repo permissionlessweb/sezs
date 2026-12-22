@@ -1,0 +1,149 @@
+# Unified Trailblaze trail (Block, config: + trail:, web recordings under
+# recording.web) for the guest purchase guide. One recipe, three outputs:
+# functional replay, visual-model critique at the named checkpoints, and the
+# recorded walkthrough + timestamped transcript.
+#
+# SEZs annotations live ONLY under config.metadata.sezs (Trailblaze never reads
+# metadata at runtime, and a step's keys are reserved schema). Step ids are
+# positional: metadata.sezs.steps[i] annotates trail[i], and each id matches
+# docs/guides/narration/registration-and-purchase.yaml.
+#
+#   just guide-visual-qa GUIDE=registration-and-purchase
+#
+# Recordings use Trailblaze's Playwright web tools plus two SEZs tools
+# (sezs_pay, sezs_scrollTo) that only the SEZs CDP runner implements; a bare
+# `trailblaze run` replays the standard web tools and stops loudly on those.
+config:
+  id: sezs/guides/registration-and-purchase
+  target: sezs
+  description: Registration and ticket purchase
+  tags: [guide, sezs, visual-qa]
+  metadata:
+    sezs:
+      guide: registration-and-purchase
+      viewports: desktop,mobile
+      steps:
+        - id: purchase-02
+          critique: tickets
+        - id: purchase-03
+        - id: purchase-04
+          critique: checkout-modal
+        - id: purchase-05
+          requires: splash
+          critique: invoice
+        - id: purchase-06
+          requires: splash
+        - id: purchase-07
+          requires: splash
+          critique: paid
+        - id: purchase-08
+          critique: ticket-card
+        - id: purchase-09
+          requires: register-key
+        - id: purchase-10
+          requires: register-key,payout-addresses
+          critique: register
+
+trail:
+  - step: Open Tickets and look at the event and the ticket tiers.
+    recording:
+      web:
+        - web_navigate:
+            url: /tickets
+        - web_verifyElementVisible:
+            ref: "css=[data-sezs='tickets-rail-zec']"
+        - web_verifyValue:
+            ref: body
+            expected: Choose a payment method
+
+  - step: Choose the shielded ZEC rail and set the quantity to one.
+    recording:
+      web:
+        - web_click:
+            ref: "css=[data-sezs='tickets-rail-zec']"
+        - web_verifyElementVisible:
+            ref: "css=#ticket-qty"
+        - web_type:
+            ref: "css=#ticket-qty"
+            text: "1"
+
+  - step: Open checkout.
+    recording:
+      web:
+        - web_click:
+            ref: "css=[data-sezs='checkout-open']"
+        - web_verifyElementVisible:
+            ref: "css=[data-checkout-modal='open']"
+
+  - step: Start checkout and wait for the payment invoice.
+    recording:
+      web:
+        - web_click:
+            ref: "css=[data-sezs='checkout-start']"
+        - web_verifyElementVisible:
+            ref: "css=[data-pay-panel]"
+        - sezs_scrollTo:
+            target: top
+
+  - step: Show the payment details, including the memo that carries the commitment.
+    recording:
+      web:
+        - web_click:
+            ref: "css=[data-sezs='pay-details-toggle']"
+        - web_verifyElementVisible:
+            ref: "css=[data-pay-field='memo']"
+        - sezs_scrollTo:
+            target: "css=[data-pay-field='memo']"
+
+  - step: Pay the invoice and wait until the payment is on the guest list.
+    recording:
+      web:
+        - sezs_pay:
+            rail: zec
+        - web_click:
+            ref: "css=[data-sezs='checkout-poll']"
+        - web_verifyValue:
+            ref: body
+            expected: Payment is on the guest list
+        - sezs_scrollTo:
+            target: top
+
+  - step: Open the ticket and reveal its door QR.
+    recording:
+      web:
+        - web_navigate:
+            url: /ticket
+        - web_verifyElementVisible:
+            ref: "css=[data-sezs='ticket-card']"
+        - web_click:
+            ref: "css=[data-sezs='ticket-card']"
+        - web_verifyElementVisible:
+            ref: "css=[data-sezs='ticket-reveal']"
+        - web_click:
+            ref: "css=[data-sezs='ticket-reveal']"
+
+  - step: As an artist or vendor, enter the registration key and a display name.
+    recording:
+      web:
+        - web_navigate:
+            url: /register
+        - web_verifyElementVisible:
+            ref: "css=[data-sezs='register-key']"
+        - web_type:
+            ref: "css=[data-sezs='register-key']"
+            text: "{{env.SEZS_TRAIL_REGISTER_KEY}}"
+        - web_type:
+            ref: "css=[data-sezs='register-name']"
+            text: Artist vendor
+
+  - step: Enter the payout addresses and submit the registration.
+    recording:
+      web:
+        - web_type:
+            ref: "css=[data-sezs='register-zec']"
+            text: "{{env.SEZS_TRAIL_PAYOUT_ZEC}}"
+        - web_type:
+            ref: "css=[data-sezs='register-um']"
+            text: "{{env.SEZS_TRAIL_PAYOUT_UM}}"
+        - web_click:
+            ref: "css=[data-sezs='register-submit']"

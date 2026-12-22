@@ -501,6 +501,16 @@ guide-video *args:
 guide-trail *args:
     python3 "{{root}}/scripts/guides/trail-capture.py" {{args}}
 
+# One unified Trailblaze recipe (trails/guides/<id>/recipe.trail.yaml) ->
+# functional replay + visual-model critique + recorded walkthrough/transcript.
+#   just guide-visual-qa --guide registration-and-purchase --video
+guide-visual-qa *args:
+    node "{{root}}/scripts/guides/trailblaze-qa.ts" {{args}}
+
+# Unit tests for the Trailblaze visual QA bridge (recipe, verdicts, transcript).
+guide-visual-qa-test:
+    bun test "{{root}}/scripts/guides/trailblaze-qa.test.ts"
+
 # Loopback session (Terp + optional Zakura/Zcash regtest + Penumbra). Reuses
 # scripts/env/sezs_session_env.sh; loopback only, never a public endpoint.
 guide-session action="status":
