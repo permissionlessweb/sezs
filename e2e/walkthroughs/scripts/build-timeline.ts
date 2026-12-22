@@ -166,7 +166,6 @@ function durationFrames(role: NarrationStep["role"], speech: number): number {
 }
 
 const FEATURE_PILLS: Record<string, string[]> = {
-  install: ["Zafu", "Phone wallet", "Keys", "Sign in"],
   "usher-check-in": ["Guest ticket", "Door camera", "Authorize", "Admit"],
 };
 

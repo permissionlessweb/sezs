@@ -275,7 +275,7 @@ steps:
   producer_note: null
 - id: purchase-06
   status: complete
-  narration_ste: Open the request in Zafu, or scan it with Zashi or Ywallet. Confirm the payment in that
+  narration_ste: Open the request in Zafu, or scan it with Zodl or Zkool. Confirm the payment in that
     wallet.
   on_screen_action: Open in Zafu, or scan the ZIP-321 request
   trail_step: trails/registration-and-purchase.trail.yaml#purchase-06
@@ -308,7 +308,7 @@ steps:
     capture_checklist: *id003
   - id: purchase-06-wallet
     type: mobile-wallet-capture
-    source_app: zafu-or-zashi-or-ywallet
+    source_app: zafu-or-zodl-or-zkool
     source_device: phone-or-extension
     duration_seconds: 8
     path: docs/guides/shots/registration-and-purchase/purchase-06-wallet.png

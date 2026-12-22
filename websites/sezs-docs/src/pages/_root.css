@@ -379,19 +379,37 @@ article[data-v-content] > h2 {
   font-size: 0.8rem;
 }
 
-/* Standalone video: centered and never wider than the reading column. */
+/* Standalone video: one centered box for the poster and the playing film.
+   Width and height attributes set the ratio; these limits keep that box in
+   the column and inside the viewport. */
 .sezs-guide-media {
   display: flex;
   justify-content: center;
+  width: 100%;
   max-width: 60rem;
   margin: 1.5rem auto;
 }
 
 .sezs-guide-media video {
   display: block;
-  width: 100%;
+  width: auto;
+  height: auto;
+  min-width: 0;
+  max-width: min(100%, 60rem);
+  max-height: min(80vh, 40rem);
+  object-fit: contain;
   margin-inline: auto;
   border-radius: 16px;
+  background: #07070a;
+}
+
+.sezs-guide-media video[data-orientation="portrait"] {
+  aspect-ratio: 9 / 16;
+  max-width: min(100%, 22rem);
+}
+
+.sezs-guide-media video[data-orientation="landscape"] {
+  aspect-ratio: 16 / 9;
 }
 
 .sezs-guide-nav {

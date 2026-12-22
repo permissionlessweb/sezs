@@ -8,6 +8,8 @@ import shutil
 import sys
 from pathlib import Path
 
+from guide_order import walkthrough_order_ids
+
 ROOT = Path(__file__).resolve().parents[1]
 STUDIO = ROOT / "docs/guides/studio"
 HTML = STUDIO / "index.html"
@@ -27,19 +29,7 @@ SECRETISH = re.compile(
 )
 BANNED_COPY = re.compile(r"lab payments|lab terp1|mock receipt|mock-receipt", re.I)
 
-REQUIRED_GUIDES = {
-    "install",
-    "onramp-zec",
-    "onramp-zec-coinbase",
-    "onramp-zec-gemini",
-    "onramp-zec-peer",
-    "registration-and-purchase",
-    "ticket-transfer",
-    "payout-wallet",
-    "usher-check-in",
-    "usher-zirc-chat",
-    "admin-multisig-payments",
-}
+REQUIRED_GUIDES = set(walkthrough_order_ids())
 
 
 def fail(msg: str) -> None:

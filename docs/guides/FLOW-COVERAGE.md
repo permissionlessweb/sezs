@@ -11,7 +11,7 @@ Legend: **T** transcript (YAML + rendered md) · **A** narration audio
 
 | Flow | Guide | T | A | S | V | E2E | Gaps |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Install + sign in (wallet, passkey/ZID) | `install` | ok | ok | gap | gap | unit + `user-journeys` (server) | no browser-driven sign-in; no stills |
+| Install + sign in (wallet, passkey/ZID) | written page `/guides/general/installing-a-wallet` | — | — | — | — | unit + `user-journeys` (server) | no filmed page |
 | Guest buys a ticket (invoice → pay → leaf → QR) | `registration-and-purchase` | ok | ok | ok | partial | `user-journeys`, `ticketing_parity` | stills for 2 guides only; no scripted click-through; video is per-route, not per-action |
 | Ticket transfer (sealed copy) | `ticket-transfer` | ok | ok | gap | gap | unit (`xeddsa`, `zafu-cipher`) | no e2e transfer; no stills |
 | Door check-in (usher consume, P1) | `usher-check-in` | ok | ok | ok | partial | `user-journeys` (usher leg), `p1_*` | usher leg skips without a chain + contract; video covers 3 steps |
@@ -51,7 +51,6 @@ from the app source, or a capability name is misspelled.
 | `usher-check-in` | 7 | buys a real ticket, reveals its QR, and runs the whole door with `--staff` | none in the lab path; production needs Zafu for the consume signature |
 | `cancel-and-refund` | 4 | buys a ticket, opens refund terms, confirms, reads 80/20 result | invoice needs `SEZS_SPLASH=1` |
 | `email-sign-in` | 4 | /keys → Email → email field → request a code | verify needs the dev outbox code (`email-code`) |
-| `install` | 2 | /keys sign-in surface | Zafu adapter needs `zafu` |
 | `ticket-transfer` | 3 | ticket detail and transfer form | seal step is not reachable on `/ticket` |
 | `payout-wallet` | 3 | /admin, /register form | `usher`; submit needs `payout-addresses` |
 | `admin-multisig-payments` | 4 | /admin tabs and batch form | `usher`; propose needs `chain,contract` |

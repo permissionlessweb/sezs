@@ -185,16 +185,16 @@ Each guide below lists audience, prerequisites, steps, surfaces, wallet variants
 
 Shared prerequisites for local operator recordings: a loopback session (`docs/WALKTHROUGH.md`), the app and docs reachable on 127.0.0.1, and a cw-orch-seeded event whose EventView is healthy. Guests following public guides need only the public site, a wallet from the wallets guide, and a ticket or invitation as the specific guide requires.
 
-### 2.1 Initial installations
+### 2.1 Install a wallet
 
 - **Audience.** A guest or worker setting up devices before the night.
 - **Prerequisites.** A phone or browser that can install Zafu. No ticket yet. Passkeys need `http://localhost` or HTTPS, not an IP in the address bar.
-- **Steps.** Install Zafu first (ZIP-321 ZEC; Penumbra dest + memo; site-scoped ZID login; usher authorize). Optional: a ZIP-321 wallet they already use (Zashi, Ywallet) for paying an invoice if they are not using Zafu for ZEC. Confirm the wallet is on the network the event names, not a random mainnet send. Keplr is not a sign-in option and is not required.
+- **Steps.** Install Zafu first (ZIP-321 ZEC; Penumbra dest + memo; site-scoped ZID login; usher authorize). Optional: a ZIP-321 wallet they already use (Zodl, Zkool) for paying an invoice if they are not using Zafu for ZEC. Confirm the wallet is on the network the event names, not a random mainnet send. Keplr is not a sign-in option and is not required.
 - **Surfaces.** Docs: `/guides/general/installing-a-wallet`, `/guides/general/wallets`. The app itself has no installer. In-app sign-in is on `/keys` (`SignInPanel`): Zafu, Zafu passkey, or this browser. Email appears in the modal but is not served on this branch (runtime is on `sezs/email-auth-runtime`).
-- **Wallet variants.** Zafu (preferred for ZEC, ZID login, and usher authorize). Zashi or Ywallet (pay a ZIP-321 invoice only). Passkey-plus-browser-key is site sign-in, not a wallet install.
+- **Wallet variants.** Zafu (preferred for ZEC, ZID login, and usher authorize). Zodl or Zkool (pay a ZIP-321 invoice only). Passkey-plus-browser-key is site sign-in, not a wallet install.
 - **Acceptance.** The reader can open a ZEC receiving or payment path in Zafu, and can sign in with Zafu or a passkey, without pasting a recovery phrase into the SEZS site.
 
-Existing docs already cover this; the engine should record *install* only as short wallet-app clips, then cut back to the event site.
+The public page is `/guides/general/installing-a-wallet` (the same roles are on `/wallets/install`). There is no filmed page for installation.
 
 ### 2.2 Onramp ZEC
 
@@ -202,7 +202,7 @@ Existing docs already cover this; the engine should record *install* only as sho
 - **Prerequisites.** A wallet they control (guide 2.1).
 - **Steps.** Follow the public “Buy ZEC for the first time” guide: choose a common onramp, then move funds into a wallet they control. Do not buy from a page that asks for a ticket secret. The event site does not sell ZEC.
 - **Surfaces.** Docs: `/guides/general/purchasing-zec`. Third-party onramps and the wallet app. No first-party `/onramp` route in the app today.
-- **Wallet variants.** Destination should be Zafu or another wallet the guest controls (Zashi, Ywallet). The onramp itself is outside Trailblaze's SEZS web target.
+- **Wallet variants.** Destination should be Zafu or another wallet the guest controls (Zodl, Zkool). The onramp itself is outside Trailblaze's SEZS web target.
 - **Acceptance.** The guest can show a ZEC balance in a wallet they hold, ready to pay an invoice. The guide never treats an exchange screenshot as a ticket.
 
 Gap: onramp UIs change often and are third-party. Recordings should be short, dated, and easy to retire; the durable part is “move ZEC to a wallet you control, then come back to `/tickets`.”
@@ -215,7 +215,7 @@ Gap: onramp UIs change often and are third-party. Recordings should be short, da
 - **Prerequisites.** Guide 2.1, enough ZEC or UM for the published price, the event site.
 - **Steps.** Open `/tickets`. Choose a payment method shown for a published tier (today the catalog rails include shielded ZEC and shielded Penumbra). Open checkout, pay the ZIP-321 invoice (ZEC) or the dest+memo (Penumbra) from the wallet. Wait until the site shows the ticket as paid. Save or print the compact ticket from `/ticket`. A receipt or a booking is not admission.
 - **Surfaces.** `/tickets` (`CheckoutPanel`), `/ticket` (`TicketVault` for backups). Docs: `/guides/general/purchasing-a-ticket`.
-- **Wallet variants.** Zafu for ZIP-321 and Penumbra memo. Zashi or Ywallet for the ZEC invoice URI. Keplr is not the ZEC payer.
+- **Wallet variants.** Zafu for ZIP-321 and Penumbra memo. Zodl or Zkool for the ZEC invoice URI. Keplr is not the ZEC payer.
 - **Acceptance.** EventView still lists the tier; the guest has a `sezs3` (or accepted older) ticket QR; the payment memo binds to the commitment, not to a name on a door list.
 
 Gap: `/register` is the *artist/vendor payout* form (guide 2.5), not guest account registration. Sign-in on this branch is Zafu ZID or a passkey plus a sealed browser key (`/keys`, `SignInPanel`) and is not a ticket. Email sign-in is not served until `sezs/email-auth-runtime` merges. Guides must not conflate these.
@@ -237,7 +237,7 @@ Gap: there is no standalone `/transfer` route. The flow lives inside the vault p
 - **Prerequisites.** A one-time registration commitment key from a coordinator (issued on `/admin` participants). A ZEC and/or UM address they control. The key is not a spending key and is not a ticket secret.
 - **Steps.** Open `/register` (or the link they were given). Enter the one-time key. Submit the payout addresses the organizers asked for (shielded or unified ZEC, `penumbra1…` UM). If Zafu is connected, the form can fill and randomize diversified addresses, or scan a Zigner QR. Confirm the characters before submit. To change an address later, ask for a new key and submit again.
 - **Surfaces.** `/register`. Coordinator side: `/admin` participants tab (`ParticipantsPanel`). Docs: `/guides/artists/submitting-wallet-addresses`.
-- **Wallet variants.** Zafu (fill/randomize/Zigner). Manual paste from Zashi, Ywallet, or pcli. Keplr is not the payout address.
+- **Wallet variants.** Zafu (fill/randomize/Zigner). Manual paste from Zodl, Zkool, or pcli. Keplr is not the payout address.
 - **Acceptance.** The coordinator sees the commitment (not the key) on the participants list. A later payout batch can be proposed to those addresses. Ushers cannot open payroll or the participants list (`roles.mjs`).
 
 ### 2.6 Usher: check in an attendee
@@ -271,7 +271,7 @@ Gaps: there is no first-class usher-only chat route; workers have to enter throu
 - **DAO, what exists today.** `make deploy-local` can instantiate `dao_dao_core` (and related modules) next to the event. There is **no** in-app DAO proposal or treasury UI. `ClientProviders.tsx` documents that `@dao-dao/stateful` is not imported because it OOMs the Next compile. A DAO-signed payment guide cannot be recorded as a first-party trail until that surface exists (or a clearly linked external DAO UI is adopted).
 - **Steps (FROST, recordable now).** Open `/admin`, participants tab. Confirm the batch amounts against the registered addresses. Propose the batch. Collect FROST approvals through the bouncer (do not export shares). Execute. Confirm txids in the payroll UI, not by dumping session files.
 - **Surfaces.** `/admin`, bouncer `:3055`. `/desk` is a separate artist desk, not the FROST batch signer.
-- **Wallet variants.** FROST shares live in the admin set / bouncer — not in Keplr or Zashi. Zafu is not the payroll signer.
+- **Wallet variants.** FROST shares live in the admin set / bouncer — not in Keplr or Zodl. Zafu is not the payroll signer.
 - **Acceptance.** A batch with a valid aggregate signature executes; ushers cannot open this panel; no share or `sezsreg_` key appears in a recording.
 
 ---
@@ -305,12 +305,12 @@ Keep the natural-language `-s` text identical to the catalog step and to the tra
 
 ### 3.3 Cuts from mobile wallet variants
 
-Some steps leave the event origin: installing Zafu, paying a ZIP-321 invoice in Zashi or Ywallet, authorizing in Zafu, scanning a Zigner. Trailblaze can record those only if a device running that app is connected (`device connect android` / `ios`).
+Some steps leave the event origin: installing Zafu, paying a ZIP-321 invoice in Zodl or Zkool, authorizing in Zafu, scanning a Zigner. Trailblaze can record those only if a device running that app is connected (`device connect android` / `ios`).
 
 A practical compositing pattern:
 
 1. Record the web trail to a clean `video.webm` (or the report's mp4).
-2. Record a short wallet trail on a phone or emulator for the same catalog step id, e.g. `step: Pay the ZIP-321 invoice in Zashi`.
+2. Record a short wallet trail on a phone or emulator for the same catalog step id, e.g. `step: Pay the ZIP-321 invoice in Zodl`.
 3. Cut the wallet clip to the verb only (open invoice, confirm, done). No seed screens, no full addresses if a crop will do, no notification shades with other accounts.
 4. Composite: web film as the spine; wallet clips as picture-in-picture or full-frame inserts aligned to the same step id and transcript cue.
 5. Store clips under `trails/guides/<id>/clips/<step-id>-<wallet>.webm` and list them in `transcript.yaml`.
@@ -320,7 +320,7 @@ A practical compositing pattern:
 | Situation | Why Trailblaze is not enough | Alternative |
 | --- | --- | --- |
 | Guest phone shows a QR, usher laptop scans it | Two physical devices; a web driver cannot “see” another screen through a camera | Point the usher machine's webcam at a second display that full-screens the guest QR (both loopback, no secrets in the frame). Or inject the QR payload in an operator-only test hook that the *public* film then represents as a scan. Prefer a real camera take for the public cut. |
-| Native Zafu / Zashi / Ywallet UI | Not the SEZS DOM. Must attach a phone/emulator running that app | Record a second Trailblaze session on Android (or iOS on macOS). If the wallet blocks automation, use a short device-camera recording of the wallet, then cut it in. |
+| Native Zafu / Zodl / Zkool UI | Not the SEZS DOM. Must attach a phone/emulator running that app | Record a second Trailblaze session on Android (or iOS on macOS). If the wallet blocks automation, use a short device-camera recording of the wallet, then cut it in. |
 | OS install sheets, App Store, Play Store | Outside the app; policies change | Still frame + spoken instruction, or a generic “install from the store” insert that is cheap to replace. |
 | FROST share approval on a machine that is not the Trailblaze target | Signing is on the bouncer / share holders | Film the admin UI “Sign with FROST” and a redacted bouncer approval, never the share material. |
 | Printed ticket | Paper | Film a printed QR in the guest's hand, then the usher scan. No need to automate a printer. |
@@ -530,7 +530,7 @@ The diagram follows the product, not a hoped-for rewrite: the guest shows a comp
 
 **Phase B — Check-in first.** Record the usher check-in trail against the loopback app. Time the sample transcript to the take. Composite a Zafu authorize clip. Hook `make trails-check` to that one trail. Run Trailmark around `CheckInPanel` once the CLI's TSX support is verified, and store the output under `trails/diagrams/trailmark/`.
 
-**Phase C — Purchase, register, transfer.** Same treatment for `/tickets`, `/register`, and `TicketVault` transfer. Wallet clips for ZIP-321 pay (Zafu, then one of Zashi or Ywallet if a device is available).
+**Phase C — Purchase, register, transfer.** Same treatment for `/tickets`, `/register`, and `TicketVault` transfer. Wallet clips for ZIP-321 pay (Zafu, then one of Zodl or Zkool if a device is available).
 
 **Phase D — Chat and payroll.** Usher zirc chat on `/admin`, then FROST payroll. Redaction rules for keys and shares are part of the definition of done. DAO payment UI waits on an actual surface.
 

@@ -119,7 +119,7 @@ It writes `~/.sezs/chromium/zafu.json`. Reuse that profile for a trail:
 SEZS_TRAIL_CHROME="$(jq -r .executable ~/.sezs/chromium/zafu.json)" \
 SEZS_TRAIL_PROFILE="$(jq -r .profile ~/.sezs/chromium/zafu.json)" \
 SEZS_TRAIL_EXTENSION="$(jq -r .extension ~/.sezs/chromium/zafu.json)" \
-  just guide-trail --guide install --viewport both
+  just guide-trail --guide registration-and-purchase --viewport both
 ```
 
 Onboarding is one human step per profile; the script never creates or prints a

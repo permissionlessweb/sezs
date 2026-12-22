@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -28,6 +29,8 @@ from guides_sync import write_guides  # noqa: E402
 
 SITE = Path(__file__).resolve().parent.parent
 REPO = SITE.parent.parent
+sys.path.insert(0, str(REPO / "scripts"))
+from guide_order import WALKTHROUGH_GROUPS, walkthrough_order_ids  # noqa: E402
 SPECS = REPO / "docs" / "specs"
 PAGES = SITE / "src" / "pages"
 GENERATED_DIR = SITE / "src" / "generated"
@@ -47,11 +50,6 @@ STEPS_OUT = GENERATED_DIR / "walkthrough-steps"
 # the list short and specific instead of linking the wiki home page everywhere.
 ZECHUB_BASE = "https://zechub.wiki"
 ZECHUB: dict[str, list[tuple[str, str, str]]] = {
-    "install": [
-        ("Zcash New User Guide", "/start-here/new-user-guide", "the four things a new Zcash user needs"),
-        ("All wallets", "/wallets", "compare mobile, desktop, web, and hardware wallets"),
-        ("Mobile wallets", "/mobile-wallets", "the short list for a phone"),
-    ],
     "onramp-zec": [
         ("Buying ZEC", "/using-zcash/buying-zec", "the ways to obtain ZEC and what each one exposes"),
         ("Custodial exchanges", "/using-zcash/custodial-exchanges", "what an exchange account can see"),
@@ -396,16 +394,60 @@ def write_absorbed(specs: list[dict]) -> None:
 
 
 def load_guides() -> list[dict]:
-    guides = []
-    for path in sorted(NARRATION.glob("*.yaml")):
+    by_id: dict[str, dict] = {}
+    for path in NARRATION.glob("*.yaml"):
         if path.name == "ste-lexicon.yaml":
             continue
         guide = yaml.safe_load(path.read_text()) or {}
         if not guide.get("steps"):
             continue
         guide["_path"] = path
-        guides.append(guide)
-    return guides
+        by_id[str(guide.get("id") or path.stem)] = guide
+    order = walkthrough_order_ids()
+    if set(by_id) != set(order):
+        missing = ", ".join(sorted(set(order) - set(by_id))) or "none"
+        extra = ", ".join(sorted(set(by_id) - set(order))) or "none"
+        raise SystemExit(f"sync-from-source: guide order does not match narration (missing: {missing}; extra: {extra})")
+    return [by_id[gid] for gid in order]
+
+
+def probe_video(path: Path) -> tuple[int, int]:
+    """Pixel size of the first video stream. (0, 0) when ffprobe cannot read it."""
+    proc = subprocess.run(
+        [
+            "ffprobe",
+            "-v",
+            "error",
+            "-select_streams",
+            "v:0",
+            "-show_entries",
+            "stream=width,height",
+            "-of",
+            "csv=p=0",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    parts = proc.stdout.strip().split(",") if proc.returncode == 0 else []
+    if len(parts) < 2:
+        return (0, 0)
+    try:
+        return (int(parts[0]), int(parts[1]))
+    except ValueError:
+        return (0, 0)
+
+
+def extract_poster(video: Path, dest: Path) -> bool:
+    """Write the first decoded frame so the poster and the film share one ratio."""
+    proc = subprocess.run(
+        ["ffmpeg", "-y", "-i", str(video), "-frames:v", "1", str(dest)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return proc.returncode == 0 and dest.is_file() and dest.stat().st_size > 0
 
 
 def stage_media(guide: dict) -> dict:
@@ -418,12 +460,17 @@ def stage_media(guide: dict) -> dict:
     gid = guide["id"]
     out = MEDIA_OUT / gid
     out.mkdir(parents=True, exist_ok=True)
-    media = {"video": None, "trail": None, "stills": {}}
+    media = {"video": None, "poster": None, "width": 0, "height": 0, "trail": None, "stills": {}}
 
     render = RENDERS / f"{gid}.mp4"
     if render.is_file() and render.stat().st_size > 0:
-        shutil.copyfile(render, out / f"{gid}.mp4")
+        staged = out / f"{gid}.mp4"
+        shutil.copyfile(render, staged)
         media["video"] = f"{MEDIA_URL}/{gid}/{gid}.mp4"
+        media["width"], media["height"] = probe_video(staged)
+        poster = out / f"{gid}-poster.png"
+        if extract_poster(staged, poster):
+            media["poster"] = f"{MEDIA_URL}/{gid}/{gid}-poster.png"
 
     trail = TRAILS / gid / "trail.yaml"
     if trail.is_file():
@@ -542,18 +589,17 @@ def write_walkthrough_pages(guides: list[dict]) -> list[tuple[str, str]]:
         if intro_text:
             body += f"{mdx_safe(intro_text)}\n\n"
         if media["video"]:
-            poster = next(
-                (
-                    shot["src"]
-                    for shots in media["stills"].values()
-                    for shot in shots
-                ),
-                None,
-            )
+            poster = media.get("poster")
+            width = int(media.get("width") or 0)
+            height = int(media.get("height") or 0)
+            extra = ""
+            if width and height:
+                orientation = "portrait" if height > width else "landscape"
+                extra = f' width="{width}" height="{height}" data-orientation="{orientation}"'
             poster_attr = f' poster="{poster}"' if poster else ""
             body += (
                 '<div className="sezs-guide-media">\n'
-                f'<video controls playsInline preload="metadata" src="{media["video"]}"{poster_attr}></video>\n'
+                f'<video controls playsInline preload="metadata" src="{media["video"]}"{poster_attr}{extra}></video>\n'
                 "</div>\n\n"
             )
         else:
@@ -580,25 +626,66 @@ def write_walkthrough_pages(guides: list[dict]) -> list[tuple[str, str]]:
         cards.append(f'  <Card title="{title.replace(chr(34), chr(39))}" description="{(intro_text or "Walkthrough").replace(chr(34), chr(39))}" to="/guides/walkthroughs/{gid}" />')
         print(f"wrote {out.relative_to(SITE)}")
 
+    install_card = (
+        '  <Card title="Install a wallet" '
+        'description="Wallet setup is a written guide, not one of the filmed pages below." '
+        'to="/guides/general/installing-a-wallet" />'
+    )
     index = (
         frontmatter("Walkthroughs", "Step-by-step walkthroughs with screenshots, videos, and further reading.")
         + "import { Card, Cards } from 'vocs'\n\n"
         + "# Walkthroughs\n\n"
-        + "Each page is generated from the guide narration. Steps with captured screenshots run as a "
-        + "step-by-step carousel; a designed video is shown where one is rendered, and the page says so "
-        + "where it is not. Each flow links to the ZecHub Wiki for the Zcash background.\n\n"
-        + "<Cards>\n" + "\n".join(cards) + "\n</Cards>\n"
+        + "Wallet setup is in [Install a wallet](/guides/general/installing-a-wallet).\n\n"
+        + "Each page below is generated from the guide narration, in the order a reader meets the product. "
+        + "Steps with captured screenshots run as a step-by-step carousel; a designed video is shown where "
+        + "one is rendered, and the page says so where it is not. Each flow links to the ZecHub Wiki for "
+        + "the Zcash background.\n\n"
+        + "<Cards>\n" + "\n".join([install_card, *cards]) + "\n</Cards>\n"
     )
     (WALKTHROUGH_OUT / "index.mdx").write_text(index)
     print(f"wrote {(WALKTHROUGH_OUT / 'index.mdx').relative_to(SITE)}")
+    prune_stale_walkthroughs({gid for gid, _title in entries})
     return entries
+
+
+def prune_stale_walkthroughs(ids: set[str]) -> None:
+    """Drop a page whose narration file is gone, so a removed guide cannot linger."""
+    if WALKTHROUGH_OUT.is_dir():
+        for path in WALKTHROUGH_OUT.glob("*.mdx"):
+            if path.stem != "index" and path.stem not in ids:
+                path.unlink()
+                print(f"removed stale {path.relative_to(SITE)}")
+    if STEPS_OUT.is_dir():
+        for path in STEPS_OUT.glob("*.ts"):
+            if path.stem not in ids:
+                path.unlink()
+                print(f"removed stale {path.relative_to(SITE)}")
 
 
 def write_walkthrough_sidebar(entries: list[tuple[str, str]]) -> None:
     GENERATED_DIR.mkdir(parents=True, exist_ok=True)
+    titles = {gid: title.replace('"', "'") for gid, title in entries}
+
+    def item(gid: str, children: list[str]) -> str:
+        link = f"/guides/walkthroughs/{gid}"
+        head = f'{{ text: "{titles[gid]}", link: "{link}"'
+        if not children:
+            return head + " }"
+        nested = ", ".join(item(child, []) for child in children)
+        return head + f", items: [{nested}] }}"
+
     items = ['    { text: "All walkthroughs", link: "/guides/walkthroughs" }']
-    for gid, title in entries:
-        items.append(f'    {{ text: "{title}", link: "/guides/walkthroughs/{gid}" }}')
+    for label, group in WALKTHROUGH_GROUPS:
+        rows = [f"        {item(gid, children)}" for gid, children in group]
+        items.append(
+            "    {\n"
+            f'      text: "{label}",\n'
+            "      collapsed: false,\n"
+            "      items: [\n"
+            + ",\n".join(rows)
+            + ",\n      ],\n"
+            "    }"
+        )
     text = (
         "// Generated by scripts/sync-from-source.py. Do not edit.\n"
         "export const walkthroughSidebarItems = [\n"

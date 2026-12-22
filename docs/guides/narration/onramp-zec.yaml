@@ -94,7 +94,7 @@ steps:
     - 'Use the dark field background #07070a and hot accent #ffb347.'
   - id: onramp-02-wallet
     type: mobile-wallet-capture
-    source_app: zashi-or-ywallet-or-zafu
+    source_app: zodl-or-zkool-or-zafu
     source_device: phone-or-extension
     duration_seconds: 6
     path: docs/guides/shots/onramp-zec/onramp-02-wallet.png

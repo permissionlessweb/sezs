@@ -31,21 +31,6 @@ forbid:
   - 'sezsreg_'
 
 guides:
-  install:
-    install-04:
-      route: /keys/
-      wait_text: Ways to sign in
-      actions:
-        - scroll_to: Ways to sign in
-      alt: The Keys page, at the section that lists the ways to sign in.
-    install-05:
-      route: /keys/
-      wait_text: Sign in
-      actions:
-        - click_text: Sign in
-          wait_text: Zafu passkey
-      alt: The sign-in window with Zafu, passkey, and browser-key options.
-
   registration-and-purchase:
     purchase-02:
       route: /tickets/

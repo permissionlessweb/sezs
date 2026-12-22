@@ -6,7 +6,7 @@
  * running walkthrough on 127.0.0.1:3051.
  *
  * To record later:
- *   SEZS_BASE_URL=http://127.0.0.1:3051 pnpm capture-stub -- --guide=install --record
+ *   SEZS_BASE_URL=http://127.0.0.1:3051 pnpm capture-stub -- --guide=registration-and-purchase --record
  *
  * Coordinates are normalized 0-1 within the viewport, for Cursor + Callout.
  */
@@ -51,7 +51,7 @@ function argValue(flag: string): string | undefined {
   return undefined;
 }
 
-const guideId = argValue("--guide") ?? "install";
+const guideId = argValue("--guide") ?? "registration-and-purchase";
 const shouldRecord = process.argv.includes("--record");
 const baseUrl = process.env.SEZS_BASE_URL ?? "http://127.0.0.1:3051";
 const yamlPath = path.join(repoRoot, "docs/guides/narration", `${guideId}.yaml`);

@@ -30,7 +30,7 @@ From the repo root, loopback only:
 
 ```bash
 just guide-timeline                 # rebuild every public/timelines/*.json
-just guide-render GUIDE=install     # render docs/guides/renders/install.mp4
+just guide-render GUIDE=registration-and-purchase
 just guide-render GUIDE=usher-check-in
 just guide-preview                  # Remotion Studio on 127.0.0.1:3058
 ```
@@ -67,7 +67,7 @@ copy the directories instead.
 
 ## Click tracks
 
-`pnpm capture-stub -- --guide=install` writes a dry-run JSON schema to
+`pnpm capture-stub -- --guide=registration-and-purchase` writes a dry-run JSON schema to
 `captures/<guide>.clicks.json` with empty events. It does not open a browser.
 
 Recording (`--record`) is still a stub: the Cursor and Callout components are
