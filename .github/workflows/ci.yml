@@ -18,7 +18,9 @@
 # * `cargo fmt` is deliberately not enforced yet: the orch crates have
 #   pre-existing hand formatting that rustfmt would reflow into noise. Track it
 #   separately instead of hiding it behind a formatter commit.
-# * `cargo clippy` reports but does not fail: ~45 pre-existing warnings.
+# * `cargo clippy -- -D warnings` fails the build for sezs-server,
+#   sezs-event-runtime, and sezs-zec-watcher (`--lib --bins`). The workspace
+#   `--all-targets` run stays report-only: test targets still carry warnings.
 
 name: ci
 
@@ -133,8 +135,10 @@ jobs:
         with:
           workspaces: "crates -> crates/target"
           key: ${{ runner.os }}-crates
-      - name: cargo clippy (strict AI lint gate on sezs-server)
-        run: cargo clippy --locked --manifest-path crates/Cargo.toml -p sezs-server --lib --bins
+      - name: cargo clippy (strict AI lint gate on sezs-server and sezs-event-runtime)
+        run: cargo clippy --locked --manifest-path crates/Cargo.toml -p sezs-server -p sezs-event-runtime --lib --bins -- -D warnings
+      - name: cargo clippy (strict AI lint gate on sezs-zec-watcher)
+        run: cargo clippy --locked --manifest-path crates/sezs-zec-watcher/Cargo.toml --lib --bins -- -D warnings
       - name: cargo clippy (workspace report)
         continue-on-error: true
         run: cargo clippy --locked --manifest-path crates/Cargo.toml --workspace --all-targets
