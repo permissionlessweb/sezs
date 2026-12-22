@@ -28,7 +28,7 @@ HOST_BINS = {
     "lightwalletd": ("0.6.2", "548d790829f2b47d3a0f7e56bba2606f2599794d55034b69bc21cd6702af2bd0"),
 }
 SECRETS = {"session": "file", "ufvk": "file", "watcher-token": "ephemeral"}
-MOUNTS = {"server": ("session",), "watcher": ("ufvk", "watcher-token")}
+MOUNTS = {"server": ("session", "watcher-token"), "watcher": ("ufvk", "watcher-token")}
 START_KINDS = {"server", "watcher", "mail"}
 PROFILE_KINDS = {
     "local": Counter({"mail": 2, "server": 1, "watcher": 1}),
@@ -72,7 +72,7 @@ def expected_name(body):
 def describe(body):
     kind = body["kind"]
     if kind == "server":
-        return "bind 127.0.0.1:3058  health GET /sezs/session/health  volume server-state  secret session file"
+        return "bind 127.0.0.1:3058  health GET /sezs/session/health  volume server-state  secrets session file, watcher-token ephemeral"
     if kind == "watcher":
         return "bind none  health exec sezs-zec-watcher status  volume watcher-wallet  netns server  secrets ufvk file, watcher-token ephemeral"
     if kind == "outpost":

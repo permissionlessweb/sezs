@@ -171,8 +171,13 @@ PY
   #     and the two Postfix MTAs.
   bash "$repo/scripts/e2e/env-zec.sh" chain "$ROOT" >"$ROOT/logs/zec-setup.log" 2>&1 &
   local zec_setup=$!
-  bash "$repo/scripts/e2e/env-mail.sh" up "$ROOT" "$id" >"$ROOT/logs/mail-setup.log" 2>&1 \
-    || die "mail MTAs failed (logs/mail-setup.log)"
+  if [ "${SEZS_E2E_STACK:-}" = 1 ]; then
+    bash "$repo/scripts/e2e/env-stack.sh" mail "$ROOT" >"$ROOT/logs/mail-setup.log" 2>&1 \
+      || die "stack mail failed (logs/mail-setup.log)"
+  else
+    bash "$repo/scripts/e2e/env-mail.sh" up "$ROOT" "$id" >"$ROOT/logs/mail-setup.log" 2>&1 \
+      || die "mail MTAs failed (logs/mail-setup.log)"
+  fi
   log "mail: usher MTA $(jget "$ROOT/mail.json" smtpUrl) -> guest MX $(jget "$ROOT/mail.json" guestMx.hostname) (*.$(jget "$ROOT/mail.json" guestDomain))"
 
   # 2. Chain via ict-rs (Docker), funded at genesis; bridge-checked through ict-rs-cw-orch.
@@ -250,24 +255,33 @@ PY
   local ZEC_DEST; ZEC_DEST=$(jget "$ROOT/zec.json" eventUa)
   log "$(tail -1 "$ROOT/logs/zec-setup.log")"
 
-  # 4. Backend (sezs-server, one bind): SMTP email, ZEC rail to the env's event UA.
+  # 4. Backend (one bind): SMTP email, ZEC rail to the env's event UA.
   local SRV_PORT WEB_PORT DOCS_PORT
-  SRV_PORT=$(free_port); WEB_PORT=$(free_port); DOCS_PORT=$(free_port)
-  local SRV="http://127.0.0.1:$SRV_PORT" WEB="http://127.0.0.1:$WEB_PORT" DOCS="http://127.0.0.1:$DOCS_PORT"
-  local SERVER_BIN="${SEZS_SERVER_BIN:?}"
-  SEZS_BIND="$SRV_PORT" SEZS_SESSION_HOST=127.0.0.1 SEZS_STATE_DIR="$ROOT/state" \
-  SEZS_EVENT_CONTRACT="$CONTRACT" SEZS_EVENT_ID="$EVENT_ID" SEZS_LCD="$LCD" \
-  SEZS_ALLOWED_ORIGINS="$WEB,$SRV" SEZS_EMAIL_ALLOWED_ORIGINS="$WEB,$SRV" \
-  SEZS_EMAIL_ENABLE=1 SEZS_EMAIL_PROVIDER=smtp SEZS_EMAIL_SMTP_URL="$(jget "$ROOT/mail.json" smtpUrl)" \
-  SEZS_EMAIL_FROM="$(jget "$ROOT/mail.json" from)" \
-  SEZS_TICKET_RAILS=zec SEZS_TICKET_ZEC_DEST="$ZEC_DEST" SEZS_ZEC_PRICE_SOURCE="${SEZS_E2E_ZEC_PRICE:-fixed:40}" \
-  SEZS_WATCHER_TOKEN_FILE="$KEYS/watcher.token" SEZS_SPLASH_APP="$WEB" \
-  SEZS_COOKIE_SECURE=0 \
-    nohup "$SERVER_BIN" >"$ROOT/logs/sezs-server.log" 2>&1 &
-  record_pid sezs-server $! "$SRV_PORT"
-  wait_http "$SRV/sezs/session/health" 30 sezs-server
-  bash "$repo/scripts/e2e/env-zec.sh" watcher "$ROOT" "$SRV" "$KEYS/watcher.token" 2>>"$ROOT/logs/zec-setup.log" \
-    || die "sezs-zec-watcher failed to start (logs/zec-watcher.log)"
+  WEB_PORT=$(free_port); DOCS_PORT=$(free_port)
+  local SRV WEB="http://127.0.0.1:$WEB_PORT" DOCS="http://127.0.0.1:$DOCS_PORT"
+  if [ "${SEZS_E2E_STACK:-}" = 1 ]; then
+    SRV="http://127.0.0.1:3058"
+    SEZS_STACK_WEB="$WEB" bash "$repo/scripts/e2e/env-stack.sh" server "$ROOT" "$EVENT_ID" "$CONTRACT" "$LCD" \
+      >"$ROOT/logs/stack-server.log" 2>&1 || die "stack server failed (logs/stack-server.log)"
+    wait_http "$SRV/sezs/session/health" 90 sezs-server
+  else
+    SRV_PORT=$(free_port)
+    SRV="http://127.0.0.1:$SRV_PORT"
+    local SERVER_BIN="${SEZS_SERVER_BIN:?}"
+    SEZS_BIND="$SRV_PORT" SEZS_SESSION_HOST=127.0.0.1 SEZS_STATE_DIR="$ROOT/state" \
+    SEZS_EVENT_CONTRACT="$CONTRACT" SEZS_EVENT_ID="$EVENT_ID" SEZS_LCD="$LCD" \
+    SEZS_ALLOWED_ORIGINS="$WEB,$SRV" SEZS_EMAIL_ALLOWED_ORIGINS="$WEB,$SRV" \
+    SEZS_EMAIL_ENABLE=1 SEZS_EMAIL_PROVIDER=smtp SEZS_EMAIL_SMTP_URL="$(jget "$ROOT/mail.json" smtpUrl)" \
+    SEZS_EMAIL_FROM="$(jget "$ROOT/mail.json" from)" \
+    SEZS_TICKET_RAILS=zec SEZS_TICKET_ZEC_DEST="$ZEC_DEST" SEZS_ZEC_PRICE_SOURCE="${SEZS_E2E_ZEC_PRICE:-fixed:40}" \
+    SEZS_WATCHER_TOKEN_FILE="$KEYS/watcher.token" SEZS_SPLASH_APP="$WEB" \
+    SEZS_COOKIE_SECURE=0 \
+      nohup "$SERVER_BIN" >"$ROOT/logs/sezs-server.log" 2>&1 &
+    record_pid sezs-server $! "$SRV_PORT"
+    wait_http "$SRV/sezs/session/health" 30 sezs-server
+    bash "$repo/scripts/e2e/env-zec.sh" watcher "$ROOT" "$SRV" "$KEYS/watcher.token" 2>>"$ROOT/logs/zec-setup.log" \
+      || die "sezs-zec-watcher failed to start (logs/zec-watcher.log)"
+  fi
 
   # 5. Webapp (Next dev, same-origin /sezs proxy) and docs (static). The
   #    browser ticket library (Rust -> wasm) is built from source when missing.
@@ -378,6 +392,7 @@ do_down() {
   case "$r" in *sezs-e2e-*) ;; *) die "refusing to remove unexpected root $r" ;; esac
   local id="${r##*sezs-e2e-}"
   log "down: $r"
+  [ -f "$r/stack.marker" ] && bash "$repo/scripts/e2e/env-stack.sh" down "$r" || true
   [ -f "$r/mail.json" ] && bash "$repo/scripts/e2e/env-mail.sh" logs "$r" "$id" 2>/dev/null || true
   touch "$r/run/chain.stop" 2>/dev/null || true
   if [ -f "$r/run/pids" ]; then

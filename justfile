@@ -37,6 +37,8 @@ help:
     @echo "  just circuits           rebuild ticket circuit artifacts"
     @echo "  just pipeline           bins, wasm, and circuits for e2e"
     @echo "  just stack-check        check deploy/stack.json (does not start it)"
+    @echo "  just stack-diff         regenerate compose/k8s/SDL and fail on drift"
+    @echo "  just stack-up local     start the local profile (groot2 and hosted refuse)"
     @echo "  just circuits-bench     bench circuit variants -> circuits/docs/bench-results.md"
     @echo "  just deps-patch-local   requires SEZS_CRATES_ROOT; do not commit"
 
@@ -348,6 +350,14 @@ pipeline:
 # Closed check of the one stack manifest. Does not start a container.
 stack-check:
     python3 "{{root}}/deploy/stackcheck.py"
+
+# Regenerates compose, k8s, and SDL from deploy/stack.json and fails on drift.
+stack-diff:
+    python3 "{{root}}/deploy/stackgen.py" --check
+
+# Start the local profile. groot2 and hosted refuse.
+stack-up profile:
+    bash "{{root}}/deploy/stackup.sh" {{profile}}
 
 e2e-env:
     bash "{{root}}/scripts/e2e/env.sh" all
