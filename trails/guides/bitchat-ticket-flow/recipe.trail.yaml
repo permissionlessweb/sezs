@@ -1,0 +1,56 @@
+# Unified Trailblaze trail for the user-perspective BitChat BLE + sealed chat
+# walkthrough (bitchat-ticket-flow). Exercises the local virtual BitChat BLE
+# simulator (bitchat_ble_sim capability served by sezs-event-runtime) alongside
+# the SEZs web BLE outpost & usher chat surfaces.
+#
+#   SEZS_EVENT_RUNTIME=http://127.0.0.1:3062 \
+#     just guide-visual-qa GUIDE=bitchat-ticket-flow --video
+config:
+  id: sezs/guides/bitchat-ticket-flow
+  target: sezs
+  description: BitChat BLE mesh and ticket DM flow
+  tags: [guide, sezs, visual-qa, bitchat, ble]
+  metadata:
+    sezs.guide: bitchat-ticket-flow
+    sezs.viewports: desktop,mobile
+    sezs.step.0.id: bitchat-02
+    sezs.step.0.critique: tickets-entry
+    sezs.step.0.focus: bitchat-dm,checkout-payment
+    sezs.step.1.id: bitchat-03
+    sezs.step.1.requires: bitchat_ble_sim
+    sezs.step.1.critique: ble-outpost
+    sezs.step.1.focus: bitchat-dm
+    sezs.step.2.id: bitchat-04
+    sezs.step.2.requires: usher,bitchat_ble_sim
+    sezs.step.2.critique: sealed-chat
+    sezs.step.2.focus: bitchat-dm
+
+trail:
+  - step: Open Tickets to confirm the event is live before pairing over BitChat BLE.
+    recording:
+      web:
+        - web_navigate:
+            url: /tickets
+        - web_verifyElementVisible:
+            ref: "css=[data-sezs='tickets-rail-zec']"
+
+  - step: Open the BLE outpost view with the virtual BitChat peer active on the ephemeral stack.
+    recording:
+      web:
+        - web_navigate:
+            url: /admin?bleShot=1
+        - web_verifyElementVisible:
+            ref: "css=body"
+
+  - step: Open the usher sealed chat panel and inspect the BitChat-bridged conversation surface.
+    recording:
+      web:
+        - web_navigate:
+            url: /admin
+        - web_verifyElementVisible:
+            ref: "css=[aria-label='Admin sections']"
+        - web_verifyValue:
+            ref: body
+            expected: Usher chat
+        - sezs_scrollTo:
+            target: ".usher-chat-panel"

@@ -308,13 +308,34 @@ PY
     log "no built docs at $DOCS_OUT (set SEZS_E2E_DOCS_OUT or build websites/sezs-docs); docs skipped"
     DOCS=""
   fi
+  local RUNTIME_URL=""
+  if [ "${SEZS_E2E_BITCHAT_SIM:-1}" != "0" ]; then
+    local RUNTIME_BIN="${SEZS_EVENT_RUNTIME_BIN:-}"
+    if [ -z "$RUNTIME_BIN" ]; then
+      for cand in "$repo/crates/target/release/sezs-event-runtime" "$repo/crates/target/debug/sezs-event-runtime"; do
+        [ -x "$cand" ] && RUNTIME_BIN="$cand" && break
+      done
+    fi
+    if [ -n "$RUNTIME_BIN" ] && [ -x "$RUNTIME_BIN" ]; then
+      local RUNTIME_PORT; RUNTIME_PORT=$(free_port)
+      RUNTIME_URL="http://127.0.0.1:$RUNTIME_PORT"
+      SEZS_EVENT_RUNTIME_HOST=127.0.0.1 SEZS_EVENT_RUNTIME_PORT="$RUNTIME_PORT" \
+      SEZS_EVENT_RUNTIME_STATE="$ROOT/state/event-runtime" \
+        nohup "$RUNTIME_BIN" >"$ROOT/logs/event-runtime.log" 2>&1 &
+      record_pid event-runtime $! "$RUNTIME_PORT"
+      wait_http "$RUNTIME_URL/v1/bitchat/sim/status" 20 sezs-event-runtime
+      log "bitchat_ble_sim: $RUNTIME_URL (virtual Noise XX BLE peer bus ready)"
+    else
+      log "sezs-event-runtime binary not built; bitchat_ble_sim skipped (set SEZS_EVENT_RUNTIME_BIN or build -p sezs-event-runtime)"
+    fi
+  fi
   wait_http "$WEB/" 300 webapp
   [ -z "$DOCS" ] || wait_http "$DOCS/" 20 docs
 
   # 6. Manifest, then seeds.
-  python3 - "$ROOT" "$id" "$SRV" "$WEB" "$DOCS" "$EVENT_ID" "$CONTRACT" "$t_start" "$DOCS_OUT" <<'PY'
+  python3 - "$ROOT" "$id" "$SRV" "$WEB" "$DOCS" "$EVENT_ID" "$CONTRACT" "$t_start" "$DOCS_OUT" "$RUNTIME_URL" <<'PY'
 import json, os, sys, time
-root, eid, srv, web, docs, event_id, contract, t0, docs_out = sys.argv[1:10]
+root, eid, srv, web, docs, event_id, contract, t0, docs_out, runtime_url = sys.argv[1:11]
 rd = lambda p: open(os.path.join(root, p)).read().strip()
 chain = json.load(open(os.path.join(root, "chain.json")))
 boot = json.load(open(os.path.join(root, "terp-boot.json")))
@@ -328,8 +349,9 @@ m = {
              "email": "sezs-server SMTP adapter -> usher Postfix MTA -> guest MX (SMTP, per-guest subdomain) -> Maildir",
              "chain": "ict-rs docker terpd, single validator",
              "contracts": "sezs-orch-deploy (cw-orch Daemon)"},
-    "urls": {"backend": srv, "web": web, "docs": docs or None,
+    "urls": {"backend": srv, "web": web, "docs": docs or None, "eventRuntime": runtime_url or None,
              "rpc": chain["rpc"], "grpc": chain["grpc"], "lcd": chain["lcd"]},
+    "capabilities": {"bitchat_ble_sim": bool(runtime_url)},
     "chain": {k: chain.get(k) for k in ("chainId", "image", "runtime", "containers", "denom", "bridge", "startupSecs")},
     "contracts": {"event": contract, "coordinators": boot.get("coordinators"), "ushers": boot.get("ushers"),
                   "zkid": boot.get("zkid"), "codes": deploy.get("codes"),

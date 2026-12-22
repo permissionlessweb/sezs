@@ -1,0 +1,89 @@
+schema_version: 1.1.0
+id: bitchat-ticket-flow
+title: BitChat BLE mesh and ticket DM flow
+status: draft
+audience: A guest or door usher using BitChat over Bluetooth LE (or the local ict-rs virtual BLE simulator) to verify ticket state and coordinate offline.
+prerequisites:
+- The local ict-rs stack is running with sezs-event-runtime (bitchat_ble_sim capability).
+- For usher chat steps, a staff session cookie is active.
+user_constraints:
+- Private commands (ticket, invite, refund, checkin) work only over an encrypted Noise XX DM, never on the public mesh.
+- Do not include leading slash commands in BitChat DMs; use bare verbs or !verb.
+surfaces:
+- apps/sezs/pages/tickets.tsx
+- apps/sezs/src/ble/UsherBlePanel.tsx
+- apps/sezs/src/event/UsherChat.tsx
+event:
+  name: Speak-Ez Sessions
+  venue: the venue
+  source: event record
+timing:
+  estimated_speech_seconds: 34.0
+  words_per_minute: 140
+  notes: Initial draft estimate for the BitChat virtual BLE walkthrough.
+steps:
+- id: bitchat-intro
+  status: draft
+  role: intro
+  estimated_speech_seconds: 7.0
+  narration_ste: Speak-Ez Sessions lets guests and door ushers coordinate offline over BitChat Bluetooth LE using encrypted Noise XX direct messages.
+  on_screen_action: Show the event landing screen and virtual BLE simulator status.
+  expected_ui:
+    route: /tickets
+- id: bitchat-02
+  status: draft
+  role: step
+  estimated_speech_seconds: 9.0
+  narration_ste: First, confirm the event is open on the Tickets page so your local ticket commitment matches the active event.
+  on_screen_action: Open /tickets and inspect the active event and shielded ZEC rail.
+  expected_ui:
+    route: /tickets
+  video_slots:
+  - type: still-screenshot
+    source_app: sezs-web
+    source_device: web-desktop-1440
+    path: docs/guides/shots/bitchat-ticket-flow/bitchat-02-desktop.png
+    status: placeholder
+  - type: still-screenshot
+    source_app: sezs-web
+    source_device: web-mobile-390
+    path: docs/guides/shots/bitchat-ticket-flow/bitchat-02-mobile.png
+    status: placeholder
+- id: bitchat-03
+  status: draft
+  role: step
+  estimated_speech_seconds: 9.0
+  narration_ste: Next, open the Bluetooth outpost view while the virtual BitChat peer completes a Noise XX handshake with the local event runtime.
+  on_screen_action: Open the BLE outpost panel with the simulated BitChat peer connected.
+  expected_ui:
+    route: /admin?bleShot=1
+  video_slots:
+  - type: still-screenshot
+    source_app: sezs-web
+    source_device: web-desktop-1440
+    path: docs/guides/shots/bitchat-ticket-flow/bitchat-03-desktop.png
+    status: placeholder
+  - type: still-screenshot
+    source_app: sezs-web
+    source_device: web-mobile-390
+    path: docs/guides/shots/bitchat-ticket-flow/bitchat-03-mobile.png
+    status: placeholder
+- id: bitchat-04
+  status: draft
+  role: step
+  estimated_speech_seconds: 9.0
+  narration_ste: Finally, check the sealed usher chat surface where private ticket and door updates stay strictly separated from public mesh traffic.
+  on_screen_action: Scroll to the Usher chat panel on /admin and review privacy status.
+  expected_ui:
+    route: /admin
+  video_slots:
+  - type: still-screenshot
+    source_app: sezs-web
+    source_device: web-desktop-1440
+    path: docs/guides/shots/bitchat-ticket-flow/bitchat-04-desktop.png
+    status: placeholder
+  - type: still-screenshot
+    source_app: sezs-web
+    source_device: web-mobile-390
+    path: docs/guides/shots/bitchat-ticket-flow/bitchat-04-mobile.png
+    status: placeholder

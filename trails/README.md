@@ -183,3 +183,69 @@ export SEZS_CW_AVE_ARTIFACTS=/path/to/cw-ave/artifacts
 export SEZS_MINIMAL_STACK=1
 just guide-session up
 ```
+
+
+## Visual QA: one Trailblaze recipe, three outputs
+
+`trails/guides/<guide>/recipe.trail.yaml` is a unified Trailblaze trail
+(`config:` + `trail:`, web recordings under `recording.web`, Playwright
+`web_*` tools with `css=` refs on `data-sezs` selectors). SEZs annotations
+live only under `config.metadata.sezs`, which Trailblaze never reads at
+runtime; a step's own keys are reserved schema, so nothing is added there.
+`metadata.sezs.steps[i]` annotates `trail[i]` (positional, length-checked):
+
+```yaml
+config:
+  id: sezs/guides/email-sign-in
+  target: sezs
+  metadata:
+    sezs:
+      guide: email-sign-in          # narration + guide trail of the same id
+      viewports: desktop,mobile     # critique viewports
+      steps:
+        - id: email-02              # narration step id
+          critique: keys            # checkpoint name -> screenshot is critiqued
+        - id: email-03
+          requires: email           # capability, same honest skip as guide trails
+```
+
+Two SEZs-only tools, `sezs_pay` and `sezs_scrollTo`, cover what the guide
+runner does beyond Trailblaze's web tools. `scripts/guides/trailblaze-qa.test.ts`
+checks that each lowered recipe performs the same actions as the committed
+`trail.yaml` of the same guide, so the two cannot drift apart silently.
+
+```bash
+just guide-visual-qa --guide registration-and-purchase --video
+just guide-visual-qa --guide email-sign-in --critique off
+just guide-visual-qa --guide registration-and-purchase --dry-run
+just guide-visual-qa-test
+```
+
+`scripts/guides/trailblaze-qa.ts` (Node 24, no dependencies):
+
+1. **Hands.** Lowers the recipe to the guide-trail shape and replays it with
+   `scripts/guides/trail-run.mjs` over CDP, with the same capability skips.
+2. **Eyes.** Sends each checkpoint still (desktop 1440 and mobile 390) to an
+   OpenAI-compatible vision endpoint: `VLM_BASE_URL` (default
+   `http://127.0.0.1:8790/v1`, loopback llama-swap), `VLM_MODEL` (default
+   `qwen2-vl`). Non-loopback endpoints are refused unless
+   `VLM_ALLOW_NON_LOOPBACK=1`. The answer must be the rubric JSON
+   (`clipping`, `overlap`, `contrast`, `overflow`, `parity`); it parses
+   into `CritiqueVerdict = pass | warn | block | unavailable`. A blocker
+   finding blocks even if the model says pass. Unreachable or malformed is
+   `unavailable`, which fails the gate.
+3. **Docs.** Stills fill the narration's `still-screenshot` slots and mark
+   them `captured` (text-level, no reformatting), `--video` writes
+   `docs/guides/video/<guide>-trail.mp4`, and a timestamped transcript in the
+   `transcript.py` layout lands at
+   `e2e-artifacts/trails/<guide>-transcript.md`.
+
+Outputs: `e2e-artifacts/trails/<guide>-<viewport>.json` (runner trace),
+`<guide>-critique.json`, `<guide>-qa.json` (gate summary),
+`<guide>-transcript.md`. Exit 0 only when every step passed or was an honest
+skip and no checkpoint is `block` or `unavailable`.
+
+To replay with the Trailblaze CLI instead of the CDP runner, the recipe is a
+normal trail: `trailblaze run trails/guides/<guide>/recipe.trail.yaml -d web`.
+It stops at `sezs_pay` / `sezs_scrollTo` unless those are registered as
+trailmap tools.
